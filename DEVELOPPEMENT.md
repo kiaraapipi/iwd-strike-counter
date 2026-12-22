@@ -14,6 +14,13 @@
 - Sous Linux, la politique « ignorer les injectés » n’est pas implémentée : `evdev` ne fournit pas d’indicateur par événement équivalent et un périphérique `uinput` peut déclarer un bus USB. Cette limite est acceptée et documentée, sans affirmation de filtrage fiable.
 - Sous Windows, les deux appuis d’un double-clic sont comptés via deux notifications `DOWN`. Les messages `DBLCLK` ne sont pas ajoutés, afin d’éviter un double comptage du second appui. La séquence réelle reste à valider pour garantir exactement +2.
 
+## Politique de sauvegarde
+
+- Le défaut est de **300 secondes (5 minutes)**. `--save-interval-secs` conserve la possibilité de choisir un intervalle de 1 à 3600 secondes.
+- Sur chaque réveil périodique, `save_if_dirty` ne produit un snapshot que si `dirty` est vrai. Un clic accepté positionne cet indicateur et un échec de sauvegarde le rétablit.
+- `Shutdown` et la déconnexion du canal appellent aussi `save_if_dirty` : une fermeture normale tente donc une dernière sauvegarde si nécessaire, sans réécriture si tout est déjà sauvegardé.
+- Un crash ou un arrêt forcé ne garantit pas cette dernière tentative. La fenêtre de perte peut atteindre l’intervalle configuré, plus l’écriture en cours. Le Reset reste immédiat et séparé.
+
 ## GitFlow
 
 - `main` : base historique et versions validées.

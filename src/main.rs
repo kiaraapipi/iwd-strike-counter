@@ -32,7 +32,7 @@ impl Default for Config {
     fn default() -> Self {
         Self {
             data_dir: default_data_dir(),
-            save_interval: Duration::from_secs(5),
+            save_interval: Duration::from_secs(300),
             capture_enabled: true,
         }
     }
@@ -198,7 +198,7 @@ fn print_help() {
         "iWD Clicker Counter 0.1.0 : prototype en portage Linux et Windows\n\n\
          Options :\n\
            --data-dir CHEMIN          Dossier de sauvegarde de test\n\
-           --save-interval-secs N     Sauvegarde groupée, de 1 à 3600 s (défaut : 5)\n\
+           --save-interval-secs N     Sauvegarde groupée, de 1 à 3600 s (défaut : 300, 5 min)\n\
            --no-capture               Interface sans capture native\n\
            -h, --help                 Affiche cette aide\n\n\
          La capture native et le positionnement restent à valider sur chaque système."
@@ -214,9 +214,9 @@ mod tests {
     }
 
     #[test]
-    fn defaults_are_provisional_five_second_saves() {
+    fn defaults_are_five_minute_saves() {
         let config = Config::parse(Vec::new()).unwrap().unwrap();
-        assert_eq!(config.save_interval, Duration::from_secs(5));
+        assert_eq!(config.save_interval, Duration::from_secs(300));
         assert!(config.capture_enabled);
     }
 

@@ -27,6 +27,11 @@ L’outil d’injection, le compte de test et le protocole seront approuvés sé
 ## C. Cycle de vie et persistance
 
 - [ ] Le trousseau Windows fonctionne interactivement, sans repli en clair.
+- [ ] L’aide indique `--save-interval-secs` avec un défaut de 300 secondes (5 minutes).
+- [ ] Après des clics, une sauvegarde périodique est observée sans fermer l’application.
+- [ ] Sans changement pendant plus de 5 minutes, aucune réécriture périodique n’est observée.
+- [ ] Fermer immédiatement après des clics déclenche la sauvegarde finale, sans attendre le réveil périodique.
+- [ ] Fermer sans changement depuis la dernière sauvegarde ne réécrit pas le fichier.
 - [ ] La sauvegarde chiffrée et sa copie de récupération conservent le total.
 - [ ] Fermer l’application arrête le comptage et le thread de capture.
 - [ ] La performance du hook et le positionnement de la fenêtre sont consignés.
