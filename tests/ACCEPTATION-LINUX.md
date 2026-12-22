@@ -39,7 +39,9 @@ bash scripts/build-bazzite.sh
 - [ ] Un appui droit ajoute exactement 1 au même total.
 - [ ] Le relâchement n’ajoute rien.
 - [ ] Un maintien avec répétition matérielle n’ajoute pas de clics supplémentaires.
+- [ ] Un double-clic gauche ajoute exactement 2, puis un double-clic droit ajoute exactement 2 au même total.
 - [ ] Les mouvements, la molette, le bouton central et le clavier n’ajoutent rien.
+- [ ] La limite acceptée est consignée : les clics injectés Linux peuvent être comptés, aucun filtrage fiable n’est déclaré avec `evdev`.
 - [ ] Les clics sur le widget suivent la même règle, hors confirmation de Reset.
 - [ ] Fermer l’application arrête le comptage.
 

@@ -10,7 +10,8 @@ Ce jalon écrit un backend Linux `evdev` et un backend Windows `WH_MOUSE_LL`. Ce
 
 - Capture Linux `evdev` en lecture passive, sans `grab` exclusif.
 - Capture Windows `WH_MOUSE_LL` écrite dans un thread dédié, avec boucle de messages et arrêt par `WM_QUIT`.
-- Filtrage Linux sur `BTN_LEFT` et `BTN_RIGHT`, uniquement avec la valeur d’appui `1` ; filtrage Windows sur `WM_LBUTTONDOWN` et `WM_RBUTTONDOWN`.
+- Filtrage Linux sur `BTN_LEFT` et `BTN_RIGHT`, uniquement avec la valeur d’appui `1`.
+- Filtrage Windows sur `WM_LBUTTONDOWN` et `WM_RBUTTONDOWN`, avec rejet des indicateurs `LLMHF_INJECTED` et `LLMHF_LOWER_IL_INJECTED`. Une donnée de hook absente entraîne aussi le rejet du clic. Les deux appuis d’un double-clic sont comptés séparément, sans ajouter les messages `DBLCLK`.
 - Un seul total cumulé, sans compteur gauche/droit séparé.
 - Widget egui avec dimensions demandées de 252 × 144 px, palette iWD et confirmation de Reset intégrée.
 - Sauvegarde groupée toutes les 5 secondes par défaut, dans un thread séparé.
@@ -23,16 +24,20 @@ Ce jalon écrit un backend Linux `evdev` et un backend Windows `WH_MOUSE_LL`. Ce
 
 Références techniques : [noyau Linux, codes d’événements](https://www.kernel.org/doc/html/latest/input/event-codes.html), [evdev 0.12.1](https://docs.rs/evdev/0.12.1/evdev/), [AES-GCM 0.10.3](https://docs.rs/aes-gcm/0.10.3/aes_gcm/), [keyring 3.6.2](https://docs.rs/crate/keyring/3.6.2/source/README.md), [eframe 0.27.2](https://docs.rs/eframe/0.27.2/eframe/), [egui 0.27.2](https://docs.rs/egui/0.27.2/egui/).
 
+Références du filtrage : [Microsoft, `MSLLHOOKSTRUCT`](https://learn.microsoft.com/en-us/windows/win32/api/winuser/ns-winuser-msllhookstruct), [Microsoft, `LowLevelMouseProc`](https://learn.microsoft.com/en-us/windows/win32/winmsg/lowlevelmouseproc), [Microsoft, `WM_LBUTTONDBLCLK`](https://learn.microsoft.com/en-us/windows/win32/inputdev/wm-lbuttondblclk), [Microsoft DevBlogs, conversion des clics](https://devblogs.microsoft.com/oldnewthing/20041015-00/?p=37553/), [`windows-sys 0.59.0`](https://docs.rs/windows-sys/0.59.0/windows_sys/Win32/UI/WindowsAndMessaging/struct.MSLLHOOKSTRUCT.html), [`evdev::InputEvent`](https://docs.rs/evdev/0.12.1/evdev/struct.InputEvent.html), [noyau Linux, `uinput`](https://www.kernel.org/doc/html/latest/input/uinput.html).
+
 ## Limites de ce jalon
 
-- Les messages `WM_LBUTTONDBLCLK` et `WM_RBUTTONDBLCLK` sont actuellement ignorés ; le comportement attendu des doubles-clics reste à confirmer.
-- Capture Windows interactive, clics injectés, performance du hook et fermeture du thread non validés sur une machine Windows.
+- Les doubles-clics Windows reposent sur deux notifications `DOWN`, sans ajout des messages `DBLCLK` destinés aux fenêtres. Les tests unitaires couvrent cette séquence, mais seule une souris réelle permettra de confirmer exactement +2 sans double comptage dans le hook.
+- Les clics injectés Windows sont filtrés par le code, mais ce filtrage et la récupération après un clic injecté restent à valider interactivement.
+- **Limite Linux acceptée :** `evdev` ne fournit pas dans `InputEvent` d’indicateur équivalent à `LLMHF_INJECTED`, et `uinput` peut déclarer un périphérique virtuel avec un bus USB. Les clics injectés Linux peuvent donc encore être comptés ; aucun filtrage fiable n’est déclaré.
+- Capture Windows interactive, performance du hook et fermeture du thread non validés sur une machine Windows.
 - Aucun son joué : `DisabledAudio` sert uniquement de point d’extension.
 - Graphismes définitifs non chargés : le widget affiche `iWD PROVISOIRE`.
 - Sous Linux, pas de branchement à chaud des souris : les périphériques sont énumérés au démarrage.
 - Position bottom-right et toujours-au-dessus à valider sous X11. Sous KDE Wayland, l’intégration KWin reste à écrire et tester.
 - Le focus initial ne peut pas être garanti par `with_active(false)` sur Linux : comportement à mesurer.
-- Multi-écrans, clics injectés et comportement en plein écran non tranchés.
+- Multi-écrans et comportement en plein écran non validés.
 - Dimensions et marge sont exprimées en points logiques egui : leur conversion en pixels physiques avec la mise à l’échelle Plasma reste à mesurer.
 - La déduplication utilise les chemins des périphériques ; plusieurs nœuds exposant la même souris restent à tester.
 - Pas de backend XRecord distinct : evdev est le seul backend Linux de ce prototype, y compris si la session X11 l’utilise avec les droits appropriés.
@@ -134,7 +139,7 @@ Références : [systemd, règles uaccess](https://cgit.freedesktop.org/systemd/s
 
 ## 4. Tests et mesures
 
-Le protocole détaillé est dans `tests/ACCEPTATION-LINUX.md`. Les contrôles locaux initiaux sont consignés dans `tests/VALIDATION-STATIQUE.md` et les résultats CI dans `tests/VALIDATION-CI.md`.
+Les protocoles détaillés sont dans `tests/ACCEPTATION-LINUX.md` et `tests/ACCEPTATION-WINDOWS.md`. Les contrôles locaux initiaux sont consignés dans `tests/VALIDATION-STATIQUE.md` et les résultats CI dans `tests/VALIDATION-CI.md`.
 
 Mesure du processus pendant une session :
 
@@ -161,4 +166,4 @@ src/main.rs               configuration et assemblage
 
 ## 6. Prochaine étape
 
-Valider la capture sur les machines réelles, trancher les doubles-clics et les clics injectés, puis choisir ensemble une version à tester. Aucun ZIP n’est publié à ce stade.
+Valider sur les machines réelles les doubles-clics à exactement +2, le filtrage Windows des clics injectés et la limite Linux documentée, puis choisir ensemble une version à tester. Aucun ZIP n’est publié à ce stade.

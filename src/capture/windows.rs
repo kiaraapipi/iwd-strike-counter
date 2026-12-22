@@ -19,8 +19,9 @@ use windows_sys::Win32::{
     System::{LibraryLoader::GetModuleHandleW, Threading::GetCurrentThreadId},
     UI::WindowsAndMessaging::{
         CallNextHookEx, DispatchMessageW, GetMessageW, PeekMessageW, PostThreadMessageW,
-        SetWindowsHookExW, TranslateMessage, UnhookWindowsHookEx, HC_ACTION, MSG, PM_NOREMOVE,
-        WH_MOUSE_LL, WM_LBUTTONDOWN, WM_QUIT, WM_RBUTTONDOWN, WM_USER,
+        SetWindowsHookExW, TranslateMessage, UnhookWindowsHookEx, HC_ACTION, LLMHF_INJECTED,
+        LLMHF_LOWER_IL_INJECTED, MSLLHOOKSTRUCT, MSG, PM_NOREMOVE, WH_MOUSE_LL,
+        WM_LBUTTONDOWN, WM_QUIT, WM_RBUTTONDOWN, WM_USER,
     },
 };
 
@@ -220,7 +221,8 @@ unsafe extern "system" fn mouse_hook(code: i32, message: usize, data: isize) -> 
     let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
         if let Some(context) = active_context() {
             let ignored = context.ignore_clicks.load(Ordering::SeqCst);
-            if should_count_click(code, message, ignored)
+            let flags = mouse_flags(code, data);
+            if should_count_click(code, message, ignored, flags)
                 && context.events.send(AppEvent::Click).is_ok()
             {
                 context.ctx.request_repaint();
@@ -233,11 +235,32 @@ unsafe extern "system" fn mouse_hook(code: i32, message: usize, data: isize) -> 
     unsafe { CallNextHookEx(ptr::null_mut(), code, message, data) }
 }
 
-fn should_count_click(code: i32, message: usize, ignored: bool) -> bool {
-    code == HC_ACTION_CODE && !ignored && is_click_message(message)
+fn mouse_flags(code: i32, data: isize) -> Option<u32> {
+    if code != HC_ACTION_CODE || data == 0 {
+        return None;
+    }
+
+    // SAFETY: lorsque `code` vaut HC_ACTION, le hook Win32 fournit un pointeur
+    // valide vers une MSLLHOOKSTRUCT. Seul le champ `flags` est copié, sans
+    // conserver de référence ni lire les coordonnées ou le titre de fenêtre.
+    Some(unsafe { (*(data as *const MSLLHOOKSTRUCT)).flags })
+}
+
+fn should_count_click(code: i32, message: usize, ignored: bool, flags: Option<u32>) -> bool {
+    code == HC_ACTION_CODE
+        && !ignored
+        && is_click_message(message)
+        && flags.is_some_and(|value| !is_injected(value))
+}
+
+fn is_injected(flags: u32) -> bool {
+    flags & (LLMHF_INJECTED | LLMHF_LOWER_IL_INJECTED) != 0
 }
 
 fn is_click_message(message: usize) -> bool {
+    // WH_MOUSE_LL notifie les appuis et relâchements. Les messages DBLCLK sont
+    // générés pour les fenêtres concernées et ne doivent pas être ajoutés aux
+    // deux appuis, sinon le second clic pourrait être compté deux fois.
     message == WM_LBUTTONDOWN as usize || message == WM_RBUTTONDOWN as usize
 }
 
@@ -262,22 +285,49 @@ mod tests {
         WM_RBUTTONUP,
     };
 
-    #[test]
-    fn left_and_right_presses_are_counted_once() {
-        assert!(should_count_click(
-            HC_ACTION_CODE,
-            WM_LBUTTONDOWN as usize,
-            false
-        ));
-        assert!(should_count_click(
-            HC_ACTION_CODE,
-            WM_RBUTTONDOWN as usize,
-            false
-        ));
+    fn count_messages(messages: &[u32]) -> usize {
+        messages
+            .iter()
+            .filter(|&&message| {
+                should_count_click(HC_ACTION_CODE, message as usize, false, Some(0))
+            })
+            .count()
     }
 
     #[test]
-    fn releases_double_clicks_motion_and_other_buttons_are_ignored() {
+    fn left_and_right_presses_are_counted_once() {
+        for message in [WM_LBUTTONDOWN, WM_RBUTTONDOWN] {
+            assert!(should_count_click(
+                HC_ACTION_CODE,
+                message as usize,
+                false,
+                Some(0)
+            ));
+        }
+    }
+
+    #[test]
+    fn double_click_hook_sequences_count_two_clicks() {
+        for messages in [
+            [
+                WM_LBUTTONDOWN,
+                WM_LBUTTONUP,
+                WM_LBUTTONDOWN,
+                WM_LBUTTONUP,
+            ],
+            [
+                WM_RBUTTONDOWN,
+                WM_RBUTTONUP,
+                WM_RBUTTONDOWN,
+                WM_RBUTTONUP,
+            ],
+        ] {
+            assert_eq!(count_messages(&messages), 2);
+        }
+    }
+
+    #[test]
+    fn releases_double_click_messages_motion_and_other_buttons_are_ignored() {
         for message in [
             WM_LBUTTONUP,
             WM_RBUTTONUP,
@@ -286,8 +336,38 @@ mod tests {
             WM_MBUTTONDOWN,
             WM_MOUSEMOVE,
         ] {
-            assert!(!should_count_click(HC_ACTION_CODE, message as usize, false));
+            assert!(!should_count_click(
+                HC_ACTION_CODE,
+                message as usize,
+                false,
+                Some(0)
+            ));
         }
+    }
+
+    #[test]
+    fn injected_clicks_and_missing_hook_data_are_ignored() {
+        for flags in [
+            LLMHF_INJECTED,
+            LLMHF_LOWER_IL_INJECTED,
+            LLMHF_INJECTED | LLMHF_LOWER_IL_INJECTED,
+        ] {
+            for message in [WM_LBUTTONDOWN, WM_RBUTTONDOWN] {
+                assert!(!should_count_click(
+                    HC_ACTION_CODE,
+                    message as usize,
+                    false,
+                    Some(flags)
+                ));
+            }
+        }
+
+        assert!(!should_count_click(
+            HC_ACTION_CODE,
+            WM_LBUTTONDOWN as usize,
+            false,
+            None
+        ));
     }
 
     #[test]
@@ -295,12 +375,30 @@ mod tests {
         assert!(!should_count_click(
             HC_ACTION_CODE + 1,
             WM_LBUTTONDOWN as usize,
-            false
+            false,
+            Some(0)
         ));
         assert!(!should_count_click(
             HC_ACTION_CODE,
             WM_LBUTTONDOWN as usize,
-            true
+            true,
+            Some(0)
         ));
+    }
+
+    #[test]
+    fn unrelated_flags_do_not_block_physical_clicks() {
+        assert!(should_count_click(
+            HC_ACTION_CODE,
+            WM_LBUTTONDOWN as usize,
+            false,
+            Some(0x8000_0000)
+        ));
+    }
+
+    #[test]
+    fn null_or_non_action_hook_data_returns_no_flags() {
+        assert_eq!(mouse_flags(HC_ACTION_CODE, 0), None);
+        assert_eq!(mouse_flags(HC_ACTION_CODE + 1, 1), None);
     }
 }

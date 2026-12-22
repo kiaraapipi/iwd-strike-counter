@@ -7,6 +7,13 @@
 - Linux et Windows sont requis. Sur le commit `83cee55745a1ae569dfd374952d11127ce3f0536`, la CI a réussi les tests, Clippy et les compilations en mode release sur les deux systèmes.
 - Ces résultats automatisés ne valident pas la capture interactive Windows. Les preuves et les limites sont consignées dans `tests/VALIDATION-CI.md`.
 
+## Politique de capture
+
+- Compter les deux clics d’un double-clic, sans compter les relâchements.
+- Sous Windows, le backend ignore les clics portant `LLMHF_INJECTED` ou `LLMHF_LOWER_IL_INJECTED`, ainsi que les données de hook absentes.
+- Sous Linux, la politique « ignorer les injectés » n’est pas implémentée : `evdev` ne fournit pas d’indicateur par événement équivalent et un périphérique `uinput` peut déclarer un bus USB. Cette limite est acceptée et documentée, sans affirmation de filtrage fiable.
+- Sous Windows, les deux appuis d’un double-clic sont comptés via deux notifications `DOWN`. Les messages `DBLCLK` ne sont pas ajoutés, afin d’éviter un double comptage du second appui. La séquence réelle reste à valider pour garantir exactement +2.
+
 ## GitFlow
 
 - `main` : base historique et versions validées.
