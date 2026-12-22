@@ -2,7 +2,7 @@
 
 ## Statut honnête
 
-Ce projet a été écrit dans un environnement Linux sans compilateur Rust, sans session graphique et sans périphériques d’entrée exposés. **La copie locale n’a donc pas encore été compilée ni exécutée.** Les résultats de la CI GitHub Actions seront consignés séparément, sans confondre compilation automatique et validation interactive.
+Ce projet a été écrit dans un environnement Linux sans compilateur Rust, sans session graphique et sans périphériques d’entrée exposés. **La copie locale n’a donc pas été compilée ni exécutée.** En revanche, la CI GitHub Actions a réussi les tests, Clippy et les compilations en mode release Linux et Windows sur le commit `83cee55745a1ae569dfd374952d11127ce3f0536`. Les preuves sont consignées dans `tests/VALIDATION-CI.md`, sans confondre compilation automatique et validation interactive.
 
 Ce jalon écrit un backend Linux `evdev` et un backend Windows `WH_MOUSE_LL`. Ce n’est ni la V1 finale, ni un paquet AppImage, ni une version Windows validée.
 
@@ -25,17 +25,17 @@ Références techniques : [noyau Linux, codes d’événements](https://www.kern
 
 ## Limites de ce jalon
 
-- Compilation et tests non exécutés dans l’environnement local de rédaction, y compris pour le nouveau backend Windows.
+- Les messages `WM_LBUTTONDBLCLK` et `WM_RBUTTONDBLCLK` sont actuellement ignorés ; le comportement attendu des doubles-clics reste à confirmer.
 - Capture Windows interactive, clics injectés, performance du hook et fermeture du thread non validés sur une machine Windows.
 - Aucun son joué : `DisabledAudio` sert uniquement de point d’extension.
 - Graphismes définitifs non chargés : le widget affiche `iWD PROVISOIRE`.
-- Pas de branchement à chaud des souris : les périphériques sont énumérés au démarrage.
+- Sous Linux, pas de branchement à chaud des souris : les périphériques sont énumérés au démarrage.
 - Position bottom-right et toujours-au-dessus à valider sous X11. Sous KDE Wayland, l’intégration KWin reste à écrire et tester.
 - Le focus initial ne peut pas être garanti par `with_active(false)` sur Linux : comportement à mesurer.
 - Multi-écrans, clics injectés et comportement en plein écran non tranchés.
 - Dimensions et marge sont exprimées en points logiques egui : leur conversion en pixels physiques avec la mise à l’échelle Plasma reste à mesurer.
 - La déduplication utilise les chemins des périphériques ; plusieurs nœuds exposant la même souris restent à tester.
-- Pas de backend XRecord distinct : evdev est le seul backend de ce prototype, y compris si la session X11 l’utilise avec les droits appropriés.
+- Pas de backend XRecord distinct : evdev est le seul backend Linux de ce prototype, y compris si la session X11 l’utilise avec les droits appropriés.
 - Pas de mesures RAM, CPU, FPS, frame times ou latence. Les cibles du CDC ne sont pas validées.
 - La fenêtre de perte en cas de crash peut atteindre l’intervalle de sauvegarde, provisoirement 5 secondes, plus l’écriture en cours.
 
@@ -134,7 +134,7 @@ Références : [systemd, règles uaccess](https://cgit.freedesktop.org/systemd/s
 
 ## 4. Tests et mesures
 
-Le protocole détaillé est dans `tests/ACCEPTATION-LINUX.md`. Les contrôles locaux et leurs limites sont consignés dans `tests/VALIDATION-STATIQUE.md`.
+Le protocole détaillé est dans `tests/ACCEPTATION-LINUX.md`. Les contrôles locaux initiaux sont consignés dans `tests/VALIDATION-STATIQUE.md` et les résultats CI dans `tests/VALIDATION-CI.md`.
 
 Mesure du processus pendant une session :
 
@@ -152,13 +152,13 @@ src/capture.rs            cycle de vie commun et choix du backend
 src/capture/linux.rs      énumération et lecture evdev passive
 src/capture/windows.rs    hook WH_MOUSE_LL, thread et filtrage Windows
 src/storage.rs            AES-GCM, format, atomicité, copie et récupération
-src/keystore.rs   Secret Service/KWallet et clés par époque
-src/saver.rs      thread de sauvegarde groupée et Reset
-src/app.rs        widget egui et confirmation intégrée
-src/audio.rs      point d’extension audio, actuellement silencieux
-src/main.rs       configuration et assemblage
+src/keystore.rs           trousseau système et clés par époque
+src/saver.rs              thread de sauvegarde groupée et Reset
+src/app.rs                widget egui et confirmation intégrée
+src/audio.rs              point d’extension audio, actuellement silencieux
+src/main.rs               configuration et assemblage
 ```
 
 ## 6. Prochaine étape
 
-Exécuter la CI GitHub Actions sur Linux et Windows, corriger les erreurs réelles, puis consigner les résultats. Une compilation Windows verte ne validera toujours pas la capture interactive, les clics injectés, les performances ou le positionnement réel de la fenêtre.
+Valider la capture sur les machines réelles, trancher les doubles-clics et les clics injectés, puis choisir ensemble une version à tester. Aucun ZIP n’est publié à ce stade.
