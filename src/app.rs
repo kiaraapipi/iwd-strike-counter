@@ -242,7 +242,7 @@ impl ClickerApp {
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                         egui::Frame::none()
                             .fill(SEAMS)
-                            .stroke(egui::Stroke::new(1.0, PINK))
+                            .stroke(egui::Stroke::new(1.0_f32, PINK))
                             .rounding(8.0)
                             .inner_margin(8.0)
                             .show(ui, |ui| {
