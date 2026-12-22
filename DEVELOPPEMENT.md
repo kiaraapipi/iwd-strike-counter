@@ -4,7 +4,8 @@
 
 - `main` conserve la base historique du prototype Linux `0.1.0` et recevra les versions validées.
 - `develop` contient la copie de travail de référence. Les correctifs du trousseau et de Clippy ne sont pas encore validés par une compilation dans l’environnement de rédaction.
-- Linux et Windows sont requis. Windows n’est ni implémenté ni validé à ce stade.
+- Linux et Windows sont requis. Le backend Windows `WH_MOUSE_LL` est écrit dans la branche de fonctionnalité, mais il n’est ni compilé ni validé interactivement à ce stade.
+- La CI GitHub Actions doit compiler et tester les cibles Linux et Windows. Un check vert ne remplacera pas la validation manuelle de la capture Windows réelle.
 
 ## GitFlow
 

@@ -145,5 +145,7 @@ fn notify(events: &Sender<AppEvent>, ctx: &Context, event: AppEvent) {
 }
 
 fn lock_shared(shared: &Arc<Mutex<SharedState>>) -> MutexGuard<'_, SharedState> {
-    shared.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
+    shared
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
 }
