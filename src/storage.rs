@@ -104,7 +104,7 @@ impl Header {
         nonce.copy_from_slice(&bytes[34..46]);
         let ciphertext_len =
             u32::from_le_bytes(bytes[46..50].try_into().unwrap()) as usize;
-        if ciphertext_len < TAG_LEN || ciphertext_len > MAX_CIPHERTEXT_LEN {
+        if !(TAG_LEN..=MAX_CIPHERTEXT_LEN).contains(&ciphertext_len) {
             return Err(StorageError::Format("longueur chiffrée invalide".into()));
         }
         if bytes.len() != HEADER_LEN + ciphertext_len {
