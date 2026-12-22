@@ -130,10 +130,27 @@ mod tests {
         InputEvent::new(event_type, code, value)
     }
 
+    fn count_clicks(events: &[InputEvent]) -> usize {
+        events.iter().filter(|event| is_click(event)).count()
+    }
+
     #[test]
     fn left_and_right_press_are_counted() {
         assert!(is_click(&event(EventType::KEY, Key::BTN_LEFT.0, 1)));
         assert!(is_click(&event(EventType::KEY, Key::BTN_RIGHT.0, 1)));
+    }
+
+    #[test]
+    fn double_click_press_release_sequences_count_two_clicks() {
+        for key in [Key::BTN_LEFT, Key::BTN_RIGHT] {
+            let sequence = [
+                event(EventType::KEY, key.0, 1),
+                event(EventType::KEY, key.0, 0),
+                event(EventType::KEY, key.0, 1),
+                event(EventType::KEY, key.0, 0),
+            ];
+            assert_eq!(count_clicks(&sequence), 2);
+        }
     }
 
     #[test]
