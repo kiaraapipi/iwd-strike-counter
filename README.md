@@ -2,7 +2,7 @@
 
 ## Statut honnête
 
-Ce projet a été écrit dans un environnement Linux sans compilateur Rust, sans session graphique et sans périphériques d’entrée exposés. **La copie locale n’a donc pas été compilée ni exécutée.** En revanche, la CI GitHub Actions a réussi les tests, Clippy et les compilations en mode release Linux et Windows sur le commit `83cee55745a1ae569dfd374952d11127ce3f0536`. Les preuves sont consignées dans `tests/VALIDATION-CI.md`, sans confondre compilation automatique et validation interactive.
+Ce projet a été écrit dans un environnement Linux sans compilateur Rust, sans session graphique et sans périphériques d’entrée exposés. **La copie locale n’a donc pas été compilée ni exécutée.** En revanche, la CI GitHub Actions a réussi les tests, Clippy et les compilations en mode release Linux et Windows sur le commit `e137b19b7b5b024ca78f1e346011fddb028775f7`. Son job Format a signalé deux différences `rustfmt`, corrigées dans le commit suivant. Les preuves et les checks de la tête finale sont consignés dans `tests/VALIDATION-CI.md` et dans la [PR #4](https://github.com/kiaraapipi/iwd-strike-counter/pull/4), sans confondre compilation automatique et validation interactive.
 
 Ce jalon écrit un backend Linux `evdev` et un backend Windows `WH_MOUSE_LL`. Ce n’est ni la V1 finale, ni un paquet AppImage, ni une version Windows validée.
 

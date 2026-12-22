@@ -1,25 +1,28 @@
 # Validation CI du backend Linux et Windows
 
-## Dernière révision dont les checks ont été lus
+## Révision fonctionnelle vérifiée
 
-- Commit de tête de la PR #2 : `83cee55745a1ae569dfd374952d11127ce3f0536`.
-- [PR #2 : backend de capture Windows](https://github.com/kiaraapipi/iwd-strike-counter/pull/2).
-- Commit de fusion dans `develop` : [`3223db9756c5cf45745f85c5a63fadfafafbaec1`](https://github.com/kiaraapipi/iwd-strike-counter/commit/3223db9756c5cf45745f85c5a63fadfafafbaec1).
-- La PR documentaire #3, de tête `941a7f3b6b7448b1a22a8cc94c08df18badb201f`, a également reçu des checks verts avant sa fusion `c0526760fc55c678efe7b6d68cf3ba04bce77e79`.
+- Commit : `e137b19b7b5b024ca78f1e346011fddb028775f7`.
+- [PR #4 : politique de filtrage des clics](https://github.com/kiaraapipi/iwd-strike-counter/pull/4).
 - Date des checks : 22 décembre 2026.
 
-| Job | Commandes exécutées | Conclusion du job sur les têtes citées |
+| Job | Commandes exécutées | Conclusion lue sur `e137b19` |
 | --- | --- | --- |
-| Format Rust | `cargo fmt --all -- --check` | Succès |
-| Linux (stable) | `cargo test --all-targets`, puis `cargo clippy --all-targets -- -D warnings`, puis `cargo build --release` | Succès |
-| Windows (stable) | `cargo test --all-targets`, puis `cargo clippy --all-targets -- -D warnings`, puis `cargo build --release` | Succès |
+| [Format Rust](https://github.com/kiaraapipi/iwd-strike-counter/actions/runs/51183727845/job/158084610515) | `cargo fmt --all -- --check` | **Échec** : deux différences `rustfmt`, corrigées dans le commit suivant |
+| [Linux (stable)](https://github.com/kiaraapipi/iwd-strike-counter/actions/runs/51183727845/job/158084610379) | `cargo test --all-targets`, puis `cargo clippy --all-targets -- -D warnings`, puis `cargo build --release` | **Succès** |
+| [Windows (stable)](https://github.com/kiaraapipi/iwd-strike-counter/actions/runs/51183727845/job/158084609972) | `cargo test --all-targets`, puis `cargo clippy --all-targets -- -D warnings`, puis `cargo build --release` | **Succès** |
 
-Ces conclusions sont des observations directes des checks GitHub. Elles ne couvrent pas les nouveaux changements de la branche `feature/click-filtering-policy`. Les résultats de cette branche seront consignés après lecture effective de ses checks.
+Ces conclusions sont des observations directes des checks GitHub. Le correctif de formatage ne change pas la logique. La tête finale de la PR doit obtenir trois succès avant fusion ; ses résultats sont consignés dans la PR #4.
 
-## Politique de capture en cours de validation
+## Historique précédent
 
-- Des tests sont écrits pour compter deux notifications `DOWN` dans les séquences de double-clic, ne pas ajouter les messages `DBLCLK`, et rejeter les indicateurs Windows `LLMHF_INJECTED` et `LLMHF_LOWER_IL_INJECTED`.
-- Le filtre Windows rejette aussi une donnée de hook absente. Ce choix fail-closed doit être compilé et testé par la CI avant toute affirmation de réussite.
+La PR #2 avait déjà obtenu des checks verts sur `83cee55745a1ae569dfd374952d11127ce3f0536`, puis la PR documentaire #3 sur `941a7f3b6b7448b1a22a8cc94c08df18badb201f`. Ces résultats historiques ne remplacent pas ceux de la présente branche.
+
+## Politique de capture testée automatiquement
+
+- Les tests comptent deux notifications `DOWN` dans les séquences de double-clic et n’ajoutent pas les messages `DBLCLK`.
+- Les tests rejettent les indicateurs Windows `LLMHF_INJECTED` et `LLMHF_LOWER_IL_INJECTED`, ainsi qu’une donnée de hook absente.
+- Ces tests, Clippy et les builds release ont réussi dans les jobs Linux et Windows de `e137b19`.
 - Sous Linux, les clics injectés ne sont pas filtrés. La limite est acceptée et documentée, car `InputEvent` ne porte pas d’indicateur équivalent et `uinput` peut déclarer un bus USB.
 
 ## Limites de ces preuves
@@ -32,4 +35,4 @@ Ces conclusions sont des observations directes des checks GitHub. Elles ne couvr
 
 ## Prochaine validation
 
-Lire les checks de la branche, puis exécuter les protocoles interactifs Linux et Windows avant de choisir une version à livrer.
+Exécuter les protocoles interactifs Linux et Windows avant de choisir une version à livrer.

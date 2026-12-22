@@ -20,8 +20,8 @@ use windows_sys::Win32::{
     UI::WindowsAndMessaging::{
         CallNextHookEx, DispatchMessageW, GetMessageW, PeekMessageW, PostThreadMessageW,
         SetWindowsHookExW, TranslateMessage, UnhookWindowsHookEx, HC_ACTION, LLMHF_INJECTED,
-        LLMHF_LOWER_IL_INJECTED, MSLLHOOKSTRUCT, MSG, PM_NOREMOVE, WH_MOUSE_LL,
-        WM_LBUTTONDOWN, WM_QUIT, WM_RBUTTONDOWN, WM_USER,
+        LLMHF_LOWER_IL_INJECTED, MSG, MSLLHOOKSTRUCT, PM_NOREMOVE, WH_MOUSE_LL, WM_LBUTTONDOWN,
+        WM_QUIT, WM_RBUTTONDOWN, WM_USER,
     },
 };
 
@@ -309,18 +309,8 @@ mod tests {
     #[test]
     fn double_click_hook_sequences_count_two_clicks() {
         for messages in [
-            [
-                WM_LBUTTONDOWN,
-                WM_LBUTTONUP,
-                WM_LBUTTONDOWN,
-                WM_LBUTTONUP,
-            ],
-            [
-                WM_RBUTTONDOWN,
-                WM_RBUTTONUP,
-                WM_RBUTTONDOWN,
-                WM_RBUTTONUP,
-            ],
+            [WM_LBUTTONDOWN, WM_LBUTTONUP, WM_LBUTTONDOWN, WM_LBUTTONUP],
+            [WM_RBUTTONDOWN, WM_RBUTTONUP, WM_RBUTTONDOWN, WM_RBUTTONUP],
         ] {
             assert_eq!(count_messages(&messages), 2);
         }
