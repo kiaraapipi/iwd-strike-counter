@@ -1,0 +1,154 @@
+# iWD Clicker Counter : prototype Linux 0.1.0
+
+## Statut honnête
+
+Ce projet a été écrit dans un environnement Linux sans compilateur Rust, sans session graphique et sans périphériques d’entrée exposés. **Il n’a donc pas encore été compilé ni exécuté.** Les tests sont écrits, mais leur réussite doit être obtenue sur la machine cible.
+
+Ce jalon est un prototype vertical Linux. Ce n’est ni la V1 finale, ni un paquet AppImage, ni une version Windows.
+
+## Fonctionnalités écrites
+
+- Capture Linux `evdev` en lecture passive, sans `grab` exclusif.
+- Filtrage sur `BTN_LEFT` et `BTN_RIGHT`, uniquement avec la valeur d’appui `1`.
+- Un seul total cumulé, sans compteur gauche/droit séparé.
+- Widget egui avec dimensions demandées de 252 × 144 px, palette iWD et confirmation de Reset intégrée.
+- Sauvegarde groupée toutes les 5 secondes par défaut, dans un thread séparé.
+- AES-256-GCM avec nonce aléatoire, en-tête authentifié et total chiffré.
+- Clé de 32 octets dans Secret Service/KWallet via `keyring`, sans repli silencieux vers un fichier en clair.
+- Écriture temporaire, synchronisation, revérification puis renommage atomique.
+- Copie `counter.v1.bak` de la précédente sauvegarde valide.
+- Reset avec nouvelle époque, nouvelle clé et suppression de l’ancienne clé.
+- Cycle logique de dix visuels et événements de paliers 1 000/10 000.
+
+Références techniques : [noyau Linux, codes d’événements](https://www.kernel.org/doc/html/latest/input/event-codes.html), [evdev 0.12.1](https://docs.rs/evdev/0.12.1/evdev/), [AES-GCM 0.10.3](https://docs.rs/aes-gcm/0.10.3/aes_gcm/), [keyring 3.6.2](https://docs.rs/crate/keyring/3.6.2/source/README.md), [eframe 0.27.2](https://docs.rs/eframe/0.27.2/eframe/), [egui 0.27.2](https://docs.rs/egui/0.27.2/egui/).
+
+## Limites de ce jalon
+
+- Compilation et tests non exécutés dans l’environnement de rédaction.
+- Aucun son joué : `DisabledAudio` sert uniquement de point d’extension.
+- Graphismes définitifs non chargés : le widget affiche `iWD PROVISOIRE`.
+- Pas de branchement à chaud des souris : les périphériques sont énumérés au démarrage.
+- Position bottom-right et toujours-au-dessus à valider sous X11. Sous KDE Wayland, l’intégration KWin reste à écrire et tester.
+- Le focus initial ne peut pas être garanti par `with_active(false)` sur Linux : comportement à mesurer.
+- Multi-écrans, clics injectés et comportement en plein écran non tranchés.
+- Dimensions et marge sont exprimées en points logiques egui : leur conversion en pixels physiques avec la mise à l’échelle Plasma reste à mesurer.
+- La déduplication utilise les chemins des périphériques ; plusieurs nœuds exposant la même souris restent à tester.
+- Pas de backend XRecord distinct : evdev est le seul backend de ce prototype, y compris si la session X11 l’utilise avec les droits appropriés.
+- Pas de mesures RAM, CPU, FPS, frame times ou latence. Les cibles du CDC ne sont pas validées.
+- La fenêtre de perte en cas de crash peut atteindre l’intervalle de sauvegarde, provisoirement 5 secondes, plus l’écriture en cours.
+
+## 1. Préparer la compilation sur Bazzite
+
+La compilation se fait dans un conteneur Fedora pour ne pas installer la chaîne de développement sur le système atomic. Adapter le chemin du projet après extraction de l’archive.
+
+```bash
+distrobox create --name clicker-counter --image registry.fedoraproject.org/fedora-toolbox:45
+distrobox enter clicker-counter
+
+sudo dnf install -y \
+  rust cargo rustfmt clippy gcc pkgconf-pkg-config dbus-devel \
+  libX11-devel libXcursor-devel libXrandr-devel libXi-devel libXinerama-devel \
+  libwayland-devel libxkbcommon-devel libxkbcommon-x11-devel
+
+cd /chemin/vers/clicker-counter
+bash scripts/build-bazzite.sh
+```
+
+Le script applique `cargo fmt`, vérifie le format avec `cargo fmt --check`, puis enchaîne `clippy -D warnings`, `cargo test` et `cargo build --release`. **S’il échoue, conserver le message complet** : il servira à corriger le prototype.
+
+Environnement de conteneur : [Distrobox](https://distrobox.it/), [Fedora Toolbox](https://docs.fedoraproject.org/en-US/toolbox/), [Bazzite](https://www.bazzite.gg/).
+
+Pour les lancements et l’installation de la règle udev, revenez dans un terminal de **l’hôte Bazzite**, pas dans le conteneur, avec `exit`. Le dossier personnel reste accessible après extraction. Si le binaire ne trouve pas une bibliothèque sur l’hôte, consignez l’erreur complète avant toute installation supplémentaire.
+
+## 2. Premier lancement sans capture
+
+```bash
+./target/release/iwd-clicker-counter --no-capture
+```
+
+Ce mode permet de vérifier l’ouverture du widget et le stockage sans accès aux périphériques. Les clics ne sont pas comptés dans ce mode.
+
+Au premier lancement, KWallet ou le service de secrets peut demander une autorisation. Si le trousseau est indisponible, l’application doit afficher une erreur au lieu de créer une sauvegarde en clair.
+
+Emplacement par défaut :
+
+```text
+$XDG_DATA_HOME/iwd/clicker-counter/counter.v1
+```
+
+ou, si `XDG_DATA_HOME` est absent :
+
+```text
+~/.local/share/iwd/clicker-counter/counter.v1
+```
+
+Options utiles :
+
+```text
+--data-dir CHEMIN          utilise un autre dossier de sauvegarde
+--save-interval-secs N     intervalle de 1 à 3600 secondes, défaut 5
+--no-capture               désactive evdev
+-h, --help                 affiche l’aide
+```
+
+`--data-dir` isole les fichiers, pas les entrées du trousseau. Les clés sont nommées par époque dans le service `fr.iwd.clicker-counter`.
+
+## 3. Autoriser la capture souris
+
+L’application ne demande pas à tourner en root. La règle fournie utilise `uaccess` pour la session active et exclut les périphériques marqués comme claviers.
+
+```bash
+bash scripts/install-input-access.sh
+```
+
+Le script demande confirmation, installe la règle avec `sudo`, recharge udev et déclenche une réévaluation. Ensuite :
+
+1. Reconnecter la souris.
+2. Fermer puis rouvrir la session Plasma.
+3. Lancer `./target/release/iwd-clicker-counter` sans `--no-capture`.
+4. Vérifier qu’aucun message « Aucune souris accessible » ne reste affiché.
+
+Pour inspecter un périphérique :
+
+```bash
+udevadm info --query=property --name=/dev/input/eventX
+```
+
+Remplacer `eventX` par le nœud concerné. Un périphérique marqué à la fois `ID_INPUT_MOUSE=1` et `ID_INPUT_KEYBOARD=1` est volontairement exclu par cette première règle.
+
+Pour retirer l’autorisation :
+
+```bash
+bash scripts/uninstall-input-access.sh
+```
+
+Références : [systemd, règles uaccess](https://cgit.freedesktop.org/systemd/systemd/tree/src/login/70-uaccess.rules), [manpages udev](https://www.freedesktop.org/software/systemd/man/latest/udev.html), [documentation evdev du noyau](https://www.kernel.org/doc/html/latest/input/event-codes.html).
+
+## 4. Tests et mesures
+
+Le protocole détaillé est dans `tests/ACCEPTATION-LINUX.md`. Les contrôles locaux et leurs limites sont consignés dans `tests/VALIDATION-STATIQUE.md`.
+
+Mesure du processus pendant une session :
+
+```bash
+bash scripts/measure-process.sh ./target/release/iwd-clicker-counter
+```
+
+Le script produit du CSV avec RSS et CPU, puis un maximum de RSS et une moyenne CPU. Il ne mesure ni les FPS, ni les frame times, ni la latence des entrées. Ces mesures de jeu resteront à faire selon la section 7 du CDC.
+
+## 5. Organisation
+
+```text
+src/core.rs       total, paliers, cycle visuel, état partagé
+src/capture.rs    énumération et lecture evdev passive
+src/storage.rs    AES-GCM, format, atomicité, copie et récupération
+src/keystore.rs   Secret Service/KWallet et clés par époque
+src/saver.rs      thread de sauvegarde groupée et Reset
+src/app.rs        widget egui et confirmation intégrée
+src/audio.rs      point d’extension audio, actuellement silencieux
+src/main.rs       configuration et assemblage
+```
+
+## 6. Prochaine étape
+
+Compiler sur Bazzite, transmettre le résultat complet de `bash scripts/build-bazzite.sh`, puis corriger les erreurs réelles avant d’ajouter KWin, rodio ou les graphismes définitifs.
