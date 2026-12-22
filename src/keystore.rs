@@ -127,10 +127,9 @@ fn decode_secret(secret: Vec<u8>) -> Result<[u8; 32], KeyStoreError> {
             .try_into()
             .map_err(|vector: Vec<u8>| KeyStoreError::InvalidKeyLength(vector.len())),
         64 => {
-            let encoded = std::str::from_utf8(&secret)
-                .map_err(|_| KeyStoreError::InvalidKeyEncoding)?;
-            let decoded =
-                hex::decode(encoded).map_err(|_| KeyStoreError::InvalidKeyEncoding)?;
+            let encoded =
+                std::str::from_utf8(&secret).map_err(|_| KeyStoreError::InvalidKeyEncoding)?;
+            let decoded = hex::decode(encoded).map_err(|_| KeyStoreError::InvalidKeyEncoding)?;
             decoded
                 .try_into()
                 .map_err(|vector: Vec<u8>| KeyStoreError::InvalidKeyLength(vector.len()))

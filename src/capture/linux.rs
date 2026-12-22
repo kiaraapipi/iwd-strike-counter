@@ -69,9 +69,9 @@ pub fn spawn_capture(
 }
 
 fn is_pointer(device: &Device) -> bool {
-    let has_click_button = device.supported_keys().is_some_and(|keys| {
-        keys.contains(Key::BTN_LEFT) || keys.contains(Key::BTN_RIGHT)
-    });
+    let has_click_button = device
+        .supported_keys()
+        .is_some_and(|keys| keys.contains(Key::BTN_LEFT) || keys.contains(Key::BTN_RIGHT));
     let has_relative_pointer = device.supported_relative_axes().is_some_and(|axes| {
         axes.contains(RelativeAxisType::REL_X) || axes.contains(RelativeAxisType::REL_Y)
     });

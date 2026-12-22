@@ -31,6 +31,7 @@ struct HookContext {
 }
 
 static HOOK_CONTEXT: RwLock<Option<Arc<HookContext>>> = RwLock::new(None);
+const HC_ACTION_CODE: i32 = HC_ACTION as i32;
 
 pub fn spawn_capture(
     ctx: Context,
@@ -95,13 +96,7 @@ fn run_hook(
     // des valeurs nulles ou des constantes. Cet appel crée la file de messages
     // avant tout futur PostThreadMessageW.
     unsafe {
-        PeekMessageW(
-            &mut message,
-            ptr::null_mut(),
-            WM_USER,
-            WM_USER,
-            PM_NOREMOVE,
-        );
+        PeekMessageW(&mut message, ptr::null_mut(), WM_USER, WM_USER, PM_NOREMOVE);
     }
 
     if let Err(error) = install_context(events.clone(), ctx.clone(), ignore_clicks) {
@@ -162,7 +157,10 @@ fn run_hook(
     // est le seul à le désinstaller.
     let unhook_result = unsafe { UnhookWindowsHookEx(hook) };
     if unhook_result == 0 {
-        eprintln!("{}", windows_error("Capture Windows : UnhookWindowsHookEx a échoué"));
+        eprintln!(
+            "{}",
+            windows_error("Capture Windows : UnhookWindowsHookEx a échoué")
+        );
     }
     clear_context();
 }
@@ -222,10 +220,10 @@ unsafe extern "system" fn mouse_hook(code: i32, message: usize, data: isize) -> 
     let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
         if let Some(context) = active_context() {
             let ignored = context.ignore_clicks.load(Ordering::SeqCst);
-            if should_count_click(code, message, ignored) {
-                if context.events.send(AppEvent::Click).is_ok() {
-                    context.ctx.request_repaint();
-                }
+            if should_count_click(code, message, ignored)
+                && context.events.send(AppEvent::Click).is_ok()
+            {
+                context.ctx.request_repaint();
             }
         }
     }));
@@ -236,7 +234,7 @@ unsafe extern "system" fn mouse_hook(code: i32, message: usize, data: isize) -> 
 }
 
 fn should_count_click(code: i32, message: usize, ignored: bool) -> bool {
-    code == HC_ACTION && !ignored && is_click_message(message)
+    code == HC_ACTION_CODE && !ignored && is_click_message(message)
 }
 
 fn is_click_message(message: usize) -> bool {
@@ -267,12 +265,12 @@ mod tests {
     #[test]
     fn left_and_right_presses_are_counted_once() {
         assert!(should_count_click(
-            HC_ACTION,
+            HC_ACTION_CODE,
             WM_LBUTTONDOWN as usize,
             false
         ));
         assert!(should_count_click(
-            HC_ACTION,
+            HC_ACTION_CODE,
             WM_RBUTTONDOWN as usize,
             false
         ));
@@ -288,17 +286,21 @@ mod tests {
             WM_MBUTTONDOWN,
             WM_MOUSEMOVE,
         ] {
-            assert!(!should_count_click(HC_ACTION, message as usize, false));
+            assert!(!should_count_click(HC_ACTION_CODE, message as usize, false));
         }
     }
 
     #[test]
     fn non_action_codes_and_suspension_are_ignored() {
         assert!(!should_count_click(
-            HC_ACTION + 1,
+            HC_ACTION_CODE + 1,
             WM_LBUTTONDOWN as usize,
             false
         ));
-        assert!(!should_count_click(HC_ACTION, WM_LBUTTONDOWN as usize, true));
+        assert!(!should_count_click(
+            HC_ACTION_CODE,
+            WM_LBUTTONDOWN as usize,
+            true
+        ));
     }
 }

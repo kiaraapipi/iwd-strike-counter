@@ -16,11 +16,7 @@ use std::{
     env,
     error::Error,
     path::PathBuf,
-    sync::{
-        atomic::AtomicBool,
-        mpsc::channel,
-        Arc, Mutex,
-    },
+    sync::{atomic::AtomicBool, mpsc::channel, Arc, Mutex},
     time::Duration,
 };
 use storage::Storage;
@@ -131,11 +127,7 @@ fn run() -> Result<(), Box<dyn Error>> {
                 save_interval,
             );
             let capture = if capture_enabled {
-                Some(spawn_capture(
-                    ctx,
-                    event_tx,
-                    Arc::clone(&capture_ignore),
-                ))
+                Some(spawn_capture(ctx, event_tx, Arc::clone(&capture_ignore)))
             } else {
                 None
             };

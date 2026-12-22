@@ -1,11 +1,7 @@
 use super::{CaptureHandle, CaptureStatus};
 use crate::message::AppEvent;
 use egui::Context;
-use std::sync::{
-    atomic::AtomicBool,
-    mpsc::Sender,
-    Arc,
-};
+use std::sync::{atomic::AtomicBool, mpsc::Sender, Arc};
 
 pub fn spawn_capture(
     _ctx: Context,

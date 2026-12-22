@@ -207,20 +207,13 @@ impl ClickerApp {
 
     fn show_main(&mut self, ctx: &egui::Context) {
         let total = self.total;
-        let status = self
-            .status
-            .clone()
-            .or_else(|| self.capture_error.clone());
+        let status = self.status.clone().or_else(|| self.capture_error.clone());
         let warning = self.warning.clone();
         debug_assert_eq!(self.visual_index, visual_index(total));
         let visual = visual_name(total);
 
         egui::CentralPanel::default()
-            .frame(
-                egui::Frame::none()
-                    .fill(NAVY)
-                    .inner_margin(10.0),
-            )
+            .frame(egui::Frame::none().fill(NAVY).inner_margin(10.0))
             .show(ctx, |ui| {
                 ui.horizontal(|ui| {
                     ui.label(RichText::new("iWD").size(21.0).strong().color(PINK));
@@ -272,18 +265,24 @@ impl ClickerApp {
             .show(ctx, |ui| {
                 ui.vertical_centered(|ui| {
                     ui.add_space(8.0);
-                    ui.label(RichText::new("Réinitialiser ?").size(18.0).strong().color(WHITE));
-                    ui.label(RichText::new("Le total sera remis à zéro.").size(11.0).color(HAIR));
+                    ui.label(
+                        RichText::new("Réinitialiser ?")
+                            .size(18.0)
+                            .strong()
+                            .color(WHITE),
+                    );
+                    ui.label(
+                        RichText::new("Le total sera remis à zéro.")
+                            .size(11.0)
+                            .color(HAIR),
+                    );
                     ui.add_space(10.0);
                     ui.horizontal(|ui| {
                         if ui.button("Annuler").clicked() {
                             self.cancel_reset();
                         }
                         if ui
-                            .add_enabled(
-                                !self.reset_in_flight,
-                                egui::Button::new("Confirmer"),
-                            )
+                            .add_enabled(!self.reset_in_flight, egui::Button::new("Confirmer"))
                             .clicked()
                         {
                             self.confirm_reset();
@@ -319,7 +318,9 @@ impl Drop for ClickerApp {
 }
 
 fn lock_shared(shared: &Arc<Mutex<SharedState>>) -> MutexGuard<'_, SharedState> {
-    shared.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
+    shared
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
 }
 
 fn shorten(text: &str, maximum: usize) -> String {
