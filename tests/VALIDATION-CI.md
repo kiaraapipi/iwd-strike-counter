@@ -1,5 +1,21 @@
 # Validation CI du backend Linux et Windows
 
+## Sauvegarde par défaut à 5 minutes
+
+- Commit initial : `7a485a6952e7614ea7c2c8933d19a6a79c3e6913`.
+- [PR #5 : sauvegarde par défaut toutes les 5 minutes](https://github.com/kiaraapipi/iwd-strike-counter/pull/5).
+- Date des checks : 22 décembre 2026.
+
+| Job | Commandes exécutées | Conclusion lue sur `7a485a6` |
+| --- | --- | --- |
+| [Format Rust](https://github.com/kiaraapipi/iwd-strike-counter/actions/runs/51187781745/job/158098708731) | `cargo fmt --all -- --check` | **Succès** |
+| [Linux (stable)](https://github.com/kiaraapipi/iwd-strike-counter/actions/runs/51187781745/job/158098708184) | `cargo test --all-targets`, puis `cargo clippy --all-targets -- -D warnings`, puis `cargo build --release` | **Succès** |
+| [Windows (stable)](https://github.com/kiaraapipi/iwd-strike-counter/actions/runs/51187781745/job/158098709020) | `cargo test --all-targets`, puis `cargo clippy --all-targets -- -D warnings`, puis `cargo build --release` | **Succès** |
+
+Ces conclusions sont des observations directes des checks GitHub. Le test `defaults_are_five_minute_saves` vérifie que la configuration par défaut utilise `Duration::from_secs(300)`. Le test `command_line_overrides_are_parsed` conserve la substitution par 10 secondes. Les tests existants sur l’état `dirty` et les clics survenant pendant une sauvegarde restent inchangés.
+
+La présente consignation documentaire crée une nouvelle tête. Ses trois checks doivent être verts avant fusion ; leurs résultats sont visibles dans la PR #5. Ces preuves automatiques ne valident ni le délai réel observé sur une machine, ni l’absence de réécriture interactive, ni la sauvegarde finale à la fermeture.
+
 ## Révision fonctionnelle vérifiée
 
 - Commit : `e137b19b7b5b024ca78f1e346011fddb028775f7`.

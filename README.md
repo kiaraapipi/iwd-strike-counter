@@ -4,6 +4,8 @@
 
 Ce projet a été écrit dans un environnement Linux sans compilateur Rust, sans session graphique et sans périphériques d’entrée exposés. **La copie locale n’a donc pas été compilée ni exécutée.** En revanche, la CI GitHub Actions a réussi les tests, Clippy et les compilations en mode release Linux et Windows sur le commit `e137b19b7b5b024ca78f1e346011fddb028775f7`. Son job Format a signalé deux différences `rustfmt`, corrigées dans le commit suivant. Les preuves et les checks de la tête finale sont consignés dans `tests/VALIDATION-CI.md` et dans la [PR #4](https://github.com/kiaraapipi/iwd-strike-counter/pull/4), sans confondre compilation automatique et validation interactive.
 
+Le passage du défaut à 300 secondes (5 minutes) est documenté dans la [PR #5](https://github.com/kiaraapipi/iwd-strike-counter/pull/5), avec ses checks CI.
+
 Ce jalon écrit un backend Linux `evdev` et un backend Windows `WH_MOUSE_LL`. Ce n’est ni la V1 finale, ni un paquet AppImage, ni une version Windows validée.
 
 ## Fonctionnalités écrites
@@ -14,7 +16,7 @@ Ce jalon écrit un backend Linux `evdev` et un backend Windows `WH_MOUSE_LL`. Ce
 - Filtrage Windows sur `WM_LBUTTONDOWN` et `WM_RBUTTONDOWN`, avec rejet des indicateurs `LLMHF_INJECTED` et `LLMHF_LOWER_IL_INJECTED`. Une donnée de hook absente entraîne aussi le rejet du clic. Les deux appuis d’un double-clic sont comptés séparément, sans ajouter les messages `DBLCLK`.
 - Un seul total cumulé, sans compteur gauche/droit séparé.
 - Widget egui avec dimensions demandées de 252 × 144 px, palette iWD et confirmation de Reset intégrée.
-- Sauvegarde groupée toutes les 5 secondes par défaut, dans un thread séparé.
+- Sauvegarde groupée à un réveil périodique toutes les 5 minutes (300 secondes) par défaut, dans un thread séparé et uniquement si le compteur a changé. Une fermeture normale tente aussi une sauvegarde finale dans ce cas.
 - AES-256-GCM avec nonce aléatoire, en-tête authentifié et total chiffré.
 - Clé de 32 octets dans le trousseau système via `keyring`, sans repli silencieux vers un fichier en clair.
 - Écriture temporaire, synchronisation, revérification puis renommage atomique.
@@ -42,7 +44,7 @@ Références du filtrage : [Microsoft, `MSLLHOOKSTRUCT`](https://learn.microsoft
 - La déduplication utilise les chemins des périphériques ; plusieurs nœuds exposant la même souris restent à tester.
 - Pas de backend XRecord distinct : evdev est le seul backend Linux de ce prototype, y compris si la session X11 l’utilise avec les droits appropriés.
 - Pas de mesures RAM, CPU, FPS, frame times ou latence. Les cibles du CDC ne sont pas validées.
-- La fenêtre de perte en cas de crash peut atteindre l’intervalle de sauvegarde, provisoirement 5 secondes, plus l’écriture en cours.
+- La fenêtre de perte en cas de crash ou d’arrêt forcé peut atteindre l’intervalle de sauvegarde, réglé à 5 minutes par défaut, plus l’écriture en cours. Ces arrêts ne déclenchent pas la sauvegarde finale de fermeture normale.
 
 ## 1. Préparer la compilation sur Bazzite
 
@@ -99,7 +101,7 @@ Options utiles :
 
 ```text
 --data-dir CHEMIN          utilise un autre dossier de sauvegarde
---save-interval-secs N     intervalle de 1 à 3600 secondes, défaut 5
+--save-interval-secs N     intervalle de 1 à 3600 secondes, défaut 300 (5 minutes)
 --no-capture               désactive la capture native
 -h, --help                 affiche l’aide
 ```
