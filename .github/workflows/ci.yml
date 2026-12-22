@@ -14,6 +14,10 @@ on:
       - develop
   workflow_dispatch:
 
+permissions:
+  contents: read
+  pull-requests: write
+
 jobs:
   format:
     name: Format Rust
@@ -27,7 +31,35 @@ jobs:
           rustup component add rustfmt --toolchain stable
           rustup default stable
       - name: Check formatting
-        run: cargo fmt --all -- --check
+        id: checks
+        continue-on-error: true
+        shell: bash
+        run: |
+          set -o pipefail
+          cargo fmt --all -- --check 2>&1 | tee "$RUNNER_TEMP/checks.log"
+      - name: Comment failure log on PR
+        if: always() && steps.checks.outcome == 'failure' && github.event_name == 'pull_request'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          JOB_LABEL: Format Rust
+        run: |
+          {
+            printf '### Rapport CI : %s\n\n' "$JOB_LABEL"
+            printf '```text\n'
+            if [ -f "$RUNNER_TEMP/checks.log" ]; then
+              tail -c 55000 "$RUNNER_TEMP/checks.log" | sed 's/```/[code]/g'
+            else
+              printf 'Journal non disponible.\n'
+            fi
+            printf '\n```\n'
+          } > "$RUNNER_TEMP/ci-comment.md"
+          gh pr comment "$PR_NUMBER" --repo "$GITHUB_REPOSITORY" --body-file "$RUNNER_TEMP/ci-comment.md"
+      - name: Mark job as failed
+        if: always() && steps.checks.outcome == 'failure'
+        shell: bash
+        run: exit 1
 
   linux:
     name: Linux (stable)
@@ -44,12 +76,40 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y pkg-config libdbus-1-dev libx11-dev libxcursor-dev libxrandr-dev libxi-dev libxinerama-dev libwayland-dev libxkbcommon-dev libxkbcommon-x11-dev libxcb-render0-dev libxcb-shape0-dev libxcb-xfixes0-dev
-      - name: Run tests
-        run: cargo test --all-targets
-      - name: Run Clippy
-        run: cargo clippy --all-targets -- -D warnings
-      - name: Build release binary
-        run: cargo build --release
+      - name: Run Linux checks
+        id: checks
+        continue-on-error: true
+        shell: bash
+        run: |
+          set -o pipefail
+          {
+            cargo test --all-targets &&
+            cargo clippy --all-targets -- -D warnings &&
+            cargo build --release
+          } 2>&1 | tee "$RUNNER_TEMP/checks.log"
+      - name: Comment failure log on PR
+        if: always() && steps.checks.outcome == 'failure' && github.event_name == 'pull_request'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          JOB_LABEL: Linux (stable)
+        run: |
+          {
+            printf '### Rapport CI : %s\n\n' "$JOB_LABEL"
+            printf '```text\n'
+            if [ -f "$RUNNER_TEMP/checks.log" ]; then
+              tail -c 55000 "$RUNNER_TEMP/checks.log" | sed 's/```/[code]/g'
+            else
+              printf 'Journal non disponible.\n'
+            fi
+            printf '\n```\n'
+          } > "$RUNNER_TEMP/ci-comment.md"
+          gh pr comment "$PR_NUMBER" --repo "$GITHUB_REPOSITORY" --body-file "$RUNNER_TEMP/ci-comment.md"
+      - name: Mark job as failed
+        if: always() && steps.checks.outcome == 'failure'
+        shell: bash
+        run: exit 1
 
   windows:
     name: Windows (stable)
@@ -62,9 +122,37 @@ jobs:
           rustup toolchain install stable --profile minimal
           rustup component add clippy --toolchain stable
           rustup default stable
-      - name: Run tests
-        run: cargo test --all-targets
-      - name: Run Clippy
-        run: cargo clippy --all-targets -- -D warnings
-      - name: Build release binary
-        run: cargo build --release
+      - name: Run Windows checks
+        id: checks
+        continue-on-error: true
+        shell: bash
+        run: |
+          set -o pipefail
+          {
+            cargo test --all-targets &&
+            cargo clippy --all-targets -- -D warnings &&
+            cargo build --release
+          } 2>&1 | tee "$RUNNER_TEMP/checks.log"
+      - name: Comment failure log on PR
+        if: always() && steps.checks.outcome == 'failure' && github.event_name == 'pull_request'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          JOB_LABEL: Windows (stable)
+        run: |
+          {
+            printf '### Rapport CI : %s\n\n' "$JOB_LABEL"
+            printf '```text\n'
+            if [ -f "$RUNNER_TEMP/checks.log" ]; then
+              tail -c 55000 "$RUNNER_TEMP/checks.log" | sed 's/```/[code]/g'
+            else
+              printf 'Journal non disponible.\n'
+            fi
+            printf '\n```\n'
+          } > "$RUNNER_TEMP/ci-comment.md"
+          gh pr comment "$PR_NUMBER" --repo "$GITHUB_REPOSITORY" --body-file "$RUNNER_TEMP/ci-comment.md"
+      - name: Mark job as failed
+        if: always() && steps.checks.outcome == 'failure'
+        shell: bash
+        run: exit 1
