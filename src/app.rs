@@ -1,6 +1,6 @@
 use crate::{
     audio::{AudioPlayer, DisabledAudio},
-    capture::CaptureStatus,
+    capture::CaptureHandle,
     core::{visual_index, visual_name, SharedState},
     message::{AppEvent, SaveCommand},
     saver::SaverHandle,
@@ -29,6 +29,7 @@ pub struct ClickerApp {
     events: Receiver<AppEvent>,
     command_tx: Sender<SaveCommand>,
     _saver: SaverHandle,
+    capture: Option<CaptureHandle>,
     total: u64,
     visual_index: usize,
     audio: DisabledAudio,
@@ -48,14 +49,15 @@ impl ClickerApp {
         shared: Arc<Mutex<SharedState>>,
         events: Receiver<AppEvent>,
         saver: SaverHandle,
-        capture: Option<CaptureStatus>,
+        capture: Option<CaptureHandle>,
         capture_ignore: Arc<AtomicBool>,
         startup_warning: Option<String>,
     ) -> Self {
         let command_tx = saver.sender();
         let total = lock_shared(&shared).counter.total();
         let active_visual = visual_index(total);
-        let capture_error = capture.and_then(|status| {
+        let capture_error = capture.as_ref().and_then(|capture| {
+            let status = capture.status();
             if status.errors.is_empty() {
                 None
             } else {
@@ -71,6 +73,7 @@ impl ClickerApp {
             events,
             command_tx,
             _saver: saver,
+            capture,
             total,
             visual_index: active_visual,
             audio: DisabledAudio,
@@ -309,6 +312,9 @@ impl eframe::App for ClickerApp {
 impl Drop for ClickerApp {
     fn drop(&mut self) {
         self.capture_ignore.store(true, Ordering::SeqCst);
+        if let Some(capture) = self.capture.as_mut() {
+            capture.shutdown();
+        }
     }
 }
 

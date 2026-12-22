@@ -1,20 +1,21 @@
-# iWD Clicker Counter : prototype Linux 0.1.0
+# iWD Clicker Counter : portage Linux et Windows 0.1.0
 
 ## Statut honnête
 
-Ce projet a été écrit dans un environnement Linux sans compilateur Rust, sans session graphique et sans périphériques d’entrée exposés. **Il n’a donc pas encore été compilé ni exécuté.** Les tests sont écrits, mais leur réussite doit être obtenue sur la machine cible.
+Ce projet a été écrit dans un environnement Linux sans compilateur Rust, sans session graphique et sans périphériques d’entrée exposés. **La copie locale n’a donc pas encore été compilée ni exécutée.** Les résultats de la CI GitHub Actions seront consignés séparément, sans confondre compilation automatique et validation interactive.
 
-Ce jalon est un prototype vertical Linux. Ce n’est ni la V1 finale, ni un paquet AppImage, ni une version Windows.
+Ce jalon écrit un backend Linux `evdev` et un backend Windows `WH_MOUSE_LL`. Ce n’est ni la V1 finale, ni un paquet AppImage, ni une version Windows validée.
 
 ## Fonctionnalités écrites
 
 - Capture Linux `evdev` en lecture passive, sans `grab` exclusif.
-- Filtrage sur `BTN_LEFT` et `BTN_RIGHT`, uniquement avec la valeur d’appui `1`.
+- Capture Windows `WH_MOUSE_LL` écrite dans un thread dédié, avec boucle de messages et arrêt par `WM_QUIT`.
+- Filtrage Linux sur `BTN_LEFT` et `BTN_RIGHT`, uniquement avec la valeur d’appui `1` ; filtrage Windows sur `WM_LBUTTONDOWN` et `WM_RBUTTONDOWN`.
 - Un seul total cumulé, sans compteur gauche/droit séparé.
 - Widget egui avec dimensions demandées de 252 × 144 px, palette iWD et confirmation de Reset intégrée.
 - Sauvegarde groupée toutes les 5 secondes par défaut, dans un thread séparé.
 - AES-256-GCM avec nonce aléatoire, en-tête authentifié et total chiffré.
-- Clé de 32 octets dans Secret Service/KWallet via `keyring`, sans repli silencieux vers un fichier en clair.
+- Clé de 32 octets dans le trousseau système via `keyring`, sans repli silencieux vers un fichier en clair.
 - Écriture temporaire, synchronisation, revérification puis renommage atomique.
 - Copie `counter.v1.bak` de la précédente sauvegarde valide.
 - Reset avec nouvelle époque, nouvelle clé et suppression de l’ancienne clé.
@@ -24,7 +25,8 @@ Références techniques : [noyau Linux, codes d’événements](https://www.kern
 
 ## Limites de ce jalon
 
-- Compilation et tests non exécutés dans l’environnement de rédaction.
+- Compilation et tests non exécutés dans l’environnement local de rédaction, y compris pour le nouveau backend Windows.
+- Capture Windows interactive, clics injectés, performance du hook et fermeture du thread non validés sur une machine Windows.
 - Aucun son joué : `DisabledAudio` sert uniquement de point d’extension.
 - Graphismes définitifs non chargés : le widget affiche `iWD PROVISOIRE`.
 - Pas de branchement à chaud des souris : les périphériques sont énumérés au démarrage.
@@ -82,12 +84,18 @@ ou, si `XDG_DATA_HOME` est absent :
 ~/.local/share/iwd/clicker-counter/counter.v1
 ```
 
+Sous Windows, l’emplacement prévu est :
+
+```text
+%LOCALAPPDATA%\iWD\ClickerCounter\counter.v1
+```
+
 Options utiles :
 
 ```text
 --data-dir CHEMIN          utilise un autre dossier de sauvegarde
 --save-interval-secs N     intervalle de 1 à 3600 secondes, défaut 5
---no-capture               désactive evdev
+--no-capture               désactive la capture native
 -h, --help                 affiche l’aide
 ```
 
@@ -139,9 +147,11 @@ Le script produit du CSV avec RSS et CPU, puis un maximum de RSS et une moyenne 
 ## 5. Organisation
 
 ```text
-src/core.rs       total, paliers, cycle visuel, état partagé
-src/capture.rs    énumération et lecture evdev passive
-src/storage.rs    AES-GCM, format, atomicité, copie et récupération
+src/core.rs               total, paliers, cycle visuel, état partagé
+src/capture.rs            cycle de vie commun et choix du backend
+src/capture/linux.rs      énumération et lecture evdev passive
+src/capture/windows.rs    hook WH_MOUSE_LL, thread et filtrage Windows
+src/storage.rs            AES-GCM, format, atomicité, copie et récupération
 src/keystore.rs   Secret Service/KWallet et clés par époque
 src/saver.rs      thread de sauvegarde groupée et Reset
 src/app.rs        widget egui et confirmation intégrée
@@ -151,4 +161,4 @@ src/main.rs       configuration et assemblage
 
 ## 6. Prochaine étape
 
-Compiler sur Bazzite, transmettre le résultat complet de `bash scripts/build-bazzite.sh`, puis corriger les erreurs réelles avant d’ajouter KWin, rodio ou les graphismes définitifs.
+Exécuter la CI GitHub Actions sur Linux et Windows, corriger les erreurs réelles, puis consigner les résultats. Une compilation Windows verte ne validera toujours pas la capture interactive, les clics injectés, les performances ou le positionnement réel de la fenêtre.
