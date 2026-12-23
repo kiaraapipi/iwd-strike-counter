@@ -35,5 +35,5 @@ lto = "thin"
 strip = true
 
 [lints.rust]
-# Le backend Win32 possède une exception locale, limitée à capture/windows.rs.
+# Exceptions locales et auditées : capture/windows.rs et rendering.rs (appels OpenGL).
 unsafe_code = "deny"

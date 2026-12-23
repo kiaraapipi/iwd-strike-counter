@@ -8,12 +8,16 @@ ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$ROOT_DIR"
 
 if ! command -v cargo >/dev/null 2>&1; then
-  printf 'Erreur : cargo est introuvable. Installer Rust 1.75 ou plus récent.\n' >&2
+  printf 'Erreur : cargo est introuvable. Installer Rust avec rustup.\n' >&2
+  exit 1
+fi
+if ! cargo +1.75.0 --version >/dev/null 2>&1; then
+  printf 'Erreur : Rust 1.75.0 est absent. Installer avec : rustup toolchain install 1.75.0 --profile minimal --component rustfmt\n' >&2
   exit 1
 fi
 
-cargo fmt --all -- --check
-cargo test --all-targets --locked
+cargo +1.75.0 fmt --all -- --check
+cargo +1.75.0 test --all-targets --locked
 
 if command -v glslangValidator >/dev/null 2>&1; then
   python3 scripts/check_render_shaders.py
@@ -22,6 +26,6 @@ else
   printf 'Avertissement : glslangValidator est absent, compilation GLSL non exécutée.\n' >&2
 fi
 
-cargo build --release --locked
+cargo +1.75.0 build --release --locked
 printf '\nBinaire : %s/target/release/iwd-clicker-counter\n' "$ROOT_DIR"
 printf 'La validation visuelle, toujours-au-dessus et les mesures RSS/CPU restent à faire sur la machine cible.\n'

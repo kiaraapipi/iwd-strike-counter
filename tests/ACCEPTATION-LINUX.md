@@ -7,10 +7,10 @@
 ## A. Compilation, diagnostic graphique et contexte
 
 - [ ] Le conteneur Fedora est créé et les dépendances sont installées.
-- [ ] `cargo fmt --check` réussit.
-- [ ] `cargo clippy --all-targets -- -D warnings` réussit.
-- [ ] `cargo test --all-targets` réussit.
-- [ ] `cargo build --release` réussit.
+- [ ] `cargo +stable fmt --all -- --check` réussit.
+- [ ] `cargo +stable clippy --all-targets --locked -- -D warnings` réussit.
+- [ ] `cargo +1.75.0 test --all-targets --locked` réussit.
+- [ ] `cargo +1.75.0 build --release --locked` réussit.
 - [ ] `python3 scripts/check_render_shaders.py` valide les quatre shaders en GLSL 3.30 avec `glslangValidator`.
 - [ ] Le message complet de toute erreur est conservé pour correction.
 - [ ] Le journal de démarrage indique les versions OpenGL et GLSL, le vendeur et le renderer.

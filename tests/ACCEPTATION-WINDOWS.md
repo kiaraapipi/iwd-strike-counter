@@ -5,7 +5,10 @@
 
 ## A. Compilation et diagnostic graphique
 
-- [ ] `cargo fmt --check`, `cargo test --all-targets`, `cargo clippy --all-targets -- -D warnings` et `cargo build --release` réussissent sur la tête testée.
+- [ ] `cargo +stable fmt --all -- --check` réussit sur la tête testée.
+- [ ] `cargo +stable clippy --all-targets --locked -- -D warnings` réussit sur la tête testée.
+- [ ] `cargo +1.75.0 test --all-targets --locked` réussit sur la tête testée.
+- [ ] `cargo +1.75.0 build --release --locked` réussit sur la tête testée.
 - [ ] `python3 scripts/check_render_shaders.py` valide les quatre shaders en GLSL 3.30 avec `glslangValidator`, ou le rapport Linux de la même tête est rejoint par une validation GPU Windows.
 - [ ] Le journal de démarrage indique OpenGL, GLSL, le vendeur et le renderer.
 - [ ] Le GPU réel, son pilote, Windows, la résolution et le facteur DPI sont consignés.

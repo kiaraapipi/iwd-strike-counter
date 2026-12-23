@@ -91,9 +91,9 @@ jobs:
         run: |
           set -o pipefail
           {
-            cargo test --all-targets &&
-            cargo clippy --all-targets -- -D warnings &&
-            cargo build --release
+            cargo test --all-targets --locked &&
+            cargo clippy --all-targets --locked -- -D warnings &&
+            cargo build --release --locked
           } 2>&1 | tee "$RUNNER_TEMP/checks.log"
       - name: Package Linux test release
         id: package
@@ -188,9 +188,9 @@ jobs:
         run: |
           set -o pipefail
           {
-            cargo test --all-targets &&
-            cargo clippy --all-targets -- -D warnings &&
-            cargo build --release
+            cargo test --all-targets --locked &&
+            cargo clippy --all-targets --locked -- -D warnings &&
+            cargo build --release --locked
           } 2>&1 | tee "$RUNNER_TEMP/checks.log"
       - name: Package Windows test release
         id: package
@@ -256,57 +256,94 @@ jobs:
         shell: bash
         run: exit 1
 
-  msrv-candidate:
-    name: Rust 1.75 lockfile (temporaire)
-    if: github.event_name == 'pull_request' && github.event.pull_request.head.ref == 'feature/v0.3-ui'
+  msrv-linux:
+    name: Linux (Rust 1.75)
     runs-on: ubuntu-latest
-    permissions:
-      contents: write
-      pull-requests: write
     steps:
-      - uses: actions/checkout@v4
-        with:
-          ref: feature/v0.3-ui
-      - uses: dtolnay/rust-toolchain@stable
-      - uses: dtolnay/rust-toolchain@1.75.0
+      - name: Check out the repository
+        uses: actions/checkout@v4
+      - name: Install Rust 1.75.0
+        uses: dtolnay/rust-toolchain@1.75.0
       - name: Install native build dependencies
         run: |
           sudo apt-get update
           sudo apt-get install -y pkg-config libdbus-1-dev libx11-dev libxcursor-dev libxrandr-dev libxi-dev libxinerama-dev libwayland-dev libxkbcommon-dev libxkbcommon-x11-dev libxcb-render0-dev libxcb-shape0-dev libxcb-xfixes0-dev
-      - id: generate
+      - name: Run Rust 1.75 checks
+        id: checks
         continue-on-error: true
         shell: bash
         run: |
           set -o pipefail
           {
-            curl -fsSL https://raw.githubusercontent.com/emilk/egui/0.27.2/Cargo.lock -o Cargo.lock
-            printf '%s  %s\n' '1391b9ebf25ae2f623695c5987400427f45753c34edf7edf1f0e9688bdba63cd' 'Cargo.lock' | sha256sum -c -
-            cargo +stable metadata --config 'resolver.incompatible-rust-versions="fallback"' --format-version 1 > /tmp/iwd-metadata.json
-            if grep -q '^version = 4$' Cargo.lock; then
-              sed -i '0,/^version = 4$/s//version = 3/' Cargo.lock
+            cargo +1.75.0 metadata --locked --format-version 1 > "$RUNNER_TEMP/msrv-metadata.json" &&
+            python3 scripts/check_msrv_metadata.py "$RUNNER_TEMP/msrv-metadata.json" --fail &&
+            cargo +1.75.0 test --all-targets --locked &&
+            cargo +1.75.0 build --release --locked
+          } 2>&1 | tee "$RUNNER_TEMP/checks.log"
+      - name: Comment failure log on PR
+        if: always() && steps.checks.outcome == 'failure' && github.event_name == 'pull_request'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          JOB_LABEL: Linux (Rust 1.75)
+        run: |
+          {
+            printf '### Rapport CI : %s\n\n' "$JOB_LABEL"
+            printf '```text\n'
+            if [ -f "$RUNNER_TEMP/checks.log" ]; then
+              tail -c 55000 "$RUNNER_TEMP/checks.log" | sed 's/```/[code]/g'
+            else
+              printf 'Journal non disponible.\n'
             fi
-            cargo +stable metadata --locked --format-version 1 > /tmp/iwd-metadata.json
-            python3 scripts/check_msrv_metadata.py /tmp/iwd-metadata.json --fail
-            git config user.name 'github-actions[bot]'
-            git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
-            git checkout -B ci/v0.3-msrv-20261223
-            git add Cargo.lock
-            git commit -m 'build: générer un lockfile candidat Rust 1.75'
-            git push --force origin ci/v0.3-msrv-20261223
-            cargo +1.75.0 metadata --locked --format-version 1 >/dev/null
-            cargo +1.75.0 check --locked --all-targets
-          } 2>&1 | tee /tmp/iwd-msrv-lockfile.log
-      - if: steps.generate.outcome == 'failure'
-        uses: actions/github-script@v7
-        with:
-          script: |
-            const fs = require('fs');
-            const log = fs.readFileSync('/tmp/iwd-msrv-lockfile.log', 'utf8');
-            await github.rest.issues.createComment({
-              owner: context.repo.owner,
-              repo: context.repo.repo,
-              issue_number: context.payload.pull_request.number,
-              body: 'Génération du lockfile Rust 1.75 échouée.\n\n```text\n' + log.slice(-55000) + '\n```'
-            });
-      - if: steps.generate.outcome == 'failure'
+            printf '\n```\n'
+          } > "$RUNNER_TEMP/ci-comment.md"
+          gh pr comment "$PR_NUMBER" --repo "$GITHUB_REPOSITORY" --body-file "$RUNNER_TEMP/ci-comment.md"
+      - name: Mark job as failed
+        if: always() && steps.checks.outcome == 'failure'
+        shell: bash
+        run: exit 1
+
+  msrv-windows:
+    name: Windows (Rust 1.75)
+    runs-on: windows-latest
+    steps:
+      - name: Check out the repository
+        uses: actions/checkout@v4
+      - name: Install Rust 1.75.0
+        uses: dtolnay/rust-toolchain@1.75.0
+      - name: Run Rust 1.75 checks
+        id: checks
+        continue-on-error: true
+        shell: bash
+        run: |
+          set -o pipefail
+          {
+            cargo +1.75.0 metadata --locked --format-version 1 > "$RUNNER_TEMP/msrv-metadata.json" &&
+            python3 scripts/check_msrv_metadata.py "$RUNNER_TEMP/msrv-metadata.json" --fail &&
+            cargo +1.75.0 test --all-targets --locked &&
+            cargo +1.75.0 build --release --locked
+          } 2>&1 | tee "$RUNNER_TEMP/checks.log"
+      - name: Comment failure log on PR
+        if: always() && steps.checks.outcome == 'failure' && github.event_name == 'pull_request'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          JOB_LABEL: Windows (Rust 1.75)
+        run: |
+          {
+            printf '### Rapport CI : %s\n\n' "$JOB_LABEL"
+            printf '```text\n'
+            if [ -f "$RUNNER_TEMP/checks.log" ]; then
+              tail -c 55000 "$RUNNER_TEMP/checks.log" | sed 's/```/[code]/g'
+            else
+              printf 'Journal non disponible.\n'
+            fi
+            printf '\n```\n'
+          } > "$RUNNER_TEMP/ci-comment.md"
+          gh pr comment "$PR_NUMBER" --repo "$GITHUB_REPOSITORY" --body-file "$RUNNER_TEMP/ci-comment.md"
+      - name: Mark job as failed
+        if: always() && steps.checks.outcome == 'failure'
+        shell: bash
         run: exit 1
