@@ -485,17 +485,14 @@ impl GlassRenderer {
         let diagnostic = diagnose(gl)?;
         unsafe {
             let cover_program = create_program(gl, COVER_VERTEX_SHADER, COVER_FRAGMENT_SHADER)?;
-            let blur_program = match create_program(
-                gl,
-                FULLSCREEN_VERTEX_SHADER,
-                BLUR_FRAGMENT_SHADER,
-            ) {
-                Ok(program) => program,
-                Err(error) => {
-                    gl.delete_program(cover_program);
-                    return Err(error);
-                }
-            };
+            let blur_program =
+                match create_program(gl, FULLSCREEN_VERTEX_SHADER, BLUR_FRAGMENT_SHADER) {
+                    Ok(program) => program,
+                    Err(error) => {
+                        gl.delete_program(cover_program);
+                        return Err(error);
+                    }
+                };
             let cover_vertex_array = gl.create_vertex_array()?;
             let blur_vertex_array = match gl.create_vertex_array() {
                 Ok(array) => array,
@@ -588,21 +585,14 @@ impl GlassRenderer {
         }
         let size = [cover_rect.width(), cover_rect.height()];
         let face_min = [-size[0] * 0.5, 0.0];
-        let side_size = [
-            size[0] - 2.0 * COVER_SIDE_INSET_X,
-            COVER_SIDE_HEIGHT,
-        ];
+        let side_size = [size[0] - 2.0 * COVER_SIDE_INSET_X, COVER_SIDE_HEIGHT];
         let side_min = [
             -side_size[0] * 0.5,
             size[1] - COVER_SIDE_HEIGHT - COVER_SIDE_BOTTOM,
         ];
         let front_depth = rotated_depth(size[1] * 0.5, COVER_FRONT_Z, angle_radians);
         let back_depth = rotated_depth(size[1] * 0.5, COVER_BACK_Z, angle_radians);
-        let side_depth = rotated_depth(
-            side_min[1] + side_size[1] * 0.5,
-            0.0,
-            angle_radians,
-        );
+        let side_depth = rotated_depth(side_min[1] + side_size[1] * 0.5, 0.0, angle_radians);
 
         let back = RenderPass::new(
             PassKind::Back,
@@ -640,7 +630,7 @@ impl GlassRenderer {
             front_depth - 0.001,
             0,
         )
-        .shadow(0.5333333333, 12.0)
+        .shadow(136.0 / 255.0, 12.0)
         .prepares_blur();
         let side = RenderPass::new(
             PassKind::Side,
@@ -666,7 +656,7 @@ impl GlassRenderer {
             side_depth - 0.001,
             0,
         )
-        .shadow(0.5333333333, 4.0);
+        .shadow(136.0 / 255.0, 4.0);
         let mut passes = [back, front_shadow, front, side_shadow, side];
         passes.sort_unstable_by(|first, second| {
             first
@@ -710,7 +700,7 @@ impl GlassRenderer {
             0.0,
             0,
         );
-        pass.tint = [8.0 / 255.0, 15.0 / 255.0, 34.0 / 255.0, 0.9098039216];
+        pass.tint = [8.0 / 255.0, 15.0 / 255.0, 34.0 / 255.0, 232.0 / 255.0];
         self.draw_pass(gl, info, &pass, blur_ready);
         self.end_paint(gl, info);
     }
@@ -848,10 +838,7 @@ impl GlassRenderer {
                 pass.tint[2],
                 pass.tint[3],
             );
-            gl.uniform_1_f32(
-                uniforms.replace.as_ref(),
-                if replace { 1.0 } else { 0.0 },
-            );
+            gl.uniform_1_f32(uniforms.replace.as_ref(), if replace { 1.0 } else { 0.0 });
             gl.uniform_1_f32(uniforms.shadow_sigma.as_ref(), pass.shadow_sigma);
             gl.draw_arrays(glow::TRIANGLES, 0, 6);
         }
@@ -905,16 +892,7 @@ impl GlassRenderer {
             gl.bind_framebuffer(glow::FRAMEBUFFER, None);
             gl.active_texture(glow::TEXTURE0);
             gl.bind_texture(glow::TEXTURE_2D, Some(self.backdrop.texture));
-            gl.copy_tex_sub_image_2d(
-                glow::TEXTURE_2D,
-                0,
-                0,
-                0,
-                0,
-                0,
-                width as i32,
-                height as i32,
-            );
+            gl.copy_tex_sub_image_2d(glow::TEXTURE_2D, 0, 0, 0, 0, 0, width as i32, height as i32);
 
             gl.use_program(Some(self.blur_program));
             gl.bind_vertex_array(Some(self.blur_vertex_array));
@@ -996,8 +974,16 @@ unsafe fn create_blur_target(gl: &glow::Context) -> Result<BlurTarget, String> {
         }
     };
     gl.bind_texture(glow::TEXTURE_2D, Some(texture));
-    gl.tex_parameter_i32(glow::TEXTURE_2D, glow::TEXTURE_MIN_FILTER, glow::LINEAR as i32);
-    gl.tex_parameter_i32(glow::TEXTURE_2D, glow::TEXTURE_MAG_FILTER, glow::LINEAR as i32);
+    gl.tex_parameter_i32(
+        glow::TEXTURE_2D,
+        glow::TEXTURE_MIN_FILTER,
+        glow::LINEAR as i32,
+    );
+    gl.tex_parameter_i32(
+        glow::TEXTURE_2D,
+        glow::TEXTURE_MAG_FILTER,
+        glow::LINEAR as i32,
+    );
     gl.tex_parameter_i32(
         glow::TEXTURE_2D,
         glow::TEXTURE_WRAP_S,
@@ -1311,8 +1297,8 @@ mod tests {
     #[test]
     fn cover_depth_orders_the_faces_at_closed_and_open_angles() {
         let height = 94.0;
-        let side_center_y = height - COVER_SIDE_HEIGHT - COVER_SIDE_BOTTOM
-            + COVER_SIDE_HEIGHT * 0.5;
+        let side_center_y =
+            height - COVER_SIDE_HEIGHT - COVER_SIDE_BOTTOM + COVER_SIDE_HEIGHT * 0.5;
         let closed_front = rotated_depth(height * 0.5, COVER_FRONT_Z, 0.0);
         let closed_back = rotated_depth(height * 0.5, COVER_BACK_Z, 0.0);
         let closed_side = rotated_depth(side_center_y, 0.0, 0.0);

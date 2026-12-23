@@ -11,6 +11,7 @@
 - [ ] `cargo clippy --all-targets -- -D warnings` réussit.
 - [ ] `cargo test --all-targets` réussit.
 - [ ] `cargo build --release` réussit.
+- [ ] `python3 scripts/check_render_shaders.py` valide les quatre shaders en GLSL 3.30 avec `glslangValidator`.
 - [ ] Le message complet de toute erreur est conservé pour correction.
 - [ ] Le journal de démarrage indique les versions OpenGL et GLSL, le vendeur et le renderer.
 - [ ] Le GPU réellement sélectionné, son pilote, le compositeur, le backend X11/XWayland/Wayland, la résolution et le facteur DPI sont consignés.
@@ -35,8 +36,9 @@ bash scripts/build-bazzite.sh
 - [ ] Le sélecteur **Compact / Normal** fonctionne dans les paramètres et le Reset reste dans les paramètres.
 - [ ] En Compact, le total et la roue de **38 px** sont alignés horizontalement et centrés verticalement, sans `CLICS` ni graphisme.
 - [ ] En Normal, le total ne déborde pas, `CLICS` reste visible et le graphisme est placé sous le compteur.
-- [ ] Les polices, graisses, espacements, dégradés, coins arrondis, bordures et compositions alpha sont comparés à la maquette de référence.
-- [ ] La roue et l’icône Power sont comparées aux assets **nucleo-sharp** de la maquette.
+- [ ] Seuls les quatre fichiers **Lato 400/700/800/900** sont embarqués. Les replis **650→700, 750→800, 850→900, 950→900** et les chiffres tabulaires sont contrôlés visuellement.
+- [ ] Les espacements, dégradés, coins arrondis, bordures et compositions alpha sont comparés à la maquette de référence.
+- [ ] La roue et l’icône Power sont bien les créations vectorielles originales du projet, sans reprise des contours ou assets **nucleo-sharp**. La coche reste vectorielle car **✓ U+2713 est absent de Lato**.
 - [ ] Les ombres internes, externes et `drop-shadow` sont comparées. Tout écart avec les marges de viewport est consigné et arbitré, sans être masqué par un recadrage.
 - [ ] Les dix vignettes abstraites sont comparées une par une à la maquette. Leurs dégradés et ombres ne sont pas déclarés identiques sur la seule foi du code.
 - [ ] Les messages d’erreur restent lisibles ou accessibles par survol sans introduire de cadre jaune de debug ou d’aide technique parasite.
@@ -87,6 +89,7 @@ Pour éviter des milliers de clics manuels, utiliser un jeu de données de test 
 - [ ] Le bouton **open here** mesure **104 × 32 px**, reste relié au couvercle et commande son ouverture et sa fermeture.
 - [ ] L’ouverture est une véritable rotation autour de l’axe des charnières, de **0 à 105°**, avec perspective **900**, épaisseur visible et durée **700 ms**.
 - [ ] La courbe `cubic-bezier(.2,.8,.2,1)` et le flou candidat de **3 px** sont comparés visuellement à la maquette.
+- [ ] La limite du backdrop est testée devant un fond de bureau contrasté : la copie du framebuffer Rust peut ne pas capturer le bureau derrière les zones transparentes. Tout écart avec `backdrop-filter` CSS est consigné et arbitré.
 - [ ] Le couvercle ouvert illumine le Reset en rouge et déclenche le gyrophare de **1,15 s**.
 - [ ] Un clic sur Reset ouvre la confirmation dans la même fenêtre, avec le voile et le flou candidat de **7 px**.
 - [ ] Le formulaire conserve une largeur maximale de **300 px** et sa hauteur est comparée à la hauteur automatique CSS de la maquette.
@@ -151,7 +154,7 @@ Pour éviter des milliers de clics manuels, utiliser un jeu de données de test 
 - [ ] RSS maximal, CPU moyen, pics, durée et nombre d’échantillons sont consignés pour chaque scénario.
 - [ ] Les cibles **RSS ≤ 40 Mo** et **CPU ≤ 0,5 %** sont comparées aux mesures, sans les déclarer atteintes avant résultat.
 - [ ] La mesure est recommencée après redémarrage et après un Reset.
-- [ ] Le périmètre mono-processus est documenté. PSS/cgroup peut compléter RSS pour analyser les pages partagées.
+- [ ] Le périmètre mono-processus est documenté. PSS/cgroup peut compléter RSS pour analyser les pages partagées. Le CPU brut utilise une base où **100 % correspond à un cœur**, sans normalisation par le nombre de cœurs.
 
 ```bash
 bash scripts/measure-process.sh ./target/release/iwd-clicker-counter

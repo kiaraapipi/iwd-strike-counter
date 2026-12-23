@@ -6,6 +6,7 @@
 ## A. Compilation et diagnostic graphique
 
 - [ ] `cargo fmt --check`, `cargo test --all-targets`, `cargo clippy --all-targets -- -D warnings` et `cargo build --release` réussissent sur la tête testée.
+- [ ] `python3 scripts/check_render_shaders.py` valide les quatre shaders en GLSL 3.30 avec `glslangValidator`, ou le rapport Linux de la même tête est rejoint par une validation GPU Windows.
 - [ ] Le journal de démarrage indique OpenGL, GLSL, le vendeur et le renderer.
 - [ ] Le GPU réel, son pilote, Windows, la résolution et le facteur DPI sont consignés.
 - [ ] Le contexte expose au minimum **OpenGL desktop 3.3 et GLSL 3.30**.
@@ -50,8 +51,9 @@ L’outil d’injection, le compte de test et le protocole seront approuvés sé
 - [ ] Seule la roue ouvre les paramètres. Le sélecteur Compact/Normal fonctionne et aucun bouton `OPTIONS` additionnel n’apparaît.
 - [ ] En Compact, total et roue de **38 px** sont alignés horizontalement et centrés verticalement, sans `CLICS` ni graphisme.
 - [ ] En Normal, le total ne déborde pas et le graphisme reste sous le compteur.
-- [ ] Les polices, graisses, espacements, dégradés, bordures, coins arrondis et ombres sont comparés à la maquette.
-- [ ] La roue et l’icône Power sont comparées aux assets **nucleo-sharp**.
+- [ ] Seuls les quatre fichiers **Lato 400/700/800/900** sont embarqués. Les replis **650→700, 750→800, 850→900, 950→900** et les chiffres tabulaires sont contrôlés visuellement.
+- [ ] Les espacements, dégradés, bordures, coins arrondis et ombres sont comparés à la maquette.
+- [ ] La roue et l’icône Power sont bien les créations vectorielles originales du projet, sans reprise des contours ou assets **nucleo-sharp**. La coche reste vectorielle car **✓ U+2713 est absent de Lato**.
 - [ ] Les dix vignettes, le flou, l’épaisseur du couvercle et la composition alpha sont comparés visuellement.
 - [ ] Le formulaire de confirmation conserve une largeur maximale de **300 px** et sa hauteur est comparée au CSS auto de la maquette.
 - [ ] Les coins arrondis sont transparents, sans rectangle noir ou blanc résiduel.
@@ -66,6 +68,7 @@ L’outil d’injection, le compte de test et le protocole seront approuvés sé
 - [ ] Ces animations jouent également lorsque le réglage Windows de réduction des animations est activé, puis le réglage initial est restauré.
 - [ ] Le couvercle fermé bloque Reset. Les deux charnières et le bouton **open here** de **104 × 32 px** sont visibles.
 - [ ] La rotation de **0 à 105°**, la perspective **900**, l’épaisseur, la courbe et le flou de **3 px** sont comparés à la maquette.
+- [ ] Le backdrop est testé devant un bureau contrasté. La copie du framebuffer Rust peut ne pas capturer le bureau derrière les zones transparentes ; tout écart avec CSS est consigné et arbitré.
 - [ ] L’ouverture illumine Reset et déclenche le gyrophare de **1,15 s**.
 - [ ] Reset ouvre la confirmation dans la même fenêtre, avec le flou candidat de **7 px**.
 - [ ] Une valeur vide ou incorrecte ne change rien. Seule la valeur courante exacte permet le Reset.
@@ -112,5 +115,11 @@ L’outil d’injection, le compte de test et le protocole seront approuvés sé
 | Repos |  |  |  |  |  |
 | Comptage |  |  |  |  |  |
 | Animations |  |  |  |  |  |
+
+```powershell
+powershell -File scripts/measure-process.ps1 .\iwd-clicker-counter.exe
+```
+
+Le script mesure `WorkingSet64` et les temps utilisateur/noyau de tout le processus, threads compris. Dans le CSV, `working_set_kib` ne doit pas être renommé en RSS. Le CPU brut utilise une base où **100 % correspond à un cœur**, sans normalisation par le nombre de cœurs. Il ne mesure ni mémoire privée exclusive, ni PSS, ni FPS, ni frame times, ni latence en jeu.
 
 **Tant que ce protocole n’est pas exécuté, le backend Windows reste compilé et testé automatiquement, mais pas validé interactivement.**

@@ -2452,12 +2452,7 @@ fn lerp(first: f32, second: f32, value: f32) -> f32 {
 
 fn alpha(color: Color32, alpha: u8) -> Color32 {
     let straight = straight_rgba(color);
-    color_from_straight([
-        straight[0],
-        straight[1],
-        straight[2],
-        alpha as f32 / 255.0,
-    ])
+    color_from_straight([straight[0], straight[1], straight[2], alpha as f32 / 255.0])
 }
 
 #[derive(Clone, Copy)]

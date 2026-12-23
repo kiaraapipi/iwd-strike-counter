@@ -80,7 +80,10 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y pkg-config libdbus-1-dev libx11-dev libxcursor-dev libxrandr-dev libxi-dev libxinerama-dev libwayland-dev libxkbcommon-dev libxkbcommon-x11-dev libxcb-render0-dev libxcb-shape0-dev libxcb-xfixes0-dev glslang-tools
       - name: Validate OpenGL 3.30 shaders
-        run: python3 scripts/check_render_shaders.py
+        run: |
+          python3 scripts/check_render_shaders.py
+          python3 -m py_compile scripts/package_test_release.py scripts/check_render_shaders.py
+          bash -n scripts/build-bazzite.sh scripts/measure-process.sh scripts/install-input-access.sh scripts/uninstall-input-access.sh
       - name: Run Linux checks
         id: checks
         continue-on-error: true
@@ -168,7 +171,16 @@ jobs:
           rustup component add clippy --toolchain stable
           rustup default stable
       - name: Check shader extraction and Gaussian weights
-        run: python3 scripts/check_render_shaders.py --skip-glslang
+        run: |
+          python3 scripts/check_render_shaders.py --skip-glslang
+          python3 -m py_compile scripts/package_test_release.py scripts/check_render_shaders.py
+      - name: Check PowerShell measurement script syntax
+        shell: pwsh
+        run: |
+          $tokens = $null
+          $errors = $null
+          [System.Management.Automation.Language.Parser]::ParseFile((Resolve-Path './scripts/measure-process.ps1'), [ref]$tokens, [ref]$errors) > $null
+          if ($errors.Count -gt 0) { $errors | Format-List; exit 1 }
       - name: Run Windows checks
         id: checks
         continue-on-error: true

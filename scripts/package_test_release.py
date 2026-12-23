@@ -54,6 +54,15 @@ def main() -> None:
         (root / "ROADMAP-V1.md", Path("ROADMAP-V1.md")),
         (root / release_notes_name, Path(release_notes_name)),
         (root / "tests" / acceptance_name, Path("tests") / acceptance_name),
+        (root / "assets" / "fonts" / "OFL.txt", Path("licenses" / "Lato-OFL.txt")),
+        (
+            root / "assets" / "fonts" / "SOURCE.md",
+            Path("licenses" / "Lato-SOURCE.md"),
+        ),
+        (
+            root / "docs" / "v0.3-rendering-spike.md",
+            Path("docs" / "v0.3-rendering-spike.md"),
+        ),
     ]
     if args.platform == "linux":
         sources.extend(
@@ -66,6 +75,13 @@ def main() -> None:
                     Path("packaging/99-iwd-clicker-counter.rules"),
                 ),
             ]
+        )
+    else:
+        sources.append(
+            (
+                root / "scripts" / "measure-process.ps1",
+                Path("scripts/measure-process.ps1"),
+            )
         )
 
     for source, _ in sources:

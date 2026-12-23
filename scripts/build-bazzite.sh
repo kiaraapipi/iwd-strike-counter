@@ -1,33 +1,27 @@
 #!/usr/bin/env bash
+# Vérifie et compile le counter sur Bazzite sans modifier les sources ni
+# toucher aux paramètres système. Les dépendances Linux sont documentées dans
+# DEVELOPPEMENT.md.
 set -euo pipefail
 
-ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-cd "$ROOT"
+ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+cd "$ROOT_DIR"
 
-for tool in cargo rustc; do
-    if ! command -v "$tool" >/dev/null 2>&1; then
-        printf 'Outil manquant : %s. Voir README.md pour la préparation Bazzite.\n' "$tool" >&2
-        exit 1
-    fi
-done
-
-if ! cargo fmt --version >/dev/null 2>&1; then
-    printf 'Composant rustfmt manquant.\n' >&2
-    exit 1
-fi
-if ! cargo clippy --version >/dev/null 2>&1; then
-    printf 'Composant clippy manquant.\n' >&2
-    exit 1
+if ! command -v cargo >/dev/null 2>&1; then
+  printf 'Erreur : cargo est introuvable. Installer Rust 1.75 ou plus récent.\n' >&2
+  exit 1
 fi
 
-printf '\n== Format ==\n'
-cargo fmt
-cargo fmt --check
-printf '\n== Clippy ==\n'
-cargo clippy --all-targets -- -D warnings
-printf '\n== Tests unitaires ==\n'
-cargo test
-printf '\n== Compilation release ==\n'
-cargo build --release
-printf '\nBinaire : %s/target/release/iwd-clicker-counter\n' "$ROOT"
-printf 'Ce résultat valide la compilation et les tests, pas encore les performances en jeu.\n'
+cargo fmt --all -- --check
+cargo test --all-targets --locked
+
+if command -v glslangValidator >/dev/null 2>&1; then
+  python3 scripts/check_render_shaders.py
+else
+  python3 scripts/check_render_shaders.py --skip-glslang
+  printf 'Avertissement : glslangValidator est absent, compilation GLSL non exécutée.\n' >&2
+fi
+
+cargo build --release --locked
+printf '\nBinaire : %s/target/release/iwd-clicker-counter\n' "$ROOT_DIR"
+printf 'La validation visuelle, toujours-au-dessus et les mesures RSS/CPU restent à faire sur la machine cible.\n'
