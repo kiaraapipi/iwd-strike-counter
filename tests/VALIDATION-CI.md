@@ -2,9 +2,10 @@
 
 ## Candidates de test et nouvelle tête 0.1.0-test.2
 
-- `0.1.0-test.1` a reçu une validation interactive partielle, suffisant à l’utilisateur pour une première version de test. La PR #6 l’a fusionnée dans `main` avec le commit `c3c40ff54e87f481cbe2fca0c63f0b8afb035eb3`. Les essais non réalisés ne sont pas des succès.
+- `0.1.0-test.1` a reçu une validation interactive partielle, suffisante à l’utilisateur pour une première version de test. La PR #6 l’a fusionnée dans `main` avec le commit `c3c40ff54e87f481cbe2fca0c63f0b8afb035eb3`. Les essais non réalisés ne sont pas des succès.
 - Son report dans `develop` par la PR #7 a obtenu trois succès sur le run `51265528346` : [Format](https://github.com/kiaraapipi/iwd-strike-counter/actions/runs/51265528346/job/158357604171), [Linux](https://github.com/kiaraapipi/iwd-strike-counter/actions/runs/51265528346/job/158357604626) et [Windows](https://github.com/kiaraapipi/iwd-strike-counter/actions/runs/51265528346/job/158357604538). Le commit de fusion est `2fb2e0e94a9312d0dfaf3099085c162f6f0f3d6d`.
 - `0.1.0-test.2` part de ce commit. **Ses propres checks de Format, Linux et Windows doivent être lus sur sa tête de release.** Les succès de `0.1.0-test.1` ne sont pas transposés à la nouvelle IHM.
+- Sur la tête initiale `7cce7435b139f6ad774d09b2c50c663d32817c8a`, les jobs [Linux](https://github.com/kiaraapipi/iwd-strike-counter/actions/runs/51267189114/job/158363046339) et [Windows](https://github.com/kiaraapipi/iwd-strike-counter/actions/runs/51267189114/job/158363045758) ont réussi. Le job [Format](https://github.com/kiaraapipi/iwd-strike-counter/actions/runs/51267189114/job/158363046525) a signalé des différences `rustfmt`, corrigées avant la tête suivante. Cette tête initiale ne doit pas être présentée comme entièrement verte.
 - Les artefacts Actions de test.1 n’ont pas pu être téléchargés ou inspectés avec le connecteur GitHub disponible. La même limite s’applique à test.2 : les noms et la présence des artefacts doivent être vérifiés dans l’interface GitHub, sans prétendre avoir contrôlé leurs binaires ici.
 
 ## Sauvegarde par défaut à 5 minutes

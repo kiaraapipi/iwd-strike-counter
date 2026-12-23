@@ -2,10 +2,11 @@
 
 ## Base validée : 0.1.0-test.1
 
-- Les tests principaux interactifs ont réussi sur la première version de test.
+- Les tests principaux interactifs ont réussi sur la première version de test, avec un retour global très positif.
+- Tous les essais n’ont pas été réalisés ; les essais manquants ne sont pas considérés comme validés.
 - L’utilisateur a validé cette première candidate et autorisé sa fusion dans `main`.
 - La [PR #6](https://github.com/kiaraapipi/iwd-strike-counter/pull/6) contient le compte rendu détaillé et les retours initiaux.
-- Les essais non réalisés ne sont pas considérés comme validés. La capture Windows, les clics injectés, les performances et tous les comportements graphiques restent soumis aux protocoles d’acceptation.
+- La capture Windows, les clics injectés, les performances et tous les comportements graphiques restent soumis aux protocoles d’acceptation.
 
 ## Retours IHM à intégrer dans la V1
 

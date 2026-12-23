@@ -5,11 +5,11 @@ use crate::{
     message::{AppEvent, SaveCommand},
     saver::SaverHandle,
 };
-use eframe::egui::{
-    self, Color32, CursorIcon, RichText, Sense, ViewportBuilder, ViewportClass,
-    ViewportCommand, ViewportId,
-};
 use eframe::egui::viewport::WindowLevel;
+use eframe::egui::{
+    self, Color32, CursorIcon, RichText, Sense, ViewportBuilder, ViewportClass, ViewportCommand,
+    ViewportId,
+};
 use std::sync::{
     atomic::{AtomicBool, Ordering},
     mpsc::{Receiver, Sender, TryRecvError},
@@ -232,10 +232,8 @@ impl ClickerApp {
                 ui.spacing_mut().item_spacing.x = 2.0;
                 ui.spacing_mut().item_spacing.y = 1.0;
                 ui.horizontal(|ui| {
-                    let (drag_rect, drag_response) = ui.allocate_exact_size(
-                        egui::vec2(DRAG_WIDTH, HEADER_HEIGHT),
-                        Sense::drag(),
-                    );
+                    let (drag_rect, drag_response) = ui
+                        .allocate_exact_size(egui::vec2(DRAG_WIDTH, HEADER_HEIGHT), Sense::drag());
                     ui.painter().text(
                         drag_rect.left_center() + egui::vec2(2.0, 0.0),
                         egui::Align2::LEFT_CENTER,
@@ -254,11 +252,7 @@ impl ClickerApp {
                     if drag_response.is_pointer_button_down_on() {
                         ui.output_mut(|output| output.cursor_icon = CursorIcon::Grabbing);
                     }
-                    if ui
-                        .small_button("⚙")
-                        .on_hover_text("Options")
-                        .clicked()
-                    {
+                    if ui.small_button("⚙").on_hover_text("Options").clicked() {
                         self.show_options = !self.show_options;
                     }
                     if ui.small_button("Reset").clicked() {
@@ -276,19 +270,11 @@ impl ClickerApp {
                     );
                 });
                 if let Some(message) = status {
-                    ui.label(
-                        RichText::new(shorten(&message, 30))
-                            .size(7.0)
-                            .color(ERROR),
-                    )
-                    .on_hover_text(message);
+                    ui.label(RichText::new(shorten(&message, 30)).size(7.0).color(ERROR))
+                        .on_hover_text(message);
                 } else if let Some(message) = warning {
-                    ui.label(
-                        RichText::new(shorten(&message, 30))
-                            .size(7.0)
-                            .color(HAIR),
-                    )
-                    .on_hover_text(message);
+                    ui.label(RichText::new(shorten(&message, 30)).size(7.0).color(HAIR))
+                        .on_hover_text(message);
                 } else {
                     egui::Frame::none()
                         .fill(SEAMS)
@@ -349,12 +335,8 @@ impl ClickerApp {
         }
 
         let options_id = ViewportId::from_hash_of("iwd-options");
-        let main_rect = ctx.input(|input| {
-            input
-                .viewport()
-                .outer_rect
-                .or(input.viewport().inner_rect)
-        });
+        let main_rect =
+            ctx.input(|input| input.viewport().outer_rect.or(input.viewport().inner_rect));
         let mut builder = ViewportBuilder::default()
             .with_title("Options iWD")
             .with_inner_size([OPTIONS_WIDTH, OPTIONS_HEIGHT])
@@ -369,32 +351,28 @@ impl ClickerApp {
 
         let mut always_on_top = self.always_on_top;
         let mut close = false;
-        let native = ctx.show_viewport_immediate(
-            options_id,
-            builder,
-            |options_ctx, class| {
-                let native = class != ViewportClass::Embedded;
-                if native && options_ctx.input(|input| input.viewport().close_requested()) {
-                    close = true;
-                }
-                if class == ViewportClass::Embedded {
-                    egui::Window::new("Options")
-                        .collapsible(false)
-                        .resizable(false)
-                        .default_size([160.0, 64.0])
-                        .show(options_ctx, |ui| {
-                            embedded_options_content(ui, &mut always_on_top, &mut close);
-                        });
-                } else {
-                    egui::CentralPanel::default()
-                        .frame(egui::Frame::none().fill(NAVY).inner_margin(8.0))
-                        .show(options_ctx, |ui| {
-                            options_content(ui, &mut always_on_top, &mut close);
-                        });
-                }
-                native
-            },
-        );
+        let native = ctx.show_viewport_immediate(options_id, builder, |options_ctx, class| {
+            let native = class != ViewportClass::Embedded;
+            if native && options_ctx.input(|input| input.viewport().close_requested()) {
+                close = true;
+            }
+            if class == ViewportClass::Embedded {
+                egui::Window::new("Options")
+                    .collapsible(false)
+                    .resizable(false)
+                    .default_size([160.0, 64.0])
+                    .show(options_ctx, |ui| {
+                        embedded_options_content(ui, &mut always_on_top, &mut close);
+                    });
+            } else {
+                egui::CentralPanel::default()
+                    .frame(egui::Frame::none().fill(NAVY).inner_margin(8.0))
+                    .show(options_ctx, |ui| {
+                        options_content(ui, &mut always_on_top, &mut close);
+                    });
+            }
+            native
+        });
 
         if always_on_top != self.always_on_top {
             self.always_on_top = always_on_top;

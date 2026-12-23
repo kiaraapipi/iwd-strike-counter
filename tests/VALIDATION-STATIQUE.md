@@ -31,6 +31,8 @@ Le 23 décembre 2026, **21 contrôles statiques locaux ont réussi** sur la copi
 - absence de tirets cadratins ou demi-cadratins et de ZIP, `.pyc`, `counter.v1` ou `.env` dans la copie ;
 - roadmap, notes de candidate et base `develop` présentes.
 
+Le packager a aussi été testé hors du dépôt avec des **binaires factices** Linux et Windows : archives déterministes, test d’intégrité ZIP, empreintes externe et interne et présence de la roadmap validés. Ces archives internes ne sont pas des livrables et ne sont jamais publiées.
+
 **Constat direct des outils locaux : ces contrôles ne compilent pas Rust et ne prouvent ni le typage, ni le formatage `rustfmt`, ni Clippy, ni le comportement graphique.** La CI de la tête de `release/0.1.0-test.2` doit apporter ces preuves automatiques, puis les protocoles interactifs restent nécessaires.
 
 ## Contrôles qui restent requis sur les machines cibles

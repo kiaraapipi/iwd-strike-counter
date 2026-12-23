@@ -87,7 +87,7 @@ Le fichier `counter.v1` contient le total chiffré. La clé nécessaire pour le 
 - Glisser la zone `iWD` pour déplacer la fenêtre, puis répéter l’opération plusieurs fois.
 - Ouvrir les options avec la roue dentée et vérifier leur position après plusieurs déplacements de la fenêtre principale.
 - Approcher la fenêtre du bord supérieur pour vérifier le repli du panneau d’options sous la fenêtre principale.
-- Activer puis désactiver **Toujours au-dessus**, cliquer dans une autre application et consigner le résultat.
+- Décocher puis recocher **Toujours au-dessus**, cliquer dans une autre application à chaque étape et consigner l’effet réel séparément de l’état de la case.
 - Répéter ce contrôle avec un jeu fenêtré, borderless et plein écran lorsque ces modes sont disponibles. Ne pas déclarer le comportement valide sans observation.
 - Fermer les options avec leur bouton et avec la roue dentée, puis vérifier que le compteur et la capture continuent de fonctionner.
 
