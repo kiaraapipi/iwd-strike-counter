@@ -474,11 +474,7 @@ pub fn diagnose(gl: &glow::Context) -> Result<GraphicsDiagnostic, String> {
     Ok(diagnostic)
 }
 
-fn validate_graphics_versions(
-    version: &str,
-    glsl: &str,
-    embedded: bool,
-) -> Result<(), String> {
+fn validate_graphics_versions(version: &str, glsl: &str, embedded: bool) -> Result<(), String> {
     let opengl = parse_numeric_version(version)
         .ok_or_else(|| format!("Version OpenGL illisible : {version}"))?;
     let glsl_version =
@@ -590,9 +586,7 @@ impl eframe::App for GraphicsErrorApp {
                         ui.add_space(12.0);
                         ui.colored_label(Color32::from_rgb(255, 126, 146), &self.error);
                         ui.add_space(12.0);
-                        ui.label(
-                            "Cible requise : PC récent avec OpenGL desktop 3.3 et GLSL 3.30.",
-                        );
+                        ui.label("Cible requise : PC récent avec OpenGL desktop 3.3 et GLSL 3.30.");
                         ui.label("Mettez à jour le pilote graphique puis relancez l’application.");
                         ui.add_space(20.0);
                         if ui.button("Fermer").clicked() {
@@ -610,7 +604,10 @@ mod tests {
 
     #[test]
     fn numeric_versions_are_parsed_from_driver_strings() {
-        assert_eq!(parse_numeric_version("3.3 (Core Profile) Mesa 24.0"), Some((3, 3)));
+        assert_eq!(
+            parse_numeric_version("3.3 (Core Profile) Mesa 24.0"),
+            Some((3, 3))
+        );
         assert_eq!(parse_numeric_version("4.60 NVIDIA 550.0"), Some((4, 60)));
         assert_eq!(parse_numeric_version("OpenGL ES GLSL 3.00"), Some((3, 0)));
         assert_eq!(parse_numeric_version("unknown"), None);

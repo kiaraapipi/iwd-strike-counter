@@ -239,10 +239,7 @@ fn run() -> Result<(), Box<dyn Error>> {
                     let diagnostic = renderer.diagnostic();
                     eprintln!(
                         "iWD Strike Counter : OpenGL {} | GLSL {} | {} | {}",
-                        diagnostic.version,
-                        diagnostic.glsl,
-                        diagnostic.vendor,
-                        diagnostic.renderer
+                        diagnostic.version, diagnostic.glsl, diagnostic.vendor, diagnostic.renderer
                     );
                     Arc::new(Mutex::new(renderer))
                 }
