@@ -1,9 +1,18 @@
-# Acceptation Windows du prototype iWD Clicker Counter
+# Acceptation Windows de iWD Strike Counter v0.3
 
-**Statut :** protocole à exécuter sur une session Windows interactive. Aucune case n’est cochée dans l’environnement de rédaction.  
-**Limite :** les tests unitaires et la compilation CI ne valident ni la souris physique, ni le hook réel, ni le trousseau interactif.
+**Statut :** protocole à exécuter plus tard sur une session Windows interactive. Aucune case n’est cochée dans l’environnement de rédaction.  
+**Limite :** les tests unitaires et la compilation CI ne valident ni la souris physique, ni le hook réel, ni le GPU, ni le trousseau interactif, ni le rendu.
 
-## A. Capture physique
+## A. Compilation et diagnostic graphique
+
+- [ ] `cargo fmt --check`, `cargo test --all-targets`, `cargo clippy --all-targets -- -D warnings` et `cargo build --release` réussissent sur la tête testée.
+- [ ] Le journal de démarrage indique OpenGL, GLSL, le vendeur et le renderer.
+- [ ] Le GPU réel, son pilote, Windows, la résolution et le facteur DPI sont consignés.
+- [ ] Le contexte expose au minimum **OpenGL desktop 3.3 et GLSL 3.30**.
+- [ ] Un contexte insuffisant produit une erreur explicite et ne démarre ni la capture ni la sauvegarde.
+- [ ] Une compilation Windows réussie n’est pas utilisée comme preuve de compatibilité avec toutes les cartes graphiques.
+
+## B. Capture physique
 
 - [ ] Un appui gauche ajoute exactement 1.
 - [ ] Un appui droit ajoute exactement 1 au même total.
@@ -11,10 +20,13 @@
 - [ ] Un double-clic droit ajoute exactement 2, jamais 1 ni 3.
 - [ ] Les relâchements, mouvements, la molette et le bouton central n’ajoutent rien.
 - [ ] La séquence réellement observée par le hook confirme deux notifications `DOWN` comptées, sans ajout d’un message `DBLCLK`.
-- [ ] Après dix ouvertures et fermetures des Options, sans Reset, les clics physiques suivants augmentent encore exactement le total.
-- [ ] Des clics pendant le panneau ouvert et pendant sa transition sont enregistrés ; le total affiché rattrape l’état partagé sans action sur Reset.
+- [ ] Les clics pendant les Options, leurs transitions et les changements Compact/Normal sont enregistrés.
+- [ ] Après dix ouvertures/fermetures et dix changements de mode, sans Reset, les clics suivants augmentent encore exactement le total.
+- [ ] Les clics sur `open here`, le couvercle et Reset sont comptés avant la confirmation sensible.
+- [ ] La capture est suspendue pendant la confirmation et reprise après annulation ou Reset réussi.
+- [ ] Fermer l’application arrête le comptage et le thread de capture.
 
-## B. Clics injectés
+## C. Clics injectés
 
 L’outil d’injection, le compte de test et le protocole seront approuvés séparément avant toute installation ou exécution.
 
@@ -26,35 +38,79 @@ L’outil d’injection, le compte de test et le protocole seront approuvés sé
 - [ ] Un clic physique après les injections ajoute de nouveau exactement 1.
 - [ ] Tout clic injecté encore compté est consigné comme un échec, sans contourner le filtre.
 
-## C. Cycle de vie et persistance
+## D. Interface, dimensions et fidélité visuelle
+
+- [ ] Le titre visible est **iWD Strike Counter** et la signature est **iWD!**.
+- [ ] Normal fermé : **360 × 202 px à l’échelle 1**.
+- [ ] Compact fermé : **250 × 80 px à l’échelle 1**.
+- [ ] Paramètres : **360 × 560 px**, dans la même viewport native et au-dessus du compteur.
+- [ ] Ensemble Normal ouvert : **360 × 762 px**. Ensemble Compact ouvert : **360 × 640 px**, hors marges d’ombres arbitrées.
+- [ ] En Compact ouvert, le compteur reste ancré et le panneau déborde de **55 px** de chaque côté.
+- [ ] La conversion avec la mise à l’échelle Windows réelle est consignée.
+- [ ] Seule la roue ouvre les paramètres. Le sélecteur Compact/Normal fonctionne et aucun bouton `OPTIONS` additionnel n’apparaît.
+- [ ] En Compact, total et roue de **38 px** sont alignés horizontalement et centrés verticalement, sans `CLICS` ni graphisme.
+- [ ] En Normal, le total ne déborde pas et le graphisme reste sous le compteur.
+- [ ] Les polices, graisses, espacements, dégradés, bordures, coins arrondis et ombres sont comparés à la maquette.
+- [ ] La roue et l’icône Power sont comparées aux assets **nucleo-sharp**.
+- [ ] Les dix vignettes, le flou, l’épaisseur du couvercle et la composition alpha sont comparés visuellement.
+- [ ] Le formulaire de confirmation conserve une largeur maximale de **300 px** et sa hauteur est comparée au CSS auto de la maquette.
+- [ ] Les coins arrondis sont transparents, sans rectangle noir ou blanc résiduel.
+- [ ] Tout écart connu est corrigé ou explicitement arbitré avant de cocher la fidélité.
+
+## E. Graphismes, animations et Reset
+
+- [ ] Les dix visuels apparaissent en Normal dans l’ordre validé, toutes les **2 000 clics**, avec retour à Béret à **20 000 clics**.
+- [ ] Aucun visuel n’apparaît en Compact.
+- [ ] Les paliers logiques **1 000/10 000** sont conservés et l’absence de son avec `DisabledAudio` est consignée.
+- [ ] Le panneau et le mode animés en **180 ms**, l’interrupteur en **160 ms**, le graphisme en **360 ms** et le couvercle en **700 ms** sont observés.
+- [ ] Ces animations jouent également lorsque le réglage Windows de réduction des animations est activé, puis le réglage initial est restauré.
+- [ ] Le couvercle fermé bloque Reset. Les deux charnières et le bouton **open here** de **104 × 32 px** sont visibles.
+- [ ] La rotation de **0 à 105°**, la perspective **900**, l’épaisseur, la courbe et le flou de **3 px** sont comparés à la maquette.
+- [ ] L’ouverture illumine Reset et déclenche le gyrophare de **1,15 s**.
+- [ ] Reset ouvre la confirmation dans la même fenêtre, avec le flou candidat de **7 px**.
+- [ ] Une valeur vide ou incorrecte ne change rien. Seule la valeur courante exacte permet le Reset.
+- [ ] Annuler conserve le total et réactive la capture. Confirmer remet le total à zéro, revient au premier visuel et ferme les Options.
+- [ ] Après Reset, la capture reprend et la nouvelle époque empêche le rechargement de l’ancienne sauvegarde.
+
+## F. Cycle de vie et persistance
 
 - [ ] Le trousseau Windows fonctionne interactivement, sans repli en clair.
-- [ ] L’aide indique `--save-interval-secs` avec un défaut de 300 secondes (5 minutes).
+- [ ] L’aide indique `--save-interval-secs` avec un défaut de 300 secondes.
 - [ ] Après des clics, une sauvegarde périodique est observée sans fermer l’application.
 - [ ] Sans changement pendant plus de 5 minutes, aucune réécriture périodique n’est observée.
-- [ ] Fermer immédiatement après des clics déclenche la sauvegarde finale, sans attendre le réveil périodique.
+- [ ] Fermer immédiatement après des clics déclenche la sauvegarde finale.
 - [ ] Fermer sans changement depuis la dernière sauvegarde ne réécrit pas le fichier.
 - [ ] La sauvegarde chiffrée et sa copie de récupération conservent le total.
-- [ ] Fermer l’application arrête le comptage et le thread de capture.
-- [ ] La performance du hook et le positionnement de la fenêtre sont consignés.
+- [ ] Le Reset crée une nouvelle époque et une nouvelle clé, puis supprime l’ancienne clé.
+- [ ] L’emplacement technique et le format de sauvegarde restent compatibles avec les versions précédentes.
 
-## D. Interface normale, déplacement et options
+## G. Déplacement, position et toujours-au-dessus
 
-- [ ] La fenêtre fermée mesure **210 × 120 pixels à l’échelle 1**, le panneau **210 × 140 pixels** et la vue ouverte **210 × 260 pixels**, avec les bases logiques **168 × 96**, **168 × 112** et **168 × 208** et la conversion à la mise à l’échelle Windows consignée.
-- [ ] Toute l’interface, textes et commandes compris, est agrandie de **25 %** sans second multiplicateur appliqué aux commandes natives.
-- [ ] Le total, `CLICS`, `iWD`, Reset et la roue dentée restent visibles et utilisables.
-- [ ] **Bug à rejouer :** les Options ne masquent ni le compteur ni la roue ; la croix et la roue restent accessibles et ferment chacune le panneau.
-- [ ] Après fermeture des Options, les clics physiques continuent d’augmenter le total sans Reset ni redémarrage.
-- [ ] Le visuel provisoire réduit est placé sous le compteur et les messages d’erreur restent lisibles ou accessibles par survol.
-- [ ] Les coins arrondis sont transparents autour de la viewport, sans rectangle noir ou blanc résiduel.
-- [ ] Glisser la zone `iWD` déplace la fenêtre fermée, puis le bloc complet lorsque le panneau est ouvert, lors de plusieurs essais successifs.
-- [ ] Un clic sur la roue dentée la fait devenir rose et tourner de **35°**, sans ouvrir de fenêtre native secondaire.
-- [ ] Le panneau se déploie vers le haut en **180 ms**, avec la même largeur, aucun écart et le compteur maintenu à sa position ; la fermeture suit le mouvement inverse.
-- [ ] Plusieurs ouvertures et fermetures rapides ne font pas dériver le compteur et ne provoquent pas de scintillement ou de retard visible.
-- [ ] Le glissement est indisponible pendant la transition, puis fonctionne depuis `iWD` et depuis la barre `Options` une fois le panneau ouvert.
-- [ ] Près du bord supérieur et sur un second écran, la position réelle du panneau est consignée sans supposer de repli automatique sous la fenêtre.
-- [ ] Le bouton Reset est rouge `#C8283C`, avec bord `#FF7E92` et survol `#E8374E`, tout en conservant la forme de la maquette et la confirmation intégrée.
-- [ ] **Défaut à rejouer :** avec `Toujours au-dessus` coché, cliquer dans une autre application et vérifier si elle passe devant le compteur. Décocher puis recocher la case et consigner séparément l’état visuel et l’effet réel. Ne cocher une correction que si le défaut ne se reproduit plus.
-- [ ] Le comportement avec un jeu fenêtré, borderless et plein écran est consigné sans garantie préalable.
+- [ ] La position initiale à **16 px à l’échelle 1** du bord droit et du bord inférieur est mesurée.
+- [ ] Glisser `iWD!` déplace la fenêtre fermée, puis le bloc complet lorsque les paramètres sont ouverts.
+- [ ] Le glissement depuis la barre Paramètres est testé.
+- [ ] Le panneau reste attaché au-dessus, sans écart et sans déplacer le compteur pendant les transitions.
+- [ ] Plusieurs ouvertures, fermetures et changements de mode rapides ne provoquent ni dérive, ni scintillement, ni blocage.
+- [ ] Près du bord supérieur et sur un second écran, la position réelle et le clipping sont consignés.
+- [ ] **Toujours-au-dessus est testé dès le lancement**, sans cycle préalable de l’option.
+- [ ] Après décochage puis recochage, l’état visuel et l’effet réel sont consignés séparément.
+- [ ] Le comportement avec une autre application et avec un jeu fenêtré, borderless et plein écran est consigné sans garantie préalable.
+- [ ] Le focus initial et la performance du hook sont consignés.
+
+## H. Ressources Windows
+
+- [ ] Une session au repos sans animation est mesurée pendant au moins 5 minutes.
+- [ ] Une session de comptage physique est mesurée pendant au moins 5 minutes.
+- [ ] Un scénario séparé mesure Options, changements de mode, couvercle 3D et confirmation.
+- [ ] Les compteurs Windows utilisés sont nommés précisément dans le rapport. Ne pas assimiler silencieusement `Working Set`, `Private Working Set` ou mémoire privée au RSS Linux.
+- [ ] Mémoire maximale, CPU moyen, pics, durée et nombre d’échantillons sont consignés.
+- [ ] Les cibles **RSS ≤ 40 Mo** et **CPU ≤ 0,5 %** sont évaluées avec une métrique explicitement arbitrée pour Windows.
+- [ ] La mesure est recommencée après redémarrage et après un Reset.
+
+| Session | Durée | Mémoire maximale et compteur utilisé | CPU moyen | GPU/pilote/DPI | Observations |
+|---|---:|---:|---:|---|---|
+| Repos |  |  |  |  |  |
+| Comptage |  |  |  |  |  |
+| Animations |  |  |  |  |  |
 
 **Tant que ce protocole n’est pas exécuté, le backend Windows reste compilé et testé automatiquement, mais pas validé interactivement.**

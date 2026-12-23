@@ -3,7 +3,7 @@ name = "iwd-clicker-counter"
 version = "0.2.0"
 edition = "2021"
 rust-version = "1.75"
-description = "Prototype du compteur global de clics iWD en portage Linux et Windows"
+description = "iWD Strike Counter, compteur global de clics pour Linux et Windows"
 publish = false
 
 [dependencies]

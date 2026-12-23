@@ -2,7 +2,7 @@
 set -euo pipefail
 
 DEST="/etc/udev/rules.d/99-iwd-clicker-counter.rules"
-read -r -p 'Retirer la règle udev iWD Clicker Counter avec sudo ? [o/N] ' answer
+read -r -p 'Retirer la règle udev de iWD Strike Counter avec sudo ? [o/N] ' answer
 case "$answer" in
     o|O|oui|OUI|yes|YES) ;;
     *) printf 'Annulé.\n'; exit 0 ;;

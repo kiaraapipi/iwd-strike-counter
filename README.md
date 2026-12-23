@@ -1,76 +1,60 @@
-# iWD Clicker Counter : développement Linux et Windows
+# iWD Strike Counter : développement Linux et Windows
 
-## Statut de la candidate 0.2
+## Statut de `feature/v0.3-ui`
 
-Cette branche `release/0.2` part du `develop` intégré au commit `0a517aadcac057bf40f464ae26296e03c8e346b5`, issu de la [PR #11](https://github.com/kiaraapipi/iwd-strike-counter/pull/11). Elle porte la maquette validée avec une interface normale agrandie de **25 %** : base logique de **168 × 96 points**, soit **210 × 120 pixels à l’échelle 1**, panneau de **168 × 112 points**, soit **210 × 140 pixels**, et vue ouverte de **168 × 208 points**, soit **210 × 260 pixels**. Les coins sont arrondis, la roue dentée rose s’incline de **35°**, la transition dure **180 ms** et Reset conserve les couleurs d’arrêt d’urgence.
+Cette branche part du `develop` intégré au commit `cc59805265e27a7ae419842c365ca90ee69d70fd`, après la fusion de `release/0.2` par la [PR #18](https://github.com/kiaraapipi/iwd-strike-counter/pull/18). Elle porte le développement v0.3 dans la [PR #19](https://github.com/kiaraapipi/iwd-strike-counter/pull/19), qui reste en **draft** tant que les arbitrages et validations ne sont pas terminés.
 
-La fonctionnalité initiale a été développée séparément sur `feature/attached-ihm`, puis intégrée dans `develop` avec un commit de fusion. Ses checks finaux sont verts sur le run [51282697643](https://github.com/kiaraapipi/iwd-strike-counter/actions/runs/51282697643). Ces preuves appartiennent à la feature et ne sont pas réutilisées comme checks de la présente release. À l’origine, `src/app.rs` était identique à celui du `develop` intégré. À la demande explicite de l’utilisateur, les défauts trouvés pendant les essais sont traités sur des branches `bugfix/*` créées depuis cette release et destinées à être fusionnées dans la release. Ces correctifs ne seront pas fusionnés dans `main` ou `develop` sans une nouvelle validation interactive explicite.
+Le choix de rendu est **Rust + OpenGL**, avec `eframe`, `egui`, `glow` et des callbacks de peinture. La cible est **OpenGL desktop 3.3 / GLSL 3.30 ou plus récent**, sur des PC de 2020 ou plus récents sous Linux et Windows. Ce n’est pas une promesse de compatibilité avec toutes les cartes graphiques : le contexte et les versions exposées dépendent du GPU, du pilote et du système. Le diagnostic de démarrage affiche les versions, le vendeur et le renderer, puis refuse explicitement un contexte insuffisant avant de démarrer la capture et la sauvegarde. Références : [registre Khronos OpenGL](https://registry.khronos.org/OpenGL/index_gl.php), [implémentation OpenGL documentée par Microsoft](https://learn.microsoft.com/en-us/windows/win32/opengl/opengl), [pilotes et rendu Mesa](https://docs.mesa3d.org/).
 
-L’environnement local de rédaction ne contient ni compilateur Rust, ni session graphique, ni périphériques d’entrée exposés. **La copie locale n’a donc pas été compilée ni exécutée.** La release doit obtenir ses propres checks Format, Linux et Windows. Les preuves de la feature sont dans `tests/VALIDATION-IHM-ATTACHED.md` et celles de cette candidate dans `tests/VALIDATION-RELEASE-0.2.md`.
+L’environnement local de rédaction ne contient ni compilateur Rust, ni session graphique, ni périphériques d’entrée exposés. **La copie locale n’a donc pas été compilée ni exécutée.** Les checks GitHub de la PR attestent uniquement des contrôles automatisés de leur tête exacte. Ils ne valident ni les shaders sur un GPU physique, ni les pixels, ni la capture réelle, ni le positionnement, ni le toujours-au-dessus, ni les ressources.
 
-La candidate `0.1.0-test.1` a été validée pour une première version de test puis fusionnée dans `main` par la [PR #6](https://github.com/kiaraapipi/iwd-strike-counter/pull/6), avant son report dans `develop` par la [PR #7](https://github.com/kiaraapipi/iwd-strike-counter/pull/7). Le défaut de sauvegarde à 300 secondes est documenté dans la [PR #5](https://github.com/kiaraapipi/iwd-strike-counter/pull/5). Ni l’ancienne tête invalide de la PR #8, ni les checks ou artefacts de `0.1.0-test.2` ne sont repris ici.
+La validation visuelle immédiate doit avoir lieu sur **Bazzite**. Windows sera testé interactivement plus tard. Une compilation Windows réussie ne permet pas de déclarer Windows validé.
 
-La PR de cette release vers `main` devra rester en **draft** pendant les essais. Les ZIP et leurs empreintes sont produits par GitHub Actions, sans exécutable stocké dans le dépôt. `main` ne doit pas être modifié avant validation interactive explicite. Les retours et les cases restant à tester sont consignés dans [ROADMAP-V1.md](ROADMAP-V1.md).
+## Versionnement et GitFlow
 
-Le nom utilisateur et les artefacts restent **0.2** dans `PACKAGE_VERSION`. Cargo exige une version semver complète : `Cargo.toml` porte donc **0.2.0** en interne, et la CI vérifie cette correspondance avant de produire des paquets nommés **0.2**.
+Sur cette branche de fonctionnalité, `Cargo.toml` conserve **0.2.0** et `PACKAGE_VERSION` conserve **0.2**. Ces valeurs ne doivent pas être changées pour simuler une release.
 
-Ce jalon écrit un backend Linux `evdev` et un backend Windows `WH_MOUSE_LL`. Ce n’est ni la V1 finale, ni un paquet AppImage, ni une version Windows validée.
+La future `release/0.3` devra être créée depuis un `develop` contenant la fonctionnalité intégrée. Elle portera alors **0.3.0**, **0.3**, `RELEASE-NOTES-0.3.md`, le packaging et uniquement les correctifs de release. Sa création, la fusion de la PR #19 et toute fusion vers `main` attendent une validation interactive explicite. La CI ne produit des ZIP que pour une PR dont la branche source commence par `release/`.
 
-## Fonctionnalités écrites
+## Fonctionnalités écrites dans la branche
 
-- Capture Linux `evdev` en lecture passive, sans `grab` exclusif.
-- Capture Windows `WH_MOUSE_LL` écrite dans un thread dédié, avec boucle de messages et arrêt par `WM_QUIT`.
-- Incrément du total dans les threads de capture, sous le mutex de `SharedState`, avant toute notification à egui. La boucle graphique lit ce total et joue les jalons, mais ne conditionne plus le comptage.
-- Filtrage Linux sur `BTN_LEFT` et `BTN_RIGHT`, uniquement avec la valeur d’appui `1`.
-- Filtrage Windows sur `WM_LBUTTONDOWN` et `WM_RBUTTONDOWN`, avec rejet des indicateurs `LLMHF_INJECTED` et `LLMHF_LOWER_IL_INJECTED`. Une donnée de hook absente entraîne aussi le rejet du clic. Les deux appuis d’un double-clic sont comptés séparément, sans ajouter les messages `DBLCLK`.
-- Un seul total cumulé, sans compteur gauche/droit séparé.
-- Widget egui de **168 × 96 points logiques** fermé et de **168 × 208 points** ouvert, avec facteur d’interface **1,25** : **210 × 120** puis **210 × 260 pixels à l’échelle 1**, coins arrondis et viewport native transparente.
-- Visuel provisoire réduit sous le compteur, avec le nom du graphisme logique accessible par survol et séparateurs de milliers français.
-- Déplacement du bloc entier en glissant la zone `iWD` ou la barre du panneau sous X11 et Windows, hors transition animée. Ce geste est désactivé sous Wayland natif plutôt que de promettre une commande non garantie.
-- Roue dentée vectorielle dessinée dans egui, rose lorsque le panneau est actif et inclinée de **35°** à l’ouverture.
-- Panneau d’options de **168 × 112 points logiques**, soit **210 × 140 pixels à l’échelle 1**, attaché au-dessus sous X11 et Windows dans la même viewport native. Sous Wayland natif, il devient un repli intégré plafonné par la hauteur réelle, sans fenêtre secondaire.
-- Déploiement et fermeture du panneau en **180 ms**, avec conservation de l’ancrage sous X11 et Windows. Le layout adaptatif réserve au moins **54 points logiques** au compteur lorsque la hauteur disponible le permet, afin de conserver total, Reset et roue visibles.
-- Sous Linux, `--window-backend auto|x11|wayland` choisit le backend. Le mode `auto` privilégie X11/XWayland si `DISPLAY` est disponible, sinon Wayland natif ; les demandes explicites invalides produisent une erreur avant la création de la fenêtre.
-- Bouton Reset rouge `#C8283C`, survol `#E8374E` et bord `#FF7E92`, avec confirmation intégrée conservée.
-- Option `Toujours au-dessus` pour la session sous X11 et Windows, avec niveau natif demandé à la création puis à chaque changement. Sous Wayland natif, l’interrupteur est inactif et indique qu’une règle KWin `keepAbove` ou le backend X11 est requis. **L’effet réel reste à valider : le défaut signalé n’est pas déclaré corrigé par le seul code.**
-- Sauvegarde groupée à un réveil périodique toutes les 5 minutes (300 secondes) par défaut, dans un thread séparé et uniquement si le compteur a changé. Une fermeture normale tente aussi une sauvegarde finale dans ce cas.
-- AES-256-GCM avec nonce aléatoire, en-tête authentifié et total chiffré.
-- Clé de 32 octets dans le trousseau système via `keyring`, sans repli silencieux vers un fichier en clair.
-- Écriture temporaire, synchronisation, revérification puis renommage atomique.
-- Copie `counter.v1.bak` de la précédente sauvegarde valide.
-- Reset avec nouvelle époque, nouvelle clé et suppression de l’ancienne clé.
-- Cycle logique de dix visuels et événements de paliers 1 000/10 000.
+Les éléments suivants sont implémentés et couverts par des tests unitaires lorsque cela est possible. **Leur présence dans le code ne constitue pas une validation interactive.**
 
-Références techniques : [noyau Linux, codes d’événements](https://www.kernel.org/doc/html/latest/input/event-codes.html), [evdev 0.12.1](https://docs.rs/evdev/0.12.1/evdev/), [AES-GCM 0.10.3](https://docs.rs/aes-gcm/0.10.3/aes_gcm/), [keyring 3.6.2](https://docs.rs/crate/keyring/3.6.2/source/README.md), [eframe 0.27.2](https://docs.rs/eframe/0.27.2/eframe/), [egui 0.27.2](https://docs.rs/egui/0.27.2/egui/).
+- Capture Linux `evdev` en lecture passive et capture Windows `WH_MOUSE_LL`, avec un total commun pour les boutons gauche et droit.
+- Comptage dans les threads de capture, indépendant de la boucle graphique. Le comptage continue pendant les Options et les changements de mode.
+- Double-clic compté comme deux appuis. Les clics injectés Windows sont filtrés par les indicateurs du hook. Sous Linux, la limite `evdev` reste documentée : aucun filtrage fiable des clics injectés n’est déclaré.
+- Nom visible **iWD Strike Counter** et signature **iWD!**, sans renommer les identifiants techniques, chemins, clés, binaires ou sauvegardes.
+- Mode Normal **360 × 202 px**, mode Compact **250 × 80 px**, paramètres **360 × 560 px**, dans la même viewport native.
+- En Compact, total et roue de **38 px** alignés horizontalement, sans libellé `CLICS` ni graphisme. Le panneau centré déborde de **55 px** de chaque côté et le compteur reste ancré.
+- Ouverture des paramètres uniquement par la roue dentée, sélecteur **Compact / Normal**, Reset dans les paramètres et aucun bouton `OPTIONS` additionnel.
+- Transitions écrites de **180 ms** pour le panneau et le mode, **160 ms** pour l’interrupteur et **360 ms** pour l’entrée du graphisme. Toutes les animations sont jouées même si le système demande une réduction des animations, conformément à l’arbitrage utilisateur.
+- Dix représentations abstraites sous le compteur en Normal uniquement : Béret, Counter Spell, Pince de defuse, Stubba, Épée, FAMAS, Logo I Will Deny, Patch iWD, San Paro et Delicia. Le cycle change toutes les **2 000 clics** et revient au premier après le dixième.
+- Paliers logiques de **1 000** et **10 000 clics** conservés. `DisabledAudio` ne joue toujours aucun son.
+- Toujours-au-dessus demandé dès le lancement, avec commutation pendant la session. Son effet réel reste à tester sous X11, XWayland, Wayland, Windows et en jeu.
+- Reset protégé par un couvercle en verre, deux charnières et le bouton **open here** de **104 × 32 px**. Le rendu candidat utilise une rotation 3D de **0 à 105°**, une perspective de **900**, une durée de **700 ms**, la courbe `cubic-bezier(.2,.8,.2,1)` et un flou de **3 px**.
+- Ouverture du couvercle avec illumination rouge et gyrophare. Le bouton Reset ouvre ensuite une confirmation dans la même fenêtre, avec flou candidat de **7 px** et saisie de la valeur courante exacte.
+- Capture suspendue uniquement pendant cette confirmation sensible, puis reprise après annulation ou traitement du Reset. Les clics continuent dans les autres parties des Options.
+- Sauvegarde groupée toutes les **300 secondes** par défaut, uniquement si le compteur a changé, avec tentative de sauvegarde finale lors d’une fermeture normale.
+- AES-256-GCM, clé dans le trousseau système, écriture atomique, copie `counter.v1.bak`, nouvelle époque et nouvelle clé lors du Reset.
 
-Références du backend et des limites natives : [sélection Linux de winit 0.29.15](https://docs.rs/crate/winit/0.29.15/source/src/platform_impl/linux/mod.rs), [`WindowLevel` de winit](https://docs.rs/winit/0.29.15/winit/window/enum.WindowLevel.html), [API et règles de fenêtres KWin](https://develop.kde.org/docs/plasma/kwin/api/).
+## Fidélité visuelle et limites connues
 
-Références du filtrage : [Microsoft, `MSLLHOOKSTRUCT`](https://learn.microsoft.com/en-us/windows/win32/api/winuser/ns-winuser-msllhookstruct), [Microsoft, `LowLevelMouseProc`](https://learn.microsoft.com/en-us/windows/win32/winmsg/lowlevelmouseproc), [Microsoft, `WM_LBUTTONDBLCLK`](https://learn.microsoft.com/en-us/windows/win32/inputdev/wm-lbuttondblclk), [Microsoft DevBlogs, conversion des clics](https://devblogs.microsoft.com/oldnewthing/20041015-00/?p=37553/), [`windows-sys 0.59.0`](https://docs.rs/windows-sys/0.59.0/windows_sys/Win32/UI/WindowsAndMessaging/struct.MSLLHOOKSTRUCT.html), [`evdev::InputEvent`](https://docs.rs/evdev/0.12.1/evdev/struct.InputEvent.html), [noyau Linux, `uinput`](https://www.kernel.org/doc/html/latest/input/uinput.html).
+La reproduction **n’est pas encore déclarée exacte**. La comparaison statique avec la maquette validée a identifié des écarts sur les polices, plusieurs dégradés, les ombres, les assets `nucleo-sharp`, les vignettes, le flou, l’épaisseur du couvercle et la hauteur du formulaire. Les ombres externes CSS dépassent par ailleurs la viewport native validée : les reproduire nécessiterait des marges transparentes ou des effets dépendant du gestionnaire de fenêtres.
 
-## Limites de ce jalon
+Le détail et les arbitrages requis sont consignés dans [docs/v0.3-rendering-spike.md](docs/v0.3-rendering-spike.md). Aucun écart ne doit être silencieusement présenté comme fidèle. Les vérifications visuelles et les mesures sur machine restent obligatoires.
 
-- Les doubles-clics Windows reposent sur deux notifications `DOWN`, sans ajout des messages `DBLCLK` destinés aux fenêtres. Les tests unitaires couvrent cette séquence, mais seule une souris réelle permettra de confirmer exactement +2 sans double comptage dans le hook.
-- Les clics injectés Windows sont filtrés par le code, mais ce filtrage et la récupération après un clic injecté restent à valider interactivement.
-- **Limite Linux acceptée :** `evdev` ne fournit pas dans `InputEvent` d’indicateur équivalent à `LLMHF_INJECTED`, et `uinput` peut déclarer un périphérique virtuel avec un bus USB. Les clics injectés Linux peuvent donc encore être comptés ; aucun filtrage fiable n’est déclaré.
-- Capture Windows interactive, performance du hook et fermeture du thread non validés sur une machine Windows.
-- Aucun son joué : `DisabledAudio` sert uniquement de point d’extension.
-- Graphismes définitifs non chargés : le widget affiche l’emplacement `GRAPHISME FUTUR` sous le compteur.
-- Sous Linux, pas de branchement à chaud des souris : les périphériques sont énumérés au démarrage.
-- Position initiale bottom-right, déplacement par `StartDrag`, redimensionnement par `InnerSize`, positionnement par `OuterPosition` et transparence native à valider sous X11/XWayland et Windows. Sous Wayland natif, le correctif n’envoie plus ces commandes fragiles de panneau : le repli intégré et les limites du compositeur doivent être testés.
-- Le rendu arrondi, l’animation de 180 ms, la rotation de la roue et la fidélité pixel par pixel à la maquette ne sont pas validés interactivement. Le comportement près du bord supérieur et sur plusieurs écrans reste à tester.
-- **Défaut à revalider :** le correctif choisit X11/XWayland automatiquement lorsque c’est possible et n’affiche pas une superposition active sous Wayland natif. Cela ne prouve pas que les autres fenêtres ne passeront plus devant le compteur. Le focus, les règles KWin, X11, Windows et les jeux plein écran doivent faire l’objet d’essais réels avant de cocher une correction.
-- L’option `Toujours au-dessus` n’est pas persistée entre deux lancements dans cette implémentation.
-- Le focus initial ne peut pas être garanti par `with_active(false)` sur Linux : comportement à mesurer.
-- Multi-écrans et comportement en plein écran non validés.
-- Les dimensions de base restent en points logiques egui et sont multipliées par **1,25**. Les cibles à l’échelle 1 sont **210 × 120**, **210 × 140** et **210 × 260 pixels** ; leur conversion réelle avec la mise à l’échelle Plasma ou Windows reste à mesurer.
-- La déduplication utilise les chemins des périphériques ; plusieurs nœuds exposant la même souris restent à tester.
-- Pas de backend XRecord distinct : evdev est le seul backend Linux de ce prototype, y compris si la session X11 l’utilise avec les droits appropriés.
-- Pas de mesures RAM, CPU, FPS, frame times ou latence. Les cibles du CDC ne sont pas validées.
-- La fenêtre de perte en cas de crash ou d’arrêt forcé peut atteindre l’intervalle de sauvegarde, réglé à 5 minutes par défaut, plus l’écriture en cours. Ces arrêts ne déclenchent pas la sauvegarde finale de fermeture normale.
+Autres limites conservées :
+
+- pas de branchement à chaud des souris sous Linux : les périphériques sont énumérés au démarrage ;
+- sous Wayland natif, le glissement et le positionnement natif ne sont pas garantis, et le toujours-au-dessus peut dépendre d’une règle KWin `keepAbove` ;
+- la position initiale, le DPI, les écrans multiples, la transparence et le comportement près des bords restent à mesurer ;
+- aucun son n’est joué à ce jalon ;
+- les cibles **RSS ≤ 40 Mo** et **CPU ≤ 0,5 %** ne sont pas déclarées atteintes sans mesures sur les machines cibles ;
+- un crash ou un arrêt forcé peut perdre jusqu’à l’intervalle de sauvegarde configuré, plus l’écriture en cours.
 
 ## 1. Préparer la compilation sur Bazzite
 
-La compilation se fait dans un conteneur Fedora pour ne pas installer la chaîne de développement sur le système atomic. Adapter le chemin du projet après extraction de l’archive.
+La compilation se fait dans un conteneur Fedora pour ne pas installer la chaîne de développement sur le système atomic. Adapter le chemin après extraction de l’archive.
 
 ```bash
 distrobox create --name clicker-counter --image registry.fedoraproject.org/fedora-toolbox:45
@@ -85,11 +69,9 @@ cd /chemin/vers/clicker-counter
 bash scripts/build-bazzite.sh
 ```
 
-Le script applique `cargo fmt`, vérifie le format avec `cargo fmt --check`, puis enchaîne `clippy -D warnings`, `cargo test` et `cargo build --release`. **S’il échoue, conserver le message complet** : il servira à corriger le prototype.
+Le script applique `cargo fmt`, vérifie le format, puis enchaîne Clippy avec `-D warnings`, les tests et `cargo build --release`. **S’il échoue, conserver le message complet.**
 
-Environnement de conteneur : [Distrobox](https://distrobox.it/), [Fedora Toolbox](https://docs.fedoraproject.org/en-US/toolbox/), [Bazzite](https://www.bazzite.gg/).
-
-Pour les lancements et l’installation de la règle udev, revenez dans un terminal de **l’hôte Bazzite**, pas dans le conteneur, avec `exit`. Le dossier personnel reste accessible après extraction. Si le binaire ne trouve pas une bibliothèque sur l’hôte, consignez l’erreur complète avant toute installation supplémentaire.
+Environnement : [Distrobox](https://distrobox.it/), [Fedora Toolbox](https://docs.fedoraproject.org/en-US/toolbox/), [Bazzite](https://www.bazzite.gg/). Pour les lancements et la règle udev, revenir dans un terminal de **l’hôte Bazzite** avec `exit`.
 
 ## 2. Premier lancement sans capture
 
@@ -97,11 +79,9 @@ Pour les lancements et l’installation de la règle udev, revenez dans un termi
 ./target/release/iwd-clicker-counter --no-capture
 ```
 
-Ce mode permet de vérifier l’ouverture du widget et le stockage sans accès aux périphériques. Les clics ne sont pas comptés dans ce mode.
+Ce mode vérifie l’interface et le stockage sans accès aux périphériques. Les clics ne sont pas comptés dans ce mode. Au premier lancement, le trousseau peut demander une autorisation. S’il est indisponible, l’application doit afficher une erreur au lieu de créer une sauvegarde en clair.
 
-Au premier lancement, KWallet ou le service de secrets peut demander une autorisation. Si le trousseau est indisponible, l’application doit afficher une erreur au lieu de créer une sauvegarde en clair.
-
-Emplacement par défaut :
+Emplacement Linux par défaut, inchangé pour préserver les sauvegardes :
 
 ```text
 $XDG_DATA_HOME/iwd/clicker-counter/counter.v1
@@ -113,35 +93,33 @@ ou, si `XDG_DATA_HOME` est absent :
 ~/.local/share/iwd/clicker-counter/counter.v1
 ```
 
-Sous Windows, l’emplacement prévu est :
+Sous Windows, l’emplacement technique prévu reste :
 
 ```text
 %LOCALAPPDATA%\iWD\ClickerCounter\counter.v1
 ```
 
-Options utiles :
+Options :
 
 ```text
 --data-dir CHEMIN          utilise un autre dossier de sauvegarde
---save-interval-secs N     intervalle de 1 à 3600 secondes, défaut 300 (5 minutes)
+--save-interval-secs N     intervalle de 1 à 3600 secondes, défaut 300
 --no-capture               désactive la capture native
 --window-backend auto|x11|wayland
                            backend graphique sous Linux, défaut auto
 -h, --help                 affiche l’aide
 ```
 
-`--data-dir` isole les fichiers, pas les entrées du trousseau. Les clés sont nommées par époque dans le service `fr.iwd.clicker-counter`.
+`--data-dir` isole les fichiers, pas les entrées du trousseau. Les clés restent nommées par époque dans le service technique `fr.iwd.clicker-counter`.
 
-Sous Linux, le mode `auto` retire les variables Wayland avant la création de la fenêtre lorsque X11 est disponible, afin de sélectionner X11/XWayland. Pour comparer les deux chemins sur la machine de test :
+Sous Linux, `auto` privilégie X11/XWayland si `DISPLAY` est disponible, sinon Wayland natif. Pour comparer les deux chemins :
 
 ```bash
 ./target/release/iwd-clicker-counter --window-backend x11
 ./target/release/iwd-clicker-counter --window-backend wayland
 ```
 
-Le second chemin utilise les Options intégrées, désactive le glissement et n’affiche pas le toujours-au-dessus comme actif. Une règle KWin `keepAbove` reste nécessaire si vous voulez tester cette voie native.
-
-## 3. Autoriser la capture souris
+## 3. Autoriser la capture souris sous Linux
 
 L’application ne demande pas à tourner en root. La règle fournie utilise `uaccess` pour la session active et exclut les périphériques marqués comme claviers.
 
@@ -162,27 +140,25 @@ Pour inspecter un périphérique :
 udevadm info --query=property --name=/dev/input/eventX
 ```
 
-Remplacer `eventX` par le nœud concerné. Un périphérique marqué à la fois `ID_INPUT_MOUSE=1` et `ID_INPUT_KEYBOARD=1` est volontairement exclu par cette première règle.
-
-Pour retirer l’autorisation :
+Un périphérique marqué à la fois `ID_INPUT_MOUSE=1` et `ID_INPUT_KEYBOARD=1` est volontairement exclu par cette règle. Pour retirer l’autorisation :
 
 ```bash
 bash scripts/uninstall-input-access.sh
 ```
 
-Références : [systemd, règles uaccess](https://cgit.freedesktop.org/systemd/systemd/tree/src/login/70-uaccess.rules), [manpages udev](https://www.freedesktop.org/software/systemd/man/latest/udev.html), [documentation evdev du noyau](https://www.kernel.org/doc/html/latest/input/event-codes.html).
+Références : [règles uaccess de systemd](https://cgit.freedesktop.org/systemd/systemd/tree/src/login/70-uaccess.rules), [manpages udev](https://www.freedesktop.org/software/systemd/man/latest/udev.html), [événements d’entrée du noyau](https://www.kernel.org/doc/html/latest/input/event-codes.html).
 
 ## 4. Tests et mesures
 
-Les protocoles détaillés sont dans `tests/ACCEPTATION-LINUX.md` et `tests/ACCEPTATION-WINDOWS.md`. Les contrôles locaux initiaux sont consignés dans `tests/VALIDATION-STATIQUE.md` et les résultats CI historiques dans `tests/VALIDATION-CI.md`. Les preuves propres à la feature sont dans `tests/VALIDATION-IHM-ATTACHED.md`, celles de cette release dans `tests/VALIDATION-RELEASE-0.2.md` et celles des correctifs dans `tests/VALIDATION-BUGFIX-0.2.md`.
+Les protocoles à exécuter sont dans [tests/ACCEPTATION-LINUX.md](tests/ACCEPTATION-LINUX.md) et [tests/ACCEPTATION-WINDOWS.md](tests/ACCEPTATION-WINDOWS.md). Aucune case n’est cochée par l’environnement de rédaction.
 
-Mesure du processus pendant une session :
+Sous Linux, mesurer le processus pendant une session :
 
 ```bash
 bash scripts/measure-process.sh ./target/release/iwd-clicker-counter
 ```
 
-Le script produit du CSV avec RSS et CPU, puis un maximum de RSS et une moyenne CPU. Il ne mesure ni les FPS, ni les frame times, ni la latence des entrées. Ces mesures de jeu resteront à faire selon la section 7 du CDC.
+Le script produit du CSV avec RSS et CPU, puis le RSS maximal, le CPU moyen et le nombre d’échantillons. Fermer l’application pour terminer la mesure. Ce périmètre convient à l’architecture Rust mono-processus, mais ne mesure ni FPS, ni frame times, ni latence. Il faut aussi consigner OS, compositeur, GPU, pilote, DPI et scénario testé.
 
 ## 5. Organisation
 
@@ -194,15 +170,14 @@ src/capture/windows.rs    hook WH_MOUSE_LL, thread et filtrage Windows
 src/storage.rs            AES-GCM, format, atomicité, copie et récupération
 src/keystore.rs           trousseau système et clés par époque
 src/saver.rs              thread de sauvegarde groupée et Reset
-src/app.rs                widget egui, panneau attaché animé et confirmation intégrée
+src/app.rs                IHM Compact/Normal, Options et Reset sécurisé
+src/rendering.rs          diagnostic OpenGL, shaders, verre et rotation 3D
 src/audio.rs              point d’extension audio, actuellement silencieux
-src/main.rs               configuration et assemblage
+src/main.rs               configuration, viewport et assemblage
 ```
 
 ## 6. Prochaine étape
 
-Les branches `bugfix/*` doivent obtenir leurs propres checks Format, Linux et Windows, puis être fusionnées uniquement dans `release/0.2`. Les protocoles interactifs Linux et Windows restent ensuite à exécuter avant toute fusion de cette release dans `main` ou `develop`.
+Terminer les arbitrages visuels, obtenir des checks verts sur la tête exacte, exécuter le protocole Bazzite et mesurer les ressources. Ensuite seulement, avec une autorisation interactive explicite, intégrer la fonctionnalité dans `develop` et préparer `release/0.3` depuis ce nouveau `develop`.
 
-Le mode **normal/compact** est volontairement exclu de ces correctifs. Il devra faire l’objet d’une branche `feature/*` créée après l’intégration validée de la release dans `develop`.
-
-Pour les prochaines versions, l’utilisateur a fixé la règle **0.1, 0.2, etc.** : le premier chiffre est le majeur, le second est le mineur et s’incrémente à chaque test. La version **1.0** ne sera créée que sur demande explicite après de nombreux essais. Les anciennes candidates ne sont pas renumérotées et le nom du prochain paquet sera demandé avant sa création.
+La règle de version reste **0.1, 0.2, 0.3, etc.** La version **1.0** ne sera créée que sur demande explicite après de nombreux essais.

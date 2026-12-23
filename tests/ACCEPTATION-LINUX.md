@@ -1,55 +1,66 @@
-# Acceptation Linux du prototype iWD Clicker Counter
+# Acceptation Linux de iWD Strike Counter v0.3
 
-**Machine cible :** Bazzite, KDE Plasma Wayland, portable ASUS ROG/TUF.  
-**Statut :** protocole à exécuter. Aucune case n’est cochée dans l’environnement de rédaction.
+**Machine cible :** Bazzite, KDE Plasma, portable ASUS ROG/TUF ou PC de bureau disponible.  
+**Statut :** protocole à exécuter. Aucune case n’est cochée dans l’environnement de rédaction.  
+**Règle :** une compilation ou un test unitaire ne coche pas un contrôle visuel, matériel ou interactif.
 
-## A. Compilation et tests automatiques
+## A. Compilation, diagnostic graphique et contexte
 
 - [ ] Le conteneur Fedora est créé et les dépendances sont installées.
-- [ ] Le script applique `cargo fmt`, puis `cargo fmt --check` réussit.
+- [ ] `cargo fmt --check` réussit.
 - [ ] `cargo clippy --all-targets -- -D warnings` réussit.
-- [ ] `cargo test` réussit pour tous les tests écrits.
+- [ ] `cargo test --all-targets` réussit.
 - [ ] `cargo build --release` réussit.
 - [ ] Le message complet de toute erreur est conservé pour correction.
-
-Commandes :
+- [ ] Le journal de démarrage indique les versions OpenGL et GLSL, le vendeur et le renderer.
+- [ ] Le GPU réellement sélectionné, son pilote, le compositeur, le backend X11/XWayland/Wayland, la résolution et le facteur DPI sont consignés.
+- [ ] Le contexte expose au minimum **OpenGL desktop 3.3 et GLSL 3.30**. Dans le cas contraire, l’application affiche une erreur explicite et ne démarre ni la capture ni le thread de sauvegarde.
+- [ ] Le test de refus d’un contexte insuffisant est réalisé uniquement sur une machine ou une configuration de test appropriée, sans désactiver la sécurité ni dégrader le pilote de la machine principale.
 
 ```bash
 cd /chemin/vers/clicker-counter
 bash scripts/build-bazzite.sh
-```
-
-## B. Démarrage sans capture
-
-- [ ] `--no-capture` ouvre un widget fermé de **210 × 120 pixels à l’échelle 1** (base de **168 × 96 points logiques**), puis une vue ouverte de **210 × 260 pixels** lorsque le backend permet le panneau attaché.
-- [ ] Le panneau normal mesure **210 × 140 pixels à l’échelle 1** (base de **168 × 112 points logiques**) et toute l’interface, textes et commandes compris, est agrandie de **25 %**.
-- [ ] Le backend réellement utilisé est consigné pour `--window-backend auto`, `x11` et `wayland`, sans déduire ce backend de la seule apparence.
-- [ ] Le widget contient un total unique, le label `CLICS`, la marque iWD, Reset et la roue dentée.
-- [ ] Les coins arrondis sont réellement transparents autour de la viewport, sans rectangle noir ou blanc résiduel.
-- [ ] Le visuel provisoire réduit est placé sous le compteur.
-- [ ] Aucun compteur gauche/droit, niveau, badge, jauge ou barre de progression n’apparaît.
-- [ ] Les messages d’erreur restent lisibles ou accessibles par survol dans la hauteur réduite.
-- [ ] Le premier lancement crée `counter.v1` sans total en clair.
-- [ ] Une indisponibilité du trousseau produit une erreur explicite, jamais un fichier en clair.
-
-```bash
 ./target/release/iwd-clicker-counter --no-capture
 ```
 
-## C. Capture evdev réelle
+## B. Dimensions, modes et fidélité à la maquette
 
-- [ ] La règle udev est installée avec le script demandé.
-- [ ] La souris est reconnectée et la session Plasma rouverte.
+- [ ] Le titre visible est **iWD Strike Counter** et la signature dans le widget est **iWD!**.
+- [ ] Le mode Normal fermé mesure **360 × 202 px à l’échelle 1**.
+- [ ] Le mode Compact fermé mesure **250 × 80 px à l’échelle 1**.
+- [ ] Les paramètres mesurent **360 × 560 px**, dans la même viewport native et au-dessus du compteur.
+- [ ] L’ensemble Normal ouvert mesure **360 × 762 px** et l’ensemble Compact ouvert **360 × 640 px**, hors éventuelles marges arbitrées pour les ombres.
+- [ ] En Compact ouvert, le compteur conserve sa position et le panneau déborde de **55 px** de chaque côté.
+- [ ] Seule la roue dentée ouvre les paramètres. Aucun bouton `OPTIONS` additionnel n’apparaît.
+- [ ] Le sélecteur **Compact / Normal** fonctionne dans les paramètres et le Reset reste dans les paramètres.
+- [ ] En Compact, le total et la roue de **38 px** sont alignés horizontalement et centrés verticalement, sans `CLICS` ni graphisme.
+- [ ] En Normal, le total ne déborde pas, `CLICS` reste visible et le graphisme est placé sous le compteur.
+- [ ] Les polices, graisses, espacements, dégradés, coins arrondis, bordures et compositions alpha sont comparés à la maquette de référence.
+- [ ] La roue et l’icône Power sont comparées aux assets **nucleo-sharp** de la maquette.
+- [ ] Les ombres internes, externes et `drop-shadow` sont comparées. Tout écart avec les marges de viewport est consigné et arbitré, sans être masqué par un recadrage.
+- [ ] Les dix vignettes abstraites sont comparées une par une à la maquette. Leurs dégradés et ombres ne sont pas déclarés identiques sur la seule foi du code.
+- [ ] Les messages d’erreur restent lisibles ou accessibles par survol sans introduire de cadre jaune de debug ou d’aide technique parasite.
+- [ ] Les conversions physiques sont relevées à l’échelle 1 puis avec la mise à l’échelle Plasma réellement configurée.
+
+**Les écarts documentés dans `docs/v0.3-rendering-spike.md` doivent être corrigés ou explicitement arbitrés avant de cocher la fidélité visuelle.**
+
+## C. Capture evdev et continuité du comptage
+
+- [ ] La règle udev est installée avec le script fourni, la souris reconnectée et la session Plasma rouverte.
 - [ ] Un appui gauche ajoute exactement 1.
 - [ ] Un appui droit ajoute exactement 1 au même total.
 - [ ] Le relâchement n’ajoute rien.
 - [ ] Un maintien avec répétition matérielle n’ajoute pas de clics supplémentaires.
-- [ ] Un double-clic gauche ajoute exactement 2, puis un double-clic droit ajoute exactement 2 au même total.
+- [ ] Un double-clic gauche ajoute exactement 2, puis un double-clic droit ajoute exactement 2.
 - [ ] Les mouvements, la molette, le bouton central et le clavier n’ajoutent rien.
 - [ ] La limite acceptée est consignée : les clics injectés Linux peuvent être comptés, aucun filtrage fiable n’est déclaré avec `evdev`.
-- [ ] Les clics sur le widget suivent la même règle, hors confirmation de Reset.
-- [ ] Après dix ouvertures et fermetures des Options, sans Reset, les clics physiques suivants augmentent encore exactement le total.
-- [ ] Des clics pendant le panneau ouvert et pendant sa transition sont enregistrés ; le total affiché rattrape l’état partagé sans action sur Reset.
+- [ ] Les clics sur le widget suivent la même règle, hors confirmation sensible de Reset.
+- [ ] Les clics pendant l’ouverture, la fermeture et l’affichage des Options sont enregistrés.
+- [ ] Les clics pendant les transitions Compact/Normal sont enregistrés.
+- [ ] Après dix ouvertures et fermetures des Options et dix changements de mode, sans Reset, les clics suivants augmentent encore exactement le total.
+- [ ] Les clics sur `open here`, le couvercle et le bouton Reset sont comptés tant que la confirmation sensible n’est pas ouverte.
+- [ ] Dès l’ouverture de la confirmation, les clics sont suspendus. Annuler restaure le comptage sans Reset. Confirmer avec une valeur incorrecte laisse le compteur inchangé et la capture suspendue.
+- [ ] Après un Reset réussi et la fermeture des Options, le comptage reprend sur le nouveau total.
 - [ ] Fermer l’application arrête le comptage.
 
 ```bash
@@ -57,70 +68,102 @@ bash scripts/install-input-access.sh
 ./target/release/iwd-clicker-counter
 ```
 
-## D. Persistance et récupération
+## D. Graphismes et paliers
 
-- [ ] L’aide indique `--save-interval-secs` avec un défaut de 300 secondes (5 minutes).
+- [ ] Le premier visuel est Béret aux totaux de 0 à 1 999.
+- [ ] Le visuel change à **2 000 clics**, puis tous les 2 000 clics.
+- [ ] Les dix visuels apparaissent dans l’ordre validé et Delicia est suivi d’un retour à Béret à **20 000 clics**.
+- [ ] Aucun graphisme n’apparaît en Compact, y compris pendant la transition de mode.
+- [ ] L’animation d’entrée de **360 ms** est observée à chaque changement.
+- [ ] Les événements logiques de **1 000** et **10 000 clics** sont conservés, avec priorité à 10 000.
+- [ ] Il est consigné que `DisabledAudio` ne joue aucun son : aucun essai auditif n’est déclaré réussi.
+
+Pour éviter des milliers de clics manuels, utiliser un jeu de données de test isolé avec `--data-dir` et une méthode de test approuvée. Ne jamais falsifier l’unique sauvegarde réelle.
+
+## E. Reset protégé et confirmation
+
+- [ ] Le couvercle fermé empêche l’accès au bouton Reset.
+- [ ] Deux charnières apparentes sont positionnées au-dessus du couvercle et leurs vis sont visibles.
+- [ ] Le bouton **open here** mesure **104 × 32 px**, reste relié au couvercle et commande son ouverture et sa fermeture.
+- [ ] L’ouverture est une véritable rotation autour de l’axe des charnières, de **0 à 105°**, avec perspective **900**, épaisseur visible et durée **700 ms**.
+- [ ] La courbe `cubic-bezier(.2,.8,.2,1)` et le flou candidat de **3 px** sont comparés visuellement à la maquette.
+- [ ] Le couvercle ouvert illumine le Reset en rouge et déclenche le gyrophare de **1,15 s**.
+- [ ] Un clic sur Reset ouvre la confirmation dans la même fenêtre, avec le voile et le flou candidat de **7 px**.
+- [ ] Le formulaire conserve une largeur maximale de **300 px** et sa hauteur est comparée à la hauteur automatique CSS de la maquette.
+- [ ] Seuls les chiffres sont acceptés dans la saisie.
+- [ ] Une valeur vide, incorrecte ou supérieure à `u64::MAX` ne réinitialise rien et affiche une erreur.
+- [ ] La valeur courante exacte est requise. Les zéros initiaux sont acceptés seulement si la valeur numérique reste exacte.
+- [ ] Annuler conserve le total, ferme le flux de Reset et réactive la capture.
+- [ ] Confirmer remet le total à zéro, revient au premier visuel et ferme les Options.
+- [ ] Le test automatique vérifie la nouvelle époque, la nouvelle clé et la suppression de l’ancienne clé.
+- [ ] Une ancienne sauvegarde ne peut plus être rechargée après suppression de sa clé.
+
+## F. Animations malgré la réduction système
+
+- [ ] Le réglage système de réduction des animations est activé pour ce test, puis restauré ensuite.
+- [ ] Le panneau poursuit sa transition de **180 ms**.
+- [ ] Le changement Compact/Normal poursuit sa transition de **180 ms**.
+- [ ] L’interrupteur poursuit sa transition de **160 ms**.
+- [ ] Le graphisme poursuit son animation de **360 ms**.
+- [ ] Le couvercle poursuit sa rotation de **700 ms**.
+- [ ] Le gyrophare continue tant que le couvercle est ouvert hors confirmation.
+- [ ] Tout arrêt d’animation constaté est consigné comme un écart avec l’arbitrage utilisateur.
+
+## G. Persistance et récupération
+
+- [ ] L’aide indique `--save-interval-secs` avec un défaut de 300 secondes.
 - [ ] Après des clics, une sauvegarde périodique est observée sans fermer l’application.
 - [ ] Pendant plus de 5 minutes sans clic ni échec de sauvegarde, `counter.v1` n’est pas réécrit.
-- [ ] Fermer immédiatement après des clics déclenche la sauvegarde finale, sans attendre le réveil périodique.
+- [ ] Fermer immédiatement après des clics déclenche la sauvegarde finale.
 - [ ] Fermer sans changement depuis la dernière sauvegarde ne réécrit pas `counter.v1`.
 - [ ] Fermer puis rouvrir conserve le total.
 - [ ] `counter.v1.bak` contient la précédente sauvegarde valide.
 - [ ] Les tests automatiques de falsification échouent à l’authentification.
 - [ ] Les tests automatiques restaurent la copie valide lorsqu’elle existe.
 - [ ] Les tests automatiques bloquent le démarrage si aucune copie valide n’existe.
-- [ ] Ne pas falsifier l’unique sauvegarde réelle pour un test manuel : utiliser les tests unitaires ou une copie jetable.
+- [ ] Une indisponibilité du trousseau produit une erreur explicite, jamais un fichier en clair.
+- [ ] Ne pas falsifier l’unique sauvegarde réelle : utiliser les tests unitaires ou une copie jetable.
 
-## E. Reset
+## H. Position, déplacement, Options et toujours-au-dessus
 
-- [ ] Reset ouvre une confirmation intégrée.
-- [ ] Le bouton Reset est rouge `#C8283C`, avec bord `#FF7E92` et survol `#E8374E`, tout en conservant la forme de la maquette.
-- [ ] Annuler conserve le total.
-- [ ] Les clics sur Annuler et Confirmer ne sont pas comptés.
-- [ ] Confirmer remet le total à zéro et revient au premier visuel logique.
-- [ ] Le test automatique vérifie la nouvelle époque et la suppression de l’ancienne clé.
-- [ ] Une ancienne sauvegarde ne peut plus être rechargée après suppression de sa clé.
-
-## F. Backend, déplacement, options, position et focus
-
-- [ ] Avec `DISPLAY` disponible, le mode `auto` et le mode explicite `x11` sont essayés ; le backend réel et la présence de XWayland sont consignés.
-- [ ] Sans `DISPLAY` utilisable, le mode `auto` puis le mode explicite `wayland` sont essayés ; toute erreur de connexion est conservée au lieu d’être masquée.
-- [ ] Une demande `x11` sans `DISPLAY`, une demande `wayland` sans variables Wayland et une valeur invalide produisent une erreur explicite avant l’ouverture de l’interface.
-- [ ] Sous X11, le positionnement initial à **16 points logiques**, soit **20 pixels à l’échelle 1**, du bord droit et du bord inférieur est mesuré sans le présumer acquis.
+- [ ] Le backend réel est consigné pour `--window-backend auto`, `x11` et `wayland`, sans le déduire de la seule apparence.
+- [ ] Une demande de backend impossible ou une valeur invalide produit une erreur explicite avant l’ouverture de l’interface.
+- [ ] Sous X11, la position initiale à **16 px à l’échelle 1** du bord droit et du bord inférieur est mesurée sans la présumer acquise.
 - [ ] Sous Wayland natif, la position réelle est consignée sans supposer qu’un positionnement natif a été demandé ou obtenu.
-- [ ] Sous X11, glisser `iWD` déplace la fenêtre fermée puis le bloc complet ouvert, lors de plusieurs essais successifs.
-- [ ] Sous Wayland natif, le glissement est bien désactivé et le libellé `INTÉGRÉ` est visible ; aucune commande de déplacement n’est présentée comme garantie.
-- [ ] Un clic sur la roue dentée la fait devenir rose et tourner de **35°**, sans ouvrir de fenêtre native secondaire.
-- [ ] **Bug à rejouer :** les Options ne masquent ni le total, ni `CLICS`, ni Reset, ni la roue. La croix et la roue restent accessibles et ferment chacune le panneau.
-- [ ] Sous X11, le panneau de **210 × 140 pixels à l’échelle 1** se déploie au-dessus en **180 ms**, avec la même largeur, aucun écart et le compteur maintenu à sa position.
-- [ ] Sous Wayland natif, le repli intégré conserve le total, Reset, la roue et la fermeture dans la hauteur réelle ; les textes secondaires peuvent être clippés sans masquer ces commandes.
-- [ ] La fermeture suit le mouvement inverse et la roue revient à **0°**. Plusieurs ouvertures et fermetures rapides ne font ni dériver ni bloquer le compteur.
-- [ ] Le glissement est indisponible pendant la transition de 180 ms lorsqu’il est supporté, puis fonctionne depuis `iWD` et depuis la barre `Options` une fois le panneau ouvert.
-- [ ] Près du bord supérieur et sur un second écran, la position réelle et le clipping sont consignés sans supposer de repli automatique.
-- [ ] Les coins arrondis, les couleurs, les textes et l’absence de scintillement ou de retard visible sont comparés à la maquette agrandie.
-- [ ] **Défaut à rejouer sous X11 :** avec `Toujours au-dessus` coché, cliquer dans une autre application et vérifier si elle passe devant. Décocher puis recocher et consigner séparément l’état visuel et l’effet réel. Ne cocher une correction que si le défaut ne se reproduit plus.
-- [ ] Sous Wayland natif, l’interrupteur est inactif et mentionne la règle KWin `keepAbove` ou le backend X11. Si une règle KWin est configurée, son effet réel est testé séparément.
-- [ ] Le comportement est consigné avec un jeu fenêtré, borderless et plein écran lorsque ces modes sont disponibles, sans garantie préalable.
+- [ ] Sous X11, glisser `iWD!` déplace la fenêtre fermée puis le bloc complet ouvert lors de plusieurs essais.
+- [ ] Le glissement depuis la barre Paramètres est testé lorsque le panneau est ouvert.
+- [ ] Sous Wayland natif, le glissement est désactivé et aucune commande de déplacement n’est présentée comme garantie.
+- [ ] Le panneau se déploie au-dessus sans écart et sans déplacer le compteur. La fermeture suit le mouvement inverse.
+- [ ] Plusieurs ouvertures, fermetures et changements de mode rapides ne font ni dériver ni bloquer le compteur.
+- [ ] Près du bord supérieur et sur un second écran, la position réelle et le clipping sont consignés.
+- [ ] Les coins arrondis et la transparence sont contrôlés sans rectangle noir ou blanc résiduel.
+- [ ] **Toujours-au-dessus est testé dès le lancement**, sans désactiver puis réactiver l’option.
+- [ ] Après décochage puis recochage, l’état visuel et l’effet natif réel sont consignés séparément.
+- [ ] Sous Wayland natif, l’effet de toute règle KWin `keepAbove` est testé séparément. Aucune réussite n’est déduite du seul interrupteur.
+- [ ] Le comportement est consigné avec un jeu fenêtré, borderless et plein écran lorsque ces modes sont disponibles.
 - [ ] Le démarrage ne vole pas le focus : résultat observé et consigné.
-- [ ] Les dimensions physiques fermée **210 × 120**, panneau **210 × 140** et ouverte **210 × 260** sont relevées à l’échelle 1, puis avec la mise à l’échelle Plasma réellement configurée.
 
-## G. Ressources du processus
+## I. Ressources du processus
 
-- [ ] Une session au repos est mesurée pendant au moins 5 minutes.
-- [ ] Une session de comptage est mesurée pendant au moins 5 minutes.
-- [ ] RSS maximal et CPU moyen sont consignés.
-- [ ] Les cibles ≤ 40 Mo et ≤ 0,5 % sont comparées aux mesures, sans les déclarer atteintes avant résultat.
+- [ ] Une session au repos sans animation est mesurée pendant au moins 5 minutes.
+- [ ] Une session de comptage physique réel est mesurée pendant au moins 5 minutes.
+- [ ] Les ouvertures/fermetures répétées, changements de mode, couvercle 3D et confirmation sont mesurés dans un scénario séparé.
+- [ ] RSS maximal, CPU moyen, pics, durée et nombre d’échantillons sont consignés pour chaque scénario.
+- [ ] Les cibles **RSS ≤ 40 Mo** et **CPU ≤ 0,5 %** sont comparées aux mesures, sans les déclarer atteintes avant résultat.
+- [ ] La mesure est recommencée après redémarrage et après un Reset.
+- [ ] Le périmètre mono-processus est documenté. PSS/cgroup peut compléter RSS pour analyser les pages partagées.
 
 ```bash
 bash scripts/measure-process.sh ./target/release/iwd-clicker-counter
 ```
 
-| Session | Durée | RSS maximal | CPU moyen | Observations |
-|---|---:|---:|---:|---|
-| Repos |  |  |  |  |
-| Comptage |  |  |  |  |
+| Session | Durée | RSS maximal | CPU moyen | GPU/pilote/DPI | Observations |
+|---|---:|---:|---:|---|---|
+| Repos |  |  |  |  |  |
+| Comptage |  |  |  |  |  |
+| Animations |  |  |  |  |  |
 
-## H. Jeu vidéo, jalon ultérieur
+## J. Jeu vidéo, jalon ultérieur
 
 - [ ] Même scène reproductible, application fermée puis active.
 - [ ] Modes fenêtré, borderless et plein écran lorsque supportés.
