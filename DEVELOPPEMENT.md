@@ -7,6 +7,13 @@
 - `feature/v0.3-ui` est créée depuis ce `develop`. La PR #19 vers `develop` porte l’implémentation Rust/OpenGL et reste en draft. Elle ne doit pas être confondue avec une release.
 - Linux et Windows sont requis. Les checks automatisés ne valident ni la capture interactive, ni le GPU physique, ni le déplacement, ni la transparence, ni l’animation, ni le toujours-au-dessus, ni les ressources. Les preuves historiques 0.2 restent dans `tests/VALIDATION-IHM-ATTACHED.md`, `tests/VALIDATION-RELEASE-0.2.md` et `tests/VALIDATION-BUGFIX-0.2.md`.
 
+## MSRV et dépendances
+
+- La cible reste **Rust 1.75**, avec `rust-version = "1.75"` dans `Cargo.toml`.
+- Le `Cargo.lock` de l’application est commité. Les checks Linux et Windows doivent utiliser **Rust 1.75.0** et `--locked` afin de prouver que les versions transitives résolues sont réellement utilisables.
+- Une résolution avec le seul Cargo stable ne suffit pas : certaines crates peuvent utiliser l’édition 2024 ou une version de Rust plus récente sans que cela soit détecté par un build stable.
+- Toute mise à jour de dépendances doit conserver ces runs verts sur la tête exacte. Tant qu’ils ne le sont pas, la compatibilité Rust 1.75 n’est pas déclarée.
+
 ## Politique de capture
 
 - Compter les deux clics d’un double-clic, sans compter les relâchements.
@@ -47,7 +54,7 @@ La candidate `0.1.0-test.1` a été validée par l’utilisateur pour une premi�
 
 La candidate `0.2` a été intégrée dans `develop` par la PR #18. Sa PR #17 vers `main` reste ouverte en draft pendant les validations interactives. L’ancienne PR `0.1.0-test.2` demeure distincte et ses preuves ne sont pas reprises.
 
-La v0.3 est encore en développement sur `feature/v0.3-ui`. Aucun `release/0.3`, paquet **0.3** ou `RELEASE-NOTES-0.3.md` ne doit être créé avant la fin de l’implémentation, les arbitrages visuels, les tests sur machine, les mesures et les autorisations GitFlow explicites.
+La v0.3 est en développement sur `feature/v0.3-ui`. Après la fin de la liste convenue, les arbitrages visuels requis et des checks verts sur la tête exacte, l’utilisateur a autorisé la fusion de la PR #19 dans `develop`, puis la création de `release/0.3` depuis ce nouveau `develop`. Les protocoles visuels et les mesures sur Bazzite et Windows restent obligatoires avant de déclarer la candidate validée. Toute fusion vers `main` demande une validation interactive séparée.
 
 Pour les prochaines versions, la règle utilisateur est **0.1, 0.2, etc.** : premier chiffre pour le majeur, second pour le mineur incrémenté à chaque test. **1.0** sera créée uniquement sur demande explicite après de nombreux essais. Les anciennes candidates ne sont pas renumérotées.
 

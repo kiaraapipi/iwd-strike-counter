@@ -24,29 +24,31 @@ Ces points décrivent le code présent, pas leur validation sur machine :
 
 - layouts Compact, Normal et Paramètres, ancrage du compteur et débord Compact de 55 px ;
 - sélecteur de mode, roue seule pour ouvrir les Options et transitions demandées ;
+- quatre graisses **Lato 400/700/800/900**, replis de graisses et chiffres tabulaires ;
+- roue, Power et coche vectoriels originaux, sans reprise des assets **nucleo-sharp** ;
 - dix graphismes abstraits et cycle logique de 2 000 clics ;
-- couvercle OpenGL, rotation 3D, flou candidat, gyrophare et confirmation du Reset ;
+- couvercle OpenGL, quatre shaders GLSL 3.30, flou à 17 échantillons en deux passes, rotation 3D, gyrophare et confirmation du Reset ;
+- hauteur du formulaire calculée à partir des textes Lato, avec largeur maximale de 300 px ;
 - suspension de la capture pendant la confirmation sensible uniquement ;
 - nom visible, toujours-au-dessus demandé au lancement et diagnostic OpenGL 3.3 / GLSL 3.30 ;
 - conservation de la capture, du stockage chiffré, des sauvegardes à 300 secondes et des paliers logiques 1 000/10 000.
 
 ## Arbitrages visuels avant de pouvoir déclarer la maquette reproduite
 
-La comparaison statique a trouvé des écarts réels. Ils sont détaillés dans [docs/v0.3-rendering-spike.md](docs/v0.3-rendering-spike.md) :
+La reproduction n'est pas déclarée pixel-identique. Les limites sont détaillées dans [docs/v0.3-rendering-spike.md](docs/v0.3-rendering-spike.md) :
 
-- polices `egui` par défaut au lieu de la pile **Inter / system-ui** et **ui-monospace** ;
-- dégradés radiaux et linéaires simplifiés ;
-- ombres externes, `drop-shadow` et ombres internes incomplètes ;
-- roue et icône Power dessinées par primitives ou Unicode au lieu des assets **nucleo-sharp** ;
-- vignettes recreées par meshes plutôt que par le moteur CSS ;
-- flou, épaisseur et composition alpha non calibrés pixel par pixel ;
-- formulaire natif fixe de **300 × 320**, alors que la référence CSS utilise une hauteur automatique et une largeur maximale de 300.
+- la copie du framebuffer peut ne pas capturer le bureau derrière les zones transparentes, contrairement au `backdrop-filter` CSS ;
+- les ombres externes DWM/KWin ne sont pas explicitement supprimées et les ombres CSS peuvent dépasser la viewport validée ;
+- le flou à 17 échantillons et le tri par profondeur moyenne approchent le flou CSS et `preserve-3d`, sans équivalence pixel par pixel démontrée ;
+- les vignettes, dégradés, ombres internes et compositions alpha restent à comparer visuellement ;
+- le positionnement, le glissement et le toujours-au-dessus ne sont pas garantis sous Wayland natif.
 
-Chaque point doit être corrigé puis comparé sur machine, ou faire l’objet d’une dérogation explicite. Les ombres externes nécessitent en plus un arbitrage sur les marges transparentes ou les effets du gestionnaire de fenêtres, car elles dépassent la viewport validée.
+Chaque point doit être corrigé puis comparé sur machine, ou faire l’objet d’une dérogation explicite. Les ombres externes nécessitent en plus un arbitrage sur les marges transparentes ou les effets du gestionnaire de fenêtres.
 
 ## Validations restant à exécuter
 
 - [ ] Checks Format, Linux et Windows verts sur la tête exacte de la PR #19.
+- [ ] `Cargo.lock` compatible commité et builds **Rust 1.75.0 --locked** verts sous Linux et Windows.
 - [ ] Arbitrages visuels réglés et comparaison interactive à la maquette sur Bazzite.
 - [ ] Diagnostic OpenGL, GPU, pilote, compositeur, DPI et backend réel consignés.
 - [ ] Dimensions physiques, transparence, ancrage, glissement et écrans multiples validés.
@@ -56,29 +58,29 @@ Chaque point doit être corrigé puis comparé sur machine, ou faire l’objet d
 - [ ] Toutes les animations observées même avec le réglage système de réduction des animations.
 - [ ] Persistance, copie de récupération, nouvelle époque et suppression de l’ancienne clé validées.
 - [ ] Toujours-au-dessus testé dès le lancement, après commutation et avec d’autres fenêtres ou jeux.
-- [ ] RSS maximal et CPU moyen mesurés au repos, pendant le comptage et pendant les animations.
+- [ ] Mémoire maximale et CPU moyen mesurés au repos, pendant le comptage et pendant les animations.
 - [ ] Cibles **RSS ≤ 40 Mo** et **CPU ≤ 0,5 %** comparées aux mesures, sans présomption de réussite.
-- [ ] Protocole Windows interactif exécuté plus tard avant de déclarer Windows validé.
+- [ ] Protocole Windows interactif exécuté avant de déclarer Windows validé.
 
 Les protocoles détaillés sont [tests/ACCEPTATION-LINUX.md](tests/ACCEPTATION-LINUX.md) et [tests/ACCEPTATION-WINDOWS.md](tests/ACCEPTATION-WINDOWS.md).
 
 ## Porte de préparation de `release/0.3`
 
-La préparation attend la fin de l’implémentation, les arbitrages, les tests sur machine, les mesures et une validation interactive explicite. Le chemin GitFlow requis est :
+Après la fin de la liste convenue, les arbitrages requis et des checks verts sur la tête exacte, l’intégration de la PR #19 puis la préparation d’une candidate sont autorisées. Le chemin GitFlow est :
 
-1. checks verts et revue de `feature/v0.3-ui` ;
-2. autorisation puis fusion de la PR #19 dans `develop` ;
-3. création autorisée de `release/0.3` depuis le nouveau `develop` ;
+1. checks verts, y compris Rust 1.75 avec `--locked`, et revue de `feature/v0.3-ui` ;
+2. fusion de la PR #19 dans `develop` ;
+3. création de `release/0.3` depuis le nouveau `develop` ;
 4. sur cette release uniquement : **0.3.0**, `PACKAGE_VERSION` **0.3**, notes de version, packaging et correctifs de release ;
-5. ZIP versionnés et SHA-256 produits par la CI, puis essais interactifs avant toute fusion vers `main`.
+5. ZIP versionnés et SHA-256 produits par la CI, puis essais interactifs et mesures avant de déclarer la candidate validée.
 
-Aucune fonctionnalité ne doit être déplacée sur `release/*`, et aucun ZIP de test ne doit être présenté comme une release 0.3 depuis la branche de fonctionnalité.
+Aucune fonctionnalité ne doit être déplacée sur `release/*`, et aucun ZIP de test ne doit être présenté comme validé depuis la seule branche de fonctionnalité. Toute fusion vers `main` demande une validation interactive séparée.
 
-## Limites transverse conservées
+## Limites transverses conservées
 
 - Sous Linux, `evdev` ne fournit pas un filtrage fiable des clics injectés et les souris ne sont pas réénumerées à chaud.
 - Sous Wayland natif, positionnement, glissement et toujours-au-dessus dépendent des capacités du compositeur. Une règle KWin `keepAbove` peut être nécessaire.
 - `DisabledAudio` ne joue aucun son. Les événements 1 000/10 000 restent logiques tant que les ressources audio ne sont pas fournies.
-- Les mesures du processus ne couvrent ni FPS, ni frame times, ni latence en jeu.
+- Les mesures du processus ne couvrent ni FPS, ni frame times, ni latence en jeu. Sous Windows, `WorkingSet64` n’est pas assimilé silencieusement au RSS Linux.
 - V2 reste la compétition en réseau local avec découverte des instances, progression, snapshots datés et signés, podium, pseudonymes et anti-triche à concevoir.
 - V3 reste les pouvoirs liés aux paliers, avec coût, durée, cumul, équilibrage et anti-triche à définir.

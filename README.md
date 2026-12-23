@@ -10,11 +10,13 @@ L’environnement local de rédaction ne contient ni compilateur Rust, ni sessio
 
 La validation visuelle immédiate doit avoir lieu sur **Bazzite**. Windows sera testé interactivement plus tard. Une compilation Windows réussie ne permet pas de déclarer Windows validé.
 
-## Versionnement et GitFlow
+## Versionnement, Rust 1.75 et GitFlow
 
 Sur cette branche de fonctionnalité, `Cargo.toml` conserve **0.2.0** et `PACKAGE_VERSION` conserve **0.2**. Ces valeurs ne doivent pas être changées pour simuler une release.
 
-La future `release/0.3` devra être créée depuis un `develop` contenant la fonctionnalité intégrée. Elle portera alors **0.3.0**, **0.3**, `RELEASE-NOTES-0.3.md`, le packaging et uniquement les correctifs de release. Sa création, la fusion de la PR #19 et toute fusion vers `main` attendent une validation interactive explicite. La CI ne produit des ZIP que pour une PR dont la branche source commence par `release/`.
+La cible de compilation reste **Rust 1.75**. Un `Cargo.lock` compatible doit être commité et les checks Linux/Windows doivent utiliser Rust **1.75.0** avec `--locked`. Tant que ces runs ne sont pas verts sur la tête exacte, la compatibilité Rust 1.75 n'est pas confirmée.
+
+Après la fin de la liste convenue, les arbitrages requis et des checks verts sur la tête exacte, l'intégration de la PR #19 dans `develop` puis la préparation d'une candidate `release/0.3` sont autorisées. La release partira du nouveau `develop` et portera **0.3.0**, **0.3**, `RELEASE-NOTES-0.3.md`, le packaging et uniquement les correctifs de release. Les essais visuels et les mesures sur Bazzite et Windows restent obligatoires avant de déclarer la candidate validée. Toute fusion vers `main` demande une validation interactive séparée. La CI ne produit des ZIP que pour une PR dont la branche source commence par `release/`.
 
 ## Fonctionnalités écrites dans la branche
 
@@ -24,6 +26,7 @@ Les éléments suivants sont implémentés et couverts par des tests unitaires l
 - Comptage dans les threads de capture, indépendant de la boucle graphique. Le comptage continue pendant les Options et les changements de mode.
 - Double-clic compté comme deux appuis. Les clics injectés Windows sont filtrés par les indicateurs du hook. Sous Linux, la limite `evdev` reste documentée : aucun filtrage fiable des clics injectés n’est déclaré.
 - Nom visible **iWD Strike Counter** et signature **iWD!**, sans renommer les identifiants techniques, chemins, clés, binaires ou sauvegardes.
+- Quatre fichiers **Lato 400/700/800/900** embarqués, chiffres tabulaires et replis **650→700, 750→800, 850→900, 950→900**. Roue, Power et coche sont des créations vectorielles originales, sans reprise des assets **nucleo-sharp** ; la coche vectorielle évite le glyphe **✓ U+2713**, absent de Lato.
 - Mode Normal **360 × 202 px**, mode Compact **250 × 80 px**, paramètres **360 × 560 px**, dans la même viewport native.
 - En Compact, total et roue de **38 px** alignés horizontalement, sans libellé `CLICS` ni graphisme. Le panneau centré déborde de **55 px** de chaque côté et le compteur reste ancré.
 - Ouverture des paramètres uniquement par la roue dentée, sélecteur **Compact / Normal**, Reset dans les paramètres et aucun bouton `OPTIONS` additionnel.
@@ -39,7 +42,7 @@ Les éléments suivants sont implémentés et couverts par des tests unitaires l
 
 ## Fidélité visuelle et limites connues
 
-La reproduction **n’est pas encore déclarée exacte**. La comparaison statique avec la maquette validée a identifié des écarts sur les polices, plusieurs dégradés, les ombres, les assets `nucleo-sharp`, les vignettes, le flou, l’épaisseur du couvercle et la hauteur du formulaire. Les ombres externes CSS dépassent par ailleurs la viewport native validée : les reproduire nécessiterait des marges transparentes ou des effets dépendant du gestionnaire de fenêtres.
+La reproduction **n’est pas encore déclarée exacte**. Les limites principales sont la copie du framebuffer, qui peut ne pas capturer le bureau derrière les zones transparentes, les ombres externes DWM/KWin non explicitement supprimées, le clipping des ombres CSS hors viewport, et l’approximation du flou CSS et du tri `preserve-3d` par un flou à 17 échantillons et un tri par profondeur moyenne. Les vignettes, dégradés et compositions alpha restent à comparer visuellement. Le formulaire utilise désormais une hauteur calculée à partir des textes Lato, et non une hauteur fixe.
 
 Le détail et les arbitrages requis sont consignés dans [docs/v0.3-rendering-spike.md](docs/v0.3-rendering-spike.md). Aucun écart ne doit être silencieusement présenté comme fidèle. Les vérifications visuelles et les mesures sur machine restent obligatoires.
 
@@ -61,7 +64,7 @@ distrobox create --name clicker-counter --image registry.fedoraproject.org/fedor
 distrobox enter clicker-counter
 
 sudo dnf install -y \
-  rust cargo rustfmt clippy gcc pkgconf-pkg-config dbus-devel \
+  rust cargo rustfmt clippy gcc python3 glslang-tools pkgconf-pkg-config dbus-devel \
   libX11-devel libXcursor-devel libXrandr-devel libXi-devel libXinerama-devel \
   libwayland-devel libxkbcommon-devel libxkbcommon-x11-devel
 
@@ -69,7 +72,7 @@ cd /chemin/vers/clicker-counter
 bash scripts/build-bazzite.sh
 ```
 
-Le script applique `cargo fmt`, vérifie le format, puis enchaîne Clippy avec `-D warnings`, les tests et `cargo build --release`. **S’il échoue, conserver le message complet.**
+Le script vérifie le format sans modifier les sources, exécute `cargo test --all-targets --locked`, valide les quatre shaders avec `glslangValidator` lorsqu’il est disponible, puis lance `cargo build --release --locked`. Clippy avec `-D warnings` reste exécuté séparément dans la CI et dans le protocole d’acceptation. **S’il échoue, conserver le message complet.**
 
 Environnement : [Distrobox](https://distrobox.it/), [Fedora Toolbox](https://docs.fedoraproject.org/en-US/toolbox/), [Bazzite](https://www.bazzite.gg/). Pour les lancements et la règle udev, revenir dans un terminal de **l’hôte Bazzite** avec `exit`.
 
@@ -158,12 +161,13 @@ Sous Linux, mesurer le processus pendant une session :
 bash scripts/measure-process.sh ./target/release/iwd-clicker-counter
 ```
 
-Le script produit du CSV avec RSS et CPU, puis le RSS maximal, le CPU moyen et le nombre d’échantillons. Fermer l’application pour terminer la mesure. Ce périmètre convient à l’architecture Rust mono-processus, mais ne mesure ni FPS, ni frame times, ni latence. Il faut aussi consigner OS, compositeur, GPU, pilote, DPI et scénario testé.
+Le script produit du CSV avec RSS et CPU, puis les moyennes, les maxima et le nombre d’échantillons. Fermer l’application pour terminer la mesure. Le CPU brut utilise une base où **100 % correspond à un cœur**, sans normalisation par le nombre de cœurs. Ce périmètre convient à l’architecture Rust mono-processus, mais ne mesure ni FPS, ni frame times, ni latence. Il faut aussi consigner OS, compositeur, GPU, pilote, DPI et scénario testé. Sous Windows, `scripts/measure-process.ps1` mesure `WorkingSet64`, qui ne doit pas être assimilé silencieusement au RSS Linux.
 
 ## 5. Organisation
 
 ```text
 src/core.rs               total, paliers, cycle visuel, état partagé
+src/fonts.rs              quatre graisses Lato, replis et contrôles typographiques
 src/capture.rs            cycle de vie commun et choix du backend
 src/capture/linux.rs      énumération et lecture evdev passive
 src/capture/windows.rs    hook WH_MOUSE_LL, thread et filtrage Windows
@@ -178,6 +182,6 @@ src/main.rs               configuration, viewport et assemblage
 
 ## 6. Prochaine étape
 
-Terminer les arbitrages visuels, obtenir des checks verts sur la tête exacte, exécuter le protocole Bazzite et mesurer les ressources. Ensuite seulement, avec une autorisation interactive explicite, intégrer la fonctionnalité dans `develop` et préparer `release/0.3` depuis ce nouveau `develop`.
+Terminer les arbitrages visuels et obtenir des checks verts, y compris Rust 1.75 avec `--locked`, sur la tête exacte. L’intégration dans `develop` et la préparation de `release/0.3` sont alors autorisées. Exécuter ensuite les protocoles Bazzite et Windows et mesurer les ressources avant de déclarer la candidate validée. Toute fusion vers `main` reste soumise à une validation interactive séparée.
 
 La règle de version reste **0.1, 0.2, 0.3, etc.** La version **1.0** ne sera créée que sur demande explicite après de nombreux essais.
