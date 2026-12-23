@@ -156,19 +156,15 @@ impl GlassRenderer {
         unsafe {
             let program = gl.create_program()?;
             let vertex = compile_shader(gl, &shader_version, glow::VERTEX_SHADER, VERTEX_SHADER)?;
-            let fragment = match compile_shader(
-                gl,
-                &shader_version,
-                glow::FRAGMENT_SHADER,
-                FRAGMENT_SHADER,
-            ) {
-                Ok(shader) => shader,
-                Err(error) => {
-                    gl.delete_shader(vertex);
-                    gl.delete_program(program);
-                    return Err(error);
-                }
-            };
+            let fragment =
+                match compile_shader(gl, &shader_version, glow::FRAGMENT_SHADER, FRAGMENT_SHADER) {
+                    Ok(shader) => shader,
+                    Err(error) => {
+                        gl.delete_shader(vertex);
+                        gl.delete_program(program);
+                        return Err(error);
+                    }
+                };
 
             gl.attach_shader(program, vertex);
             gl.attach_shader(program, fragment);
@@ -187,8 +183,16 @@ impl GlassRenderer {
             let vertex_array = gl.create_vertex_array()?;
             let backdrop = gl.create_texture()?;
             gl.bind_texture(glow::TEXTURE_2D, Some(backdrop));
-            gl.tex_parameter_i32(glow::TEXTURE_2D, glow::TEXTURE_MIN_FILTER, glow::LINEAR as i32);
-            gl.tex_parameter_i32(glow::TEXTURE_2D, glow::TEXTURE_MAG_FILTER, glow::LINEAR as i32);
+            gl.tex_parameter_i32(
+                glow::TEXTURE_2D,
+                glow::TEXTURE_MIN_FILTER,
+                glow::LINEAR as i32,
+            );
+            gl.tex_parameter_i32(
+                glow::TEXTURE_2D,
+                glow::TEXTURE_MAG_FILTER,
+                glow::LINEAR as i32,
+            );
             gl.tex_parameter_i32(
                 glow::TEXTURE_2D,
                 glow::TEXTURE_WRAP_S,
@@ -324,13 +328,7 @@ impl GlassRenderer {
         }
     }
 
-    fn draw_pass(
-        &self,
-        gl: &glow::Context,
-        z_offset: f32,
-        side: f32,
-        tint: [f32; 4],
-    ) {
+    fn draw_pass(&self, gl: &glow::Context, z_offset: f32, side: f32, tint: [f32; 4]) {
         unsafe {
             gl.uniform_1_f32(self.uniforms.z_offset.as_ref(), z_offset);
             gl.uniform_1_f32(self.uniforms.side.as_ref(), side);
@@ -384,11 +382,9 @@ struct SpikeApp {
 
 impl SpikeApp {
     fn new(creation_context: &eframe::CreationContext<'_>) -> Self {
-        creation_context
-            .egui_ctx
-            .set_visuals(egui::Visuals::dark());
+        creation_context.egui_ctx.set_visuals(egui::Visuals::dark());
         let (glass, initialization_error) = match creation_context.gl {
-            Some(gl) => match GlassRenderer::new(gl) {
+            Some(gl) => match GlassRenderer::new(&gl) {
                 Ok(renderer) => (Some(Arc::new(Mutex::new(renderer))), None),
                 Err(error) => (None, Some(error)),
             },
@@ -507,7 +503,7 @@ fn paint_grid(painter: &egui::Painter, rect: Rect) {
     while x <= rect.right() {
         painter.line_segment(
             [Pos2::new(x, rect.top()), Pos2::new(x, rect.bottom())],
-            egui::Stroke::new(1.0, color),
+            egui::Stroke::new(1.0_f32, color),
         );
         x += 32.0;
     }
@@ -515,7 +511,7 @@ fn paint_grid(painter: &egui::Painter, rect: Rect) {
     while y <= rect.bottom() {
         painter.line_segment(
             [Pos2::new(rect.left(), y), Pos2::new(rect.right(), y)],
-            egui::Stroke::new(1.0, color),
+            egui::Stroke::new(1.0_f32, color),
         );
         y += 32.0;
     }
@@ -527,15 +523,12 @@ fn paint_hinge(painter: &egui::Painter, cover_rect: Rect, left: bool) {
     } else {
         cover_rect.right() - 62.0
     };
-    let rect = Rect::from_min_size(
-        Pos2::new(x, cover_rect.top() - 25.0),
-        Vec2::new(42.0, 29.0),
-    );
+    let rect = Rect::from_min_size(Pos2::new(x, cover_rect.top() - 25.0), Vec2::new(42.0, 29.0));
     painter.rect_filled(rect, 7.0, Color32::from_rgb(100, 116, 139));
     painter.rect_stroke(
         rect,
         7.0,
-        egui::Stroke::new(1.0, Color32::from_rgb(203, 213, 225)),
+        egui::Stroke::new(1.0_f32, Color32::from_rgb(203, 213, 225)),
     );
     for offset in [12.0, 30.0] {
         painter.circle_filled(
