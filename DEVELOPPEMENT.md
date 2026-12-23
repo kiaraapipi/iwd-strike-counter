@@ -4,8 +4,8 @@
 
 - `main` contient toujours la candidate `0.1.0-test.1` au commit `c3c40ff54e87f481cbe2fca0c63f0b8afb035eb3`.
 - `develop` est au commit de fusion `0a517aadcac057bf40f464ae26296e03c8e346b5`, qui intègre la PR #11 et la tête de feature `9a1e251ce63cb466082012449fa0b54006190ef7`.
-- `release/0.1.0-test.3` est créée depuis ce `develop`. Elle se limite au versionnement, à l’aide, aux notes, à la documentation et au packaging. `src/app.rs` reste identique à la base intégrée.
-- Linux et Windows sont requis. Les checks de la feature et ceux de la release sont distingués dans `tests/VALIDATION-IHM-ATTACHED.md` et `tests/VALIDATION-RELEASE-0.1.0-test.3.md`. Ils ne valident ni la capture interactive, ni le déplacement, ni la transparence, ni l’animation, ni le toujours-au-dessus.
+- `release/0.1.0-test.3` est créée depuis ce `develop`. Elle contient le versionnement, l’aide, les notes, la documentation, le packaging et les correctifs de release portés par des branches `bugfix/*`. `src/app.rs` évolue donc par rapport à la base intégrée initiale.
+- Linux et Windows sont requis. Les checks de la feature, de la release et des bugfix sont distingués dans `tests/VALIDATION-IHM-ATTACHED.md`, `tests/VALIDATION-RELEASE-0.1.0-test.3.md` et `tests/VALIDATION-BUGFIX-RELEASE.md`. Ils ne valident ni la capture interactive, ni le déplacement, ni la transparence, ni l’animation, ni le toujours-au-dessus.
 
 ## Politique de capture
 
@@ -27,6 +27,7 @@
 - `develop` : intégration du développement courant, alimentée par des PR et des commits de fusion.
 - `feature/*` : créée depuis `develop` pour **tout nouveau développement ou toute nouvelle fonctionnalité**, puis fusionnée dans `develop` avec un commit de fusion après revue et checks.
 - `release/*` : créée depuis un `develop` déjà intégré pour préparer une version. **Aucun développement de fonctionnalité n’y est autorisé.** Seuls le versionnement, les notes de release, le packaging et les correctifs de release y sont acceptés.
+- `bugfix/*` : créée depuis la `release/*` concernée pour reproduire et corriger un défaut de cette candidate, puis fusionnée dans cette release uniquement avec un commit de fusion après checks. Elle ne part pas de `develop` et ne fusionne pas directement dans `main` ou `develop`.
 - `hotfix/*` : créée depuis `main` pour une correction urgente, puis fusionnée dans `main` et `develop`.
 - Les commits de fonctionnalité sur `main`, `develop` ou `release/*` sont interdits. Une release ne part jamais d’une ancienne branche de release ou d’une tête contenant un développement non intégré.
 
@@ -45,3 +46,5 @@ Chaque version confiée à l’utilisateur est fournie sous forme d’archive ZI
 La candidate `0.1.0-test.1` a été validée par l’utilisateur pour une première version de test sur les essais explicitement cochés, puis fusionnée dans `main` et reportée dans `develop`. Ses essais non réalisés restent des limites, pas des succès.
 
 La candidate `0.1.0-test.3` a été préparée après intégration de la fonctionnalité dans `develop` et création de `release/0.1.0-test.3` depuis cette base. Sa PR vers `main` restera en draft pendant les validations interactives. L’ancienne PR `0.1.0-test.2` demeure distincte et ses preuves ne sont pas reprises.
+
+Pour les prochaines versions, la règle utilisateur est **0.1, 0.2, etc.** : premier chiffre pour le majeur, second pour le mineur incrémenté à chaque test. **1.0** sera créée uniquement sur demande explicite après de nombreux essais. Les anciennes candidates ne sont pas renumérotées.
