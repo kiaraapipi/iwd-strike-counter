@@ -1,5 +1,13 @@
 # Validation CI du backend Linux et Windows
 
+## Candidate 0.1.0-test.2 : origine des preuves
+
+- La fonctionnalité IHM a été développée sur `feature/compact-window-options` et intégrée par la [PR #9](https://github.com/kiaraapipi/iwd-strike-counter/pull/9). Sa tête `2e10c3a96ac16f5ccf835d0f2456c7b0afa2205c` a obtenu trois succès directs : [Format Rust](https://github.com/kiaraapipi/iwd-strike-counter/actions/runs/51270449671/job/158373711596), [Linux stable](https://github.com/kiaraapipi/iwd-strike-counter/actions/runs/51270449671/job/158373711815) et [Windows stable](https://github.com/kiaraapipi/iwd-strike-counter/actions/runs/51270449671/job/158373710994).
+- Le [commit de fusion `ffdf79397db5710fc8021ae08ca9958a8fd4f155`](https://github.com/kiaraapipi/iwd-strike-counter/commit/ffdf79397db5710fc8021ae08ca9958a8fd4f155) est la base exacte de la présente release sur `develop`.
+- La branche `release/0.1.0-test.2` ne change que le versionnement, l’aide, la documentation, les notes, le packaging et les validations. **Ses propres checks Format, Linux, Windows et ses jobs de packaging doivent être lus sur sa tête de release.** Les succès de la feature ne sont pas transposés.
+- La PR #8 et l’ancienne tête `8705a734e6c464da0142a30abfba714213ced73a` appartiennent à un chemin GitFlow invalide. Leur branche a été supprimée et aucun de leurs résultats n’est réutilisé ici.
+- Artefacts attendus après les jobs de release verts : `iwd-strike-counter-0.1.0-test.2-linux-x86_64-files` et `iwd-strike-counter-0.1.0-test.2-windows-x86_64-files`. Le connecteur disponible ne permet pas de lister, télécharger ou inspecter les artefacts Actions : leur présence et leur contenu doivent être vérifiés dans GitHub, sans prétendre les avoir contrôlés ici.
+
 ## Sauvegarde par défaut à 5 minutes
 
 - Commit initial : `7a485a6952e7614ea7c2c8933d19a6a79c3e6913`.

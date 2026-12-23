@@ -2,9 +2,10 @@
 
 ## Référence actuelle
 
-- `main` contient la candidate `0.1.0-test.1`, validée pour une première version de test puis fusionnée par la PR #6 avec le commit `c3c40ff54e87f481cbe2fca0c63f0b8afb035eb3`.
-- Avant la présente fonctionnalité, `develop` est au commit `2fb2e0e94a9312d0dfaf3099085c162f6f0f3d6d`, issu du report GitFlow de la PR #7.
-- Le développement IHM compact est isolé sur `feature/compact-window-options`, créée depuis ce `develop`, et doit être intégré par une PR vers `develop`.
+- `main` contient la candidate `0.1.0-test.1`, validée par l’utilisateur sur les essais explicitement cochés puis fusionnée par la PR #6 avec le commit `c3c40ff54e87f481cbe2fca0c63f0b8afb035eb3`.
+- La base de la présente release est `develop` au commit `ffdf79397db5710fc8021ae08ca9958a8fd4f155`, commit de fusion de la PR #9.
+- La fonctionnalité IHM a été développée sur `feature/compact-window-options` depuis le commit `2fb2e0e94a9312d0dfaf3099085c162f6f0f3d6d`, puis intégrée dans `develop` après les checks de sa propre tête `2e10c3a96ac16f5ccf835d0f2456c7b0afa2205c`.
+- `release/0.1.0-test.2` est créée depuis ce nouveau `develop`. Elle ne modifie pas le code de la fonctionnalité IHM : `src/app.rs` reste identique à `develop`.
 - Linux et Windows sont requis. Les résultats automatisés ne valident ni la capture interactive, ni le déplacement, ni le toujours-au-dessus. Les preuves et les limites sont consignées dans `tests/VALIDATION-CI.md`.
 
 ## Politique de capture
@@ -28,13 +29,13 @@
 - `feature/*` : créée depuis `develop` pour **tout nouveau développement ou toute nouvelle fonctionnalité**, puis fusionnée dans `develop` avec un commit de fusion après revue et checks.
 - `release/*` : créée depuis un `develop` déjà intégré pour préparer une version. **Aucun développement de fonctionnalité n’y est autorisé.** Seuls le versionnement, les notes de release, le packaging et les correctifs de release y sont acceptés.
 - `hotfix/*` : créée depuis `main` pour une correction urgente, puis fusionnée dans `main` et `develop`.
-- Les commits de fonctionnalité sur `main`, `develop` ou `release/*` sont interdits. Une release ne part jamais d’une ancienne branche de release ou d’une tête contenant un développement non intégré.
+- Les commits directs de fonctionnalité sur `main`, `develop` ou `release/*` sont interdits. Une release ne part jamais d’une ancienne branche de release ou d’une tête contenant un développement non intégré.
 
 ## Correction du chemin de développement
 
-La PR #8 a été ouverte par erreur avec des commits IHM directement sur `release/0.1.0-test.2`. Elle est fermée sans fusion. Sa tête `8705a734e6c464da0142a30abfba714213ced73a` ne doit pas servir de base à une nouvelle release.
+La PR #8 a été ouverte par erreur avec des commits IHM directement sur `release/0.1.0-test.2`. Elle a été fermée sans fusion et son ancienne branche a été supprimée après confirmation de l’utilisateur. Sa tête `8705a734e6c464da0142a30abfba714213ced73a` n’a pas été réutilisée.
 
-Le code IHM est repris sur `feature/compact-window-options` depuis le `develop` de référence. Après son intégration, une nouvelle branche de release pourra être créée depuis la nouvelle tête de `develop`.
+Le code IHM a été repris sur `feature/compact-window-options` depuis `develop` au commit `2fb2e0e94a9312d0dfaf3099085c162f6f0f3d6d`. La PR #9 a obtenu ses propres checks Format, Linux et Windows, puis a été fusionnée dans `develop` avec le commit `ffdf79397db5710fc8021ae08ca9958a8fd4f155`. La présente release part uniquement de cette tête intégrée.
 
 ## Livraisons de test
 
@@ -42,4 +43,4 @@ Chaque version confiée à l’utilisateur est fournie sous forme d’archive ZI
 
 La candidate `0.1.0-test.1` a été validée par l’utilisateur pour une première version de test sur les essais explicitement cochés, puis fusionnée dans `main` et reportée dans `develop`. Ses essais non réalisés restent des limites, pas des succès.
 
-Une candidate suivante ne sera préparée qu’après intégration de la fonctionnalité dans `develop` et création d’une branche `release/*` depuis cette base. Sa PR restera en draft pendant les validations interactives.
+La candidate `0.1.0-test.2` est préparée sur une branche `release/*` créée depuis le `develop` intégré. Sa PR reste en draft pendant les validations interactives. Les checks de la feature et ceux de la release sont consignés séparément, sans transposition de preuves.

@@ -1,16 +1,16 @@
-# iWD Clicker Counter : développement Linux et Windows
+# iWD Clicker Counter : candidate de test Linux et Windows 0.1.0-test.2
 
 ## Statut honnête
 
-Ce projet a été écrit dans un environnement Linux sans compilateur Rust, sans session graphique et sans périphériques d’entrée exposés. **La copie locale n’a donc pas été compilée ni exécutée.** La CI GitHub Actions avait réussi les tests, Clippy et les compilations en mode release Linux et Windows sur le commit historique `e137b19b7b5b024ca78f1e346011fddb028775f7`. Son job Format avait signalé deux différences `rustfmt`, corrigées dans le commit suivant. Ces résultats historiques ne valident pas la présente branche : ses propres checks doivent réussir sur sa PR. Les preuves antérieures sont consignées dans `tests/VALIDATION-CI.md` et dans la [PR #4](https://github.com/kiaraapipi/iwd-strike-counter/pull/4), sans confondre compilation automatique et validation interactive.
+Ce projet a été écrit dans un environnement Linux sans compilateur Rust, sans session graphique et sans périphériques d’entrée exposés. **La copie locale n’a donc pas été compilée ni exécutée.** La fonctionnalité IHM a été développée sur `feature/compact-window-options`, puis intégrée dans `develop` par la [PR #9](https://github.com/kiaraapipi/iwd-strike-counter/pull/9). Sur la tête feature `2e10c3a96ac16f5ccf835d0f2456c7b0afa2205c`, le [run `51270449671`](https://github.com/kiaraapipi/iwd-strike-counter/actions/runs/51270449671) a obtenu trois succès pour Format, Linux et Windows. Ces preuves appartiennent à la feature et ne sont pas transposées à la présente release.
 
-Le passage du défaut à 300 secondes (5 minutes) est documenté dans la [PR #5](https://github.com/kiaraapipi/iwd-strike-counter/pull/5), avec ses checks CI.
+La base exacte de `release/0.1.0-test.2` est le commit `ffdf79397db5710fc8021ae08ca9958a8fd4f155` sur `develop`, issu de cette fusion. Cette branche ne modifie que le versionnement, l’aide, la documentation, les notes, le packaging et les validations. **Ses propres checks doivent être lus sur sa tête de release.**
 
-La candidate `0.1.0-test.1` a été validée pour une première version de test puis fusionnée dans `main` par la [PR #6](https://github.com/kiaraapipi/iwd-strike-counter/pull/6), avant son report dans `develop` par la [PR #7](https://github.com/kiaraapipi/iwd-strike-counter/pull/7).
+La candidate `0.1.0-test.1` a été validée par l’utilisateur sur les essais explicitement cochés, puis fusionnée dans `main` par la [PR #6](https://github.com/kiaraapipi/iwd-strike-counter/pull/6), avant son report dans `develop` par la [PR #7](https://github.com/kiaraapipi/iwd-strike-counter/pull/7). Les essais non réalisés n’ont jamais été considérés comme réussis.
 
-Le développement IHM est isolé sur `feature/compact-window-options`, créée depuis `develop` au commit `2fb2e0e94a9312d0dfaf3099085c162f6f0f3d6d`, puis soumis à une PR vers `develop`. Il intègre les retours consignés dans [ROADMAP-V1.md](ROADMAP-V1.md) : format 168 × 72 points logiques, visuel sous le compteur, fenêtre déplaçable, roue dentée et option « Toujours au-dessus ».
+Les retours IHM sont consignés dans [ROADMAP-V1.md](ROADMAP-V1.md) : format 168 × 72 points logiques, visuel sous le compteur, fenêtre déplaçable, roue dentée, options accolées et option « Toujours au-dessus ». Leur présence dans le code ne valide pas leur comportement interactif.
 
-Cette PR de fonctionnalité ne produit pas de paquet de test. Le versionnement, les notes de release et les ZIP sont réservés à une branche `release/*` créée ensuite depuis le `develop` intégré. Aucun exécutable n’est stocké dans le dépôt.
+Les ZIP sont produits par GitHub Actions après succès des jobs de cette PR de release. La PR reste en **draft** pendant les essais et ne doit pas être fusionnée dans `main` sans une nouvelle validation explicite. Aucun exécutable n’est stocké dans le dépôt.
 
 Ce jalon écrit un backend Linux `evdev` et un backend Windows `WH_MOUSE_LL`. Ce n’est ni la V1 finale, ni un paquet AppImage, ni une version Windows validée.
 
@@ -50,7 +50,7 @@ Références du filtrage : [Microsoft, `MSLLHOOKSTRUCT`](https://learn.microsoft
 - Sous Linux, pas de branchement à chaud des souris : les périphériques sont énumérés au démarrage.
 - Position initiale bottom-right, déplacement par `StartDrag` et attachement des options à valider sous X11 et KDE Wayland. L’intégration KWin/Wayland peut limiter ces commandes.
 - L’option `Toujours au-dessus` utilise `ViewportCommand::WindowLevel`. Son effet réel avec le focus, Wayland et les jeux plein écran reste à observer, sans garantie préalable.
-- L’option `Toujours au-dessus` n’est pas persistée entre deux lancements dans cette implémentation.
+- L’option `Toujours au-dessus` n’est pas persistée entre deux lancements dans cette candidate.
 - Le focus initial ne peut pas être garanti par `with_active(false)` sur Linux : comportement à mesurer.
 - Multi-écrans et comportement en plein écran non validés.
 - Dimensions et marge sont exprimées en points logiques egui : leur conversion en pixels physiques avec la mise à l’échelle Plasma reste à mesurer.
@@ -181,4 +181,4 @@ src/main.rs               configuration et assemblage
 
 ## 6. Prochaine étape
 
-Faire vérifier les checks de la PR `feature/compact-window-options`, puis l’intégrer dans `develop` avec un commit de fusion. Ce n’est qu’ensuite qu’une branche `release/*` pourra être créée depuis cette base pour préparer une candidate et ses artefacts. Aucun développement de fonctionnalité ne doit être commité sur `release/*`.
+Après les trois jobs verts de cette PR de release, télécharger les artefacts Linux et Windows depuis le run, vérifier leurs empreintes SHA-256 puis exécuter les protocoles interactifs des deux plateformes. Consigner chaque essai réalisé et chaque essai non réalisé dans `ROADMAP-V1.md`. La PR reste en draft pendant ces validations. Aucun développement de fonctionnalité ne doit être commité sur `release/*` et aucune fusion dans `main` n’est autorisée sans validation explicite.

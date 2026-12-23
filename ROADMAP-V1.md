@@ -21,9 +21,11 @@ Ces demandes proviennent directement des essais de `0.1.0-test.1` :
 7. Réduire la place consacrée au visuel et le placer sous le compteur.
 8. Permettre de déplacer la fenêtre au lieu de la laisser coincée au centre de l’écran.
 
-## Implémentation sur `feature/compact-window-options`
+## Candidate 0.1.0-test.2
 
-Cette branche contient uniquement le développement et sa documentation. Elle ne versionne ni ne package une release. Les éléments ci-dessous restent à valider interactivement après leur intégration dans `develop` et la création d’une branche `release/*`.
+La fonctionnalité a été intégrée dans `develop` par la [PR #9](https://github.com/kiaraapipi/iwd-strike-counter/pull/9), avec le commit de fusion `ffdf79397db5710fc8021ae08ca9958a8fd4f155`. Cette release part de cette base et ne contient que le versionnement, les notes, le packaging et les documents de validation.
+
+Sur la tête feature `2e10c3a96ac16f5ccf835d0f2456c7b0afa2205c`, le [run `51270449671`](https://github.com/kiaraapipi/iwd-strike-counter/actions/runs/51270449671) a obtenu trois succès pour Format, Linux et Windows. Les checks propres à la release restent à lire séparément. Les éléments ci-dessous sont implémentés, mais **aucun n’est coché comme validé interactivement**.
 
 - [ ] Fenêtre principale limitée à **168 × 72 points logiques**.
 - [ ] Visuel provisoire réduit et placé **sous le compteur**.
@@ -40,7 +42,7 @@ Cette branche contient uniquement le développement et sa documentation. Elle ne
 - Le déplacement et le positionnement initial dépendent du gestionnaire de fenêtres. Leur comportement réel doit être consigné sous KDE Wayland, X11 et Windows.
 - L’option « Toujours au-dessus » envoie une demande au système. Elle ne garantit pas le résultat sous Wayland, dans tous les gestes de focus ou face à un jeu plein écran. Chaque configuration doit être observée.
 - Le panneau d’options utilise une fenêtre native secondaire lorsque la plateforme le permet, avec un repli intégré sinon. L’attachement réel à la fenêtre principale doit être vérifié après déplacement.
-- L’option « Toujours au-dessus » est limitée à la session en cours dans cette implémentation. Sa persistance entre deux lancements reste une évolution possible.
+- L’option « Toujours au-dessus » est limitée à la session en cours dans cette candidate. Sa persistance entre deux lancements reste une évolution possible.
 - Les dimensions sont exprimées en points logiques. Leur conversion en pixels physiques avec la mise à l’échelle de l’écran doit être mesurée.
 
 ## Évolutions V1 suivantes
