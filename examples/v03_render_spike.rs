@@ -383,8 +383,8 @@ struct SpikeApp {
 impl SpikeApp {
     fn new(creation_context: &eframe::CreationContext<'_>) -> Self {
         creation_context.egui_ctx.set_visuals(egui::Visuals::dark());
-        let (glass, initialization_error) = match creation_context.gl {
-            Some(gl) => match GlassRenderer::new(&gl) {
+        let (glass, initialization_error) = match creation_context.gl.as_ref() {
+            Some(gl) => match GlassRenderer::new(gl.as_ref()) {
                 Ok(renderer) => (Some(Arc::new(Mutex::new(renderer))), None),
                 Err(error) => (None, Some(error)),
             },
