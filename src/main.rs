@@ -208,10 +208,8 @@ fn run() -> Result<(), Box<dyn Error>> {
 
     let initial_viewport_size = with_shadow_margins(NORMAL_SIZE);
     let minimum_viewport_size = with_shadow_margins(COMPACT_SIZE);
-    let maximum_viewport_size = with_shadow_margins(Vec2::new(
-        NORMAL_SIZE.x,
-        NORMAL_SIZE.y + SETTINGS_SIZE.y,
-    ));
+    let maximum_viewport_size =
+        with_shadow_margins(Vec2::new(NORMAL_SIZE.x, NORMAL_SIZE.y + SETTINGS_SIZE.y));
     let viewport = eframe::egui::viewport::ViewportBuilder::default()
         .with_app_id("fr.iwd.clicker-counter")
         .with_title("iWD Strike Counter")

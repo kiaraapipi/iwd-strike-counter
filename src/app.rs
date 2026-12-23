@@ -390,7 +390,9 @@ impl ClickerApp {
         if self.viewport_configured {
             return;
         }
-        ctx.send_viewport_cmd(ViewportCommand::MinInnerSize(with_shadow_margins(COMPACT_SIZE)));
+        ctx.send_viewport_cmd(ViewportCommand::MinInnerSize(with_shadow_margins(
+            COMPACT_SIZE,
+        )));
         ctx.send_viewport_cmd(ViewportCommand::MaxInnerSize(with_shadow_margins(
             Vec2::new(NORMAL_SIZE.x, NORMAL_SIZE.y + SETTINGS_SIZE.y),
         )));
@@ -697,14 +699,7 @@ fn show_main_ui(ui: &mut egui::Ui, main_rect: Rect, view: MainView<'_>) -> Inter
         42.0,
         Vec2::new(0.0, 18.0),
     );
-    paint_control_shadow(
-        ui,
-        main_rect,
-        rounding,
-        alpha(PINK, 0x18),
-        24.0,
-        Vec2::ZERO,
-    );
+    paint_control_shadow(ui, main_rect, rounding, alpha(PINK, 0x18), 24.0, Vec2::ZERO);
     paint_gradient_rect(
         ui,
         main_rect,
