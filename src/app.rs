@@ -1,112 +1,166 @@
 use crate::{
     audio::{AudioPlayer, DisabledAudio},
     capture::CaptureHandle,
-    core::{visual_index, visual_name, SharedState},
+    core::{visual_index, SharedState, VISUAL_INTERVAL, VISUAL_NAMES},
     message::{AppEvent, SaveCommand},
+    rendering::{self, GlassRenderer},
     saver::SaverHandle,
 };
 use eframe::egui::viewport::WindowLevel;
 use eframe::egui::{
     self, Color32, CursorIcon, Id, Pos2, Rect, Rounding, Sense, Stroke, Vec2, ViewportCommand,
 };
+use eframe::egui_glow::{self, glow};
 use std::sync::{
     atomic::{AtomicBool, Ordering},
     mpsc::{Receiver, Sender, TryRecvError},
     Arc, Mutex, MutexGuard,
 };
+use std::time::Duration;
 
-pub const WIDGET_WIDTH: f32 = 168.0;
-pub const WIDGET_HEIGHT: f32 = 96.0;
-pub const OPTIONS_HEIGHT: f32 = 112.0;
-pub const OPEN_HEIGHT: f32 = WIDGET_HEIGHT + OPTIONS_HEIGHT;
-pub const UI_ZOOM: f32 = 1.25;
+pub const NORMAL_SIZE: Vec2 = Vec2::new(360.0, 202.0);
+pub const COMPACT_SIZE: Vec2 = Vec2::new(250.0, 80.0);
+pub const SETTINGS_SIZE: Vec2 = Vec2::new(360.0, 560.0);
 pub const SCREEN_MARGIN: f32 = 16.0;
+pub const GEAR_SIZE: f32 = 38.0;
 
-const HEADER_HEIGHT: f32 = 16.0;
-const MIN_MAIN_HEIGHT: f32 = 54.0;
-const DRAG_WIDTH: f32 = 82.0;
-const CORNER_RADIUS: f32 = 6.5;
 const PANEL_ANIMATION_SECONDS: f32 = 0.18;
+const MODE_ANIMATION_SECONDS: f32 = 0.18;
+const TOGGLE_ANIMATION_SECONDS: f32 = 0.16;
+const GRAPHIC_ANIMATION_SECONDS: f64 = 0.36;
 const GEAR_OPEN_ANGLE_DEGREES: f32 = 35.0;
+const COMPACT_PADDING_LEFT: f32 = 16.0;
+const COMPACT_PADDING_RIGHT: f32 = 12.0;
+const COMPACT_CONTENT_GAP: f32 = 10.0;
+const COMPACT_TEXT_WIDTH: f32 = COMPACT_SIZE.x - 2.0 - COMPACT_PADDING_LEFT
+    - COMPACT_PADDING_RIGHT
+    - COMPACT_CONTENT_GAP
+    - GEAR_SIZE;
 
-const PINK: Color32 = Color32::from_rgb(240, 46, 145);
-const PINK_DARK: Color32 = Color32::from_rgb(58, 32, 68);
+const INK: Color32 = Color32::from_rgb(8, 15, 34);
 const NAVY: Color32 = Color32::from_rgb(17, 28, 56);
 const PANEL: Color32 = Color32::from_rgb(22, 36, 66);
-const SEAMS: Color32 = Color32::from_rgb(8, 15, 34);
+const PANEL_LIGHT: Color32 = Color32::from_rgb(29, 45, 79);
 const WHITE: Color32 = Color32::WHITE;
+const TEXT: Color32 = Color32::from_rgb(244, 247, 255);
+const MUTED: Color32 = Color32::from_rgb(169, 182, 211);
 const HAIR: Color32 = Color32::from_rgb(246, 198, 220);
 const SKIN: Color32 = Color32::from_rgb(245, 230, 227);
-const LIPS: Color32 = Color32::from_rgb(200, 141, 159);
-const MUTED: Color32 = Color32::from_rgb(156, 169, 199);
-const AMBER: Color32 = Color32::from_rgb(246, 200, 95);
-const AMBER_DARK: Color32 = Color32::from_rgb(58, 51, 36);
-const GREEN: Color32 = Color32::from_rgb(126, 226, 184);
-const ERROR: Color32 = Color32::from_rgb(255, 110, 130);
-const RESET_RED: Color32 = Color32::from_rgb(200, 40, 60);
-const RESET_HOVER: Color32 = Color32::from_rgb(232, 55, 78);
-const RESET_BORDER: Color32 = Color32::from_rgb(255, 126, 146);
-const RESET_DARK: Color32 = Color32::from_rgb(103, 32, 45);
-const TOGGLE_OFF: Color32 = Color32::from_rgb(38, 51, 78);
+const PINK: Color32 = Color32::from_rgb(240, 46, 145);
+const PINK_LIGHT: Color32 = Color32::from_rgb(255, 126, 146);
+const BLUE: Color32 = Color32::from_rgb(85, 184, 255);
+const RED: Color32 = Color32::from_rgb(200, 40, 60);
+const RED_BRIGHT: Color32 = Color32::from_rgb(244, 63, 87);
+const METAL: Color32 = Color32::from_rgb(148, 163, 184);
 const BORDER: Color32 = Color32::from_rgb(83, 97, 126);
-const SEAM: Color32 = Color32::from_rgb(128, 34, 91);
+const TOGGLE_OFF: Color32 = Color32::from_rgb(38, 51, 78);
+const ERROR: Color32 = Color32::from_rgb(255, 110, 130);
 
-const RESET_BUTTON_STYLE: ButtonStyle = ButtonStyle {
-    fill: RESET_RED,
-    hover_fill: RESET_HOVER,
-    border: RESET_BORDER,
-    text: WHITE,
-    font_size: 7.5,
-};
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+enum DisplayMode {
+    Compact,
+    #[default]
+    Normal,
+}
 
-const CANCEL_BUTTON_STYLE: ButtonStyle = ButtonStyle {
-    fill: PANEL,
-    hover_fill: PINK_DARK,
-    border: BORDER,
-    text: WHITE,
-    font_size: 6.0,
-};
+#[derive(Clone, Copy, Debug)]
+struct MainAnchor {
+    center_x: f32,
+    bottom_y: f32,
+}
 
-const CONFIRM_BUTTON_STYLE: ButtonStyle = ButtonStyle {
-    fill: RESET_RED,
-    hover_fill: RESET_HOVER,
-    border: RESET_BORDER,
-    text: WHITE,
-    font_size: 6.0,
-};
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct Layout {
+    viewport_size: Vec2,
+    main_size: Vec2,
+    main_offset: Vec2,
+    panel_offset: Vec2,
+    panel_present: bool,
+}
 
-#[derive(Clone, Copy)]
-struct ButtonStyle {
-    fill: Color32,
-    hover_fill: Color32,
-    border: Color32,
-    text: Color32,
-    font_size: f32,
+impl Layout {
+    fn compute(mode_animation: f32, panel_present: bool) -> Self {
+        let mode_animation = mode_animation.clamp(0.0, 1.0);
+        let main_size = Vec2::new(
+            lerp(COMPACT_SIZE.x, NORMAL_SIZE.x, mode_animation),
+            lerp(COMPACT_SIZE.y, NORMAL_SIZE.y, mode_animation),
+        );
+        let panel_height = if panel_present { SETTINGS_SIZE.y } else { 0.0 };
+        let viewport_size = Vec2::new(
+            if panel_present {
+                SETTINGS_SIZE.x.max(main_size.x)
+            } else {
+                main_size.x
+            },
+            main_size.y + panel_height,
+        );
+        let main_offset = Vec2::new(
+            (viewport_size.x - main_size.x) * 0.5,
+            panel_height,
+        );
+        let panel_offset = Vec2::new((viewport_size.x - SETTINGS_SIZE.x) * 0.5, 0.0);
+        Self {
+            viewport_size,
+            main_size,
+            main_offset,
+            panel_offset,
+            panel_present,
+        }
+    }
 }
 
 #[derive(Default)]
-struct MainActions {
+struct InterfaceActions {
     toggle_options: bool,
+    close_options: bool,
+    start_drag: bool,
+    mode: Option<DisplayMode>,
+    always_on_top: Option<bool>,
+    toggle_cover: bool,
     request_reset: bool,
     cancel_reset: bool,
     confirm_reset: bool,
-    start_drag: bool,
 }
 
-#[derive(Default)]
-struct OptionsActions {
-    close: bool,
-    start_drag: bool,
+impl InterfaceActions {
+    fn merge(&mut self, other: Self) {
+        self.toggle_options |= other.toggle_options;
+        self.close_options |= other.close_options;
+        self.start_drag |= other.start_drag;
+        if other.mode.is_some() {
+            self.mode = other.mode;
+        }
+        if other.always_on_top.is_some() {
+            self.always_on_top = other.always_on_top;
+        }
+        self.toggle_cover |= other.toggle_cover;
+        self.request_reset |= other.request_reset;
+        self.cancel_reset |= other.cancel_reset;
+        self.confirm_reset |= other.confirm_reset;
+    }
 }
 
+#[derive(Clone, Copy)]
 struct MainView<'a> {
     total: u64,
     status: Option<&'a str>,
-    warning: Option<&'a str>,
-    visual: &'a str,
-    confirm_reset: bool,
-    reset_in_flight: bool,
-    panel_animation: f32,
+    visual_index: usize,
+    compact: bool,
+    options_animation: f32,
+    graphic_animation: f32,
+    native_wayland: bool,
+}
+
+#[derive(Clone, Copy)]
+struct SettingsView {
+    mode: DisplayMode,
+    always_on_top: bool,
+    toggle_animation: f32,
+    options_animation: f32,
+    cover_open: bool,
+    cover_angle: f32,
+    confirming: bool,
+    pulse: f32,
     native_wayland: bool,
 }
 
@@ -118,26 +172,35 @@ pub struct ClickerApp {
     capture: Option<CaptureHandle>,
     total: u64,
     visual_index: usize,
+    rendered_visual_index: usize,
+    graphic_started_at: Option<f64>,
     audio: DisabledAudio,
     capture_error: Option<String>,
     capture_ignore: Arc<AtomicBool>,
     ignore_clicks: bool,
     unsuspend_after_drain: bool,
-    confirm_reset: bool,
+    confirming: bool,
     reset_in_flight: bool,
+    confirmation_value: String,
+    confirmation_error: Option<String>,
+    cover_open: bool,
     positioned: bool,
     viewport_configured: bool,
     native_wayland: bool,
     show_options: bool,
+    mode: DisplayMode,
     always_on_top: bool,
-    applied_panel_height: f32,
-    panel_anchor_top: Option<f32>,
+    applied_layout: Option<Layout>,
+    main_anchor: Option<MainAnchor>,
     last_options_target: bool,
+    last_mode: DisplayMode,
     status: Option<String>,
     warning: Option<String>,
+    renderer: Arc<Mutex<GlassRenderer>>,
 }
 
 impl ClickerApp {
+    #[allow(clippy::too_many_arguments)]
     pub fn new(
         shared: Arc<Mutex<SharedState>>,
         events: Receiver<AppEvent>,
@@ -146,6 +209,7 @@ impl ClickerApp {
         capture_ignore: Arc<AtomicBool>,
         startup_warning: Option<String>,
         native_wayland: bool,
+        renderer: Arc<Mutex<GlassRenderer>>,
     ) -> Self {
         let command_tx = saver.sender();
         let total = lock_shared(&shared).counter.total();
@@ -170,56 +234,84 @@ impl ClickerApp {
             capture,
             total,
             visual_index: active_visual,
+            rendered_visual_index: usize::MAX,
+            graphic_started_at: None,
             audio: DisabledAudio,
             capture_error,
             capture_ignore,
             ignore_clicks: false,
             unsuspend_after_drain: false,
-            confirm_reset: false,
+            confirming: false,
             reset_in_flight: false,
+            confirmation_value: String::new(),
+            confirmation_error: None,
+            cover_open: false,
             positioned: false,
             viewport_configured: false,
             native_wayland,
             show_options: false,
-            always_on_top: !native_wayland,
-            applied_panel_height: 0.0,
-            panel_anchor_top: None,
+            mode: DisplayMode::Normal,
+            always_on_top: true,
+            applied_layout: None,
+            main_anchor: None,
             last_options_target: false,
+            last_mode: DisplayMode::Normal,
             status: None,
             warning: startup_warning,
+            renderer,
         }
     }
 
-    fn request_reset(&mut self) {
-        self.confirm_reset = true;
+    fn clear_reset_flow(&mut self) {
+        if self.confirming {
+            self.unsuspend_after_drain = true;
+        }
+        self.cover_open = false;
+        self.confirming = false;
         self.reset_in_flight = false;
-        self.show_options = false;
-        self.suspend_capture();
+        self.confirmation_value.clear();
+        self.confirmation_error = None;
     }
 
-    fn cancel_reset(&mut self) {
-        self.confirm_reset = false;
+    fn close_options(&mut self) {
+        self.clear_reset_flow();
+        self.show_options = false;
+    }
+
+    fn enter_confirmation(&mut self) {
+        if !self.cover_open || self.confirming {
+            return;
+        }
+        self.suspend_capture();
+        self.confirming = true;
         self.reset_in_flight = false;
-        self.unsuspend_after_drain = true;
+        self.confirmation_value.clear();
+        self.confirmation_error = None;
     }
 
     fn confirm_reset(&mut self) {
         if self.reset_in_flight {
             return;
         }
+        if !confirmation_matches(&self.confirmation_value, self.total) {
+            self.confirmation_error = Some("Valeur incorrecte. Le compteur n’a pas changé.".into());
+            return;
+        }
         self.reset_in_flight = true;
+        self.confirmation_error = None;
         if let Err(error) = self.command_tx.send(SaveCommand::Reset) {
             self.reset_in_flight = false;
-            self.confirm_reset = false;
-            self.unsuspend_after_drain = true;
-            self.status = Some(format!("Reset impossible : {error}"));
+            self.confirmation_error = Some(format!("Reset impossible : {error}"));
         }
     }
 
     fn suspend_capture(&mut self) {
+        self.capture_ignore.store(true, Ordering::SeqCst);
         self.ignore_clicks = true;
         self.unsuspend_after_drain = false;
-        self.capture_ignore.store(true, Ordering::SeqCst);
+        // Prendre le verrou après le drapeau attend les captures déjà en cours.
+        // Le total affiché et celui exigé pour confirmation sont ainsi figés ensemble.
+        self.sync_total_from_shared();
     }
 
     fn sync_total_from_shared(&mut self) {
@@ -241,27 +333,20 @@ impl ClickerApp {
                     }
                 }
             }
-            AppEvent::CounterFailed(error) => {
-                self.status = Some(error);
-            }
-            AppEvent::CaptureStopped(error) => {
-                self.capture_error = Some(error);
-            }
-            AppEvent::SaveFailed(error) => {
-                self.status = Some(error);
-            }
+            AppEvent::CounterFailed(error) => self.status = Some(error),
+            AppEvent::CaptureStopped(error) => self.capture_error = Some(error),
+            AppEvent::SaveFailed(error) => self.status = Some(error),
             AppEvent::ResetFinished(result) => {
-                self.confirm_reset = false;
                 self.reset_in_flight = false;
-                self.unsuspend_after_drain = true;
                 match result {
                     Ok(warning) => {
                         self.sync_total_from_shared();
-                        self.status = Some("Compteur réinitialisé.".into());
                         self.warning = warning;
+                        self.status = Some("Compteur réinitialisé.".into());
+                        self.close_options();
                     }
                     Err(error) => {
-                        self.status = Some(format!("Reset impossible : {error}"));
+                        self.confirmation_error = Some(format!("Reset impossible : {error}"));
                     }
                 }
             }
@@ -287,153 +372,179 @@ impl ClickerApp {
     }
 
     fn configure_viewport_once(&mut self, ctx: &egui::Context) {
-        if self.viewport_configured || (ctx.zoom_factor() - UI_ZOOM).abs() > 0.001 {
+        if self.viewport_configured {
             return;
         }
-        if !self.native_wayland {
-            ctx.send_viewport_cmd(ViewportCommand::MaxInnerSize(egui::vec2(
-                WIDGET_WIDTH,
-                OPEN_HEIGHT,
-            )));
-            ctx.send_viewport_cmd(ViewportCommand::MinInnerSize(egui::vec2(
-                WIDGET_WIDTH,
-                WIDGET_HEIGHT,
-            )));
-            ctx.send_viewport_cmd(ViewportCommand::InnerSize(egui::vec2(
-                WIDGET_WIDTH,
-                WIDGET_HEIGHT,
-            )));
-        }
+        ctx.send_viewport_cmd(ViewportCommand::MinInnerSize(COMPACT_SIZE));
+        ctx.send_viewport_cmd(ViewportCommand::MaxInnerSize(Vec2::new(
+            NORMAL_SIZE.x,
+            NORMAL_SIZE.y + SETTINGS_SIZE.y,
+        )));
         self.viewport_configured = true;
     }
 
     fn position_once(&mut self, ctx: &egui::Context) {
-        if self.positioned || !self.viewport_configured {
+        if self.positioned || !self.viewport_configured || self.native_wayland {
             return;
         }
-        if self.native_wayland {
-            self.positioned = true;
-            return;
-        }
-        let screen = ctx.input(|input| input.screen_rect);
-        if screen.width() > 0.0 && screen.height() > 0.0 {
-            let position = egui::pos2(
-                (screen.right() - WIDGET_WIDTH - SCREEN_MARGIN).max(screen.left()),
-                (screen.bottom() - WIDGET_HEIGHT - SCREEN_MARGIN).max(screen.top()),
+        let monitor_size = ctx.input(|input| input.viewport().monitor_size);
+        if let Some(monitor_size) = monitor_size {
+            let position = Pos2::new(
+                (monitor_size.x - NORMAL_SIZE.x - SCREEN_MARGIN).max(0.0),
+                (monitor_size.y - NORMAL_SIZE.y - SCREEN_MARGIN).max(0.0),
             );
             ctx.send_viewport_cmd(ViewportCommand::OuterPosition(position));
+            self.positioned = true;
         }
-        self.positioned = true;
     }
 
-    fn capture_panel_anchor(&mut self, ctx: &egui::Context) {
-        if self.native_wayland || self.panel_anchor_top.is_some() {
-            return;
-        }
-        self.panel_anchor_top = viewport_rect(ctx)
-            .map(|rect| main_top_from_viewport(rect.min.y, self.applied_panel_height));
-    }
-
-    fn sync_viewport_to_panel(&mut self, ctx: &egui::Context, panel_height: f32) {
-        let panel_height = panel_height.clamp(0.0, OPTIONS_HEIGHT);
+    fn capture_main_anchor(&mut self, ctx: &egui::Context) {
         if self.native_wayland {
-            self.applied_panel_height = panel_height;
             return;
         }
-        let previous_height = self.applied_panel_height;
-        if panel_height == previous_height {
-            return;
-        }
-        let Some(viewport_rect) = viewport_rect(ctx) else {
-            return;
-        };
-        let main_top = self
-            .panel_anchor_top
-            .unwrap_or_else(|| main_top_from_viewport(viewport_rect.min.y, previous_height));
-        let viewport_top = viewport_top_for_main(main_top, panel_height);
-        ctx.send_viewport_cmd(ViewportCommand::InnerSize(egui::vec2(
-            WIDGET_WIDTH,
-            WIDGET_HEIGHT + panel_height,
-        )));
-        ctx.send_viewport_cmd(ViewportCommand::OuterPosition(egui::pos2(
-            viewport_rect.min.x,
-            viewport_top,
-        )));
-        self.applied_panel_height = panel_height;
+        self.main_anchor = viewport_rect(ctx).map(|rect| MainAnchor {
+            center_x: rect.center().x,
+            bottom_y: rect.bottom(),
+        });
     }
 
-    fn show_interface(&mut self, ctx: &egui::Context, panel_animation: f32) {
-        let status = self.status.clone().or_else(|| self.capture_error.clone());
-        let warning = self.warning.clone();
-        let visual = visual_name(self.total);
-        debug_assert_eq!(self.visual_index, visual_index(self.total));
-        let view = MainView {
+    fn sync_viewport(&mut self, ctx: &egui::Context, layout: Layout) {
+        let previous = self.applied_layout;
+        if previous.map(|value| value.viewport_size) != Some(layout.viewport_size) {
+            ctx.send_viewport_cmd(ViewportCommand::InnerSize(layout.viewport_size));
+        }
+        if !self.native_wayland && previous != Some(layout) {
+            if let Some(anchor) = self.main_anchor {
+                ctx.send_viewport_cmd(ViewportCommand::OuterPosition(viewport_origin(
+                    anchor, layout,
+                )));
+            }
+        }
+        self.applied_layout = Some(layout);
+    }
+
+    fn apply_actions(&mut self, ctx: &egui::Context, actions: InterfaceActions) {
+        if actions.start_drag && !self.native_wayland {
+            ctx.send_viewport_cmd(ViewportCommand::StartDrag);
+        }
+        if actions.toggle_options {
+            if self.show_options {
+                self.close_options();
+            } else {
+                self.clear_reset_flow();
+                self.show_options = true;
+            }
+        }
+        if actions.close_options {
+            self.close_options();
+        }
+        if let Some(mode) = actions.mode {
+            if mode != self.mode {
+                self.clear_reset_flow();
+                self.mode = mode;
+            }
+        }
+        if let Some(always_on_top) = actions.always_on_top {
+            self.always_on_top = always_on_top;
+            ctx.send_viewport_cmd(ViewportCommand::WindowLevel(window_level(always_on_top)));
+        }
+        if actions.toggle_cover && !self.confirming {
+            self.cover_open = !self.cover_open;
+        }
+        if actions.request_reset {
+            self.enter_confirmation();
+            if self.confirming {
+                ctx.memory_mut(|memory| {
+                    memory.request_focus(Id::new("v03_confirmation_input"));
+                });
+            }
+        }
+        if actions.cancel_reset && !self.reset_in_flight {
+            self.clear_reset_flow();
+        }
+        if actions.confirm_reset && !self.reset_in_flight {
+            self.confirm_reset();
+        }
+    }
+
+    #[allow(clippy::too_many_arguments, clippy::too_many_lines)]
+    fn show_interface(
+        &mut self,
+        ctx: &egui::Context,
+        layout: Layout,
+        options_animation: f32,
+        cover_linear: f32,
+        toggle_animation: f32,
+        graphic_animation: f32,
+        now: f64,
+    ) {
+        let origin = Pos2::ZERO;
+        let main_rect = main_rect_at(origin, layout);
+        let panel_rect = panel_rect_at(origin, layout, options_animation);
+        let status = self
+            .status
+            .clone()
+            .or_else(|| self.warning.clone())
+            .or_else(|| self.capture_error.clone());
+        let main_view = MainView {
             total: self.total,
             status: status.as_deref(),
-            warning: warning.as_deref(),
-            visual,
-            confirm_reset: self.confirm_reset,
-            reset_in_flight: self.reset_in_flight,
-            panel_animation,
+            visual_index: self.visual_index,
+            compact: self.mode == DisplayMode::Compact,
+            options_animation,
+            graphic_animation,
             native_wayland: self.native_wayland,
         };
-        let mut main_actions = MainActions::default();
-        let mut options_actions = OptionsActions::default();
-        let mut always_on_top = self.always_on_top;
+        let pulse = ((now * std::f32::consts::TAU as f64 / 1.15).sin() as f32 + 1.0) * 0.5;
+        let settings_view = SettingsView {
+            mode: self.mode,
+            always_on_top: self.always_on_top,
+            toggle_animation,
+            options_animation,
+            cover_open: self.cover_open,
+            cover_angle: rendering::COVER_ANGLE_DEGREES * rendering::cover_ease(cover_linear),
+            confirming: self.confirming,
+            pulse,
+            native_wayland: self.native_wayland,
+        };
+        let mut confirmation_value = self.confirmation_value.clone();
+        let confirmation_error = self.confirmation_error.clone();
+        let mut actions = InterfaceActions::default();
 
         egui::CentralPanel::default()
             .frame(egui::Frame::none())
             .show(ctx, |ui| {
-                let available_height = ui.max_rect().height();
-                let requested_panel_height = panel_height_for_viewport(
-                    available_height,
-                    panel_animation,
-                    self.native_wayland,
-                );
-                let (full_rect, panel_rect, main_rect) = interface_rects_within(
-                    ui.max_rect().min,
-                    requested_panel_height,
-                    available_height,
-                );
-                let visible_panel_height = panel_rect.height();
-                ui.set_clip_rect(full_rect);
-                paint_interface_background(ui, full_rect, main_rect, visible_panel_height);
-                main_actions = show_main_ui(ui, main_rect, &view);
-                if visible_panel_height > 2.0 {
-                    options_actions = show_options_ui(
+                ui.set_clip_rect(Rect::from_min_size(origin, layout.viewport_size));
+                if layout.panel_present {
+                    let settings_actions = show_settings_ui(
                         ui,
                         panel_rect,
-                        panel_animation,
-                        self.native_wayland,
-                        &mut always_on_top,
+                        settings_view,
+                        &self.renderer,
                     );
+                    actions.merge(settings_actions);
+                }
+                let main_actions = show_main_ui(ui, main_rect, main_view);
+                actions.merge(main_actions);
+                if self.confirming {
+                    let confirmation_actions = show_confirmation_ui(
+                        ui,
+                        panel_rect,
+                        &mut confirmation_value,
+                        confirmation_error.as_deref(),
+                        self.reset_in_flight,
+                        &self.renderer,
+                    );
+                    actions.merge(confirmation_actions);
                 }
             });
 
-        if !self.native_wayland && (main_actions.start_drag || options_actions.start_drag) {
-            ctx.send_viewport_cmd(ViewportCommand::StartDrag);
+        let filtered_value = sanitize_confirmation_value(&confirmation_value);
+        if filtered_value != self.confirmation_value {
+            self.confirmation_error = None;
         }
-        if main_actions.toggle_options && !self.confirm_reset {
-            self.show_options = !self.show_options;
-        }
-        if main_actions.request_reset && !self.confirm_reset {
-            self.request_reset();
-        }
-        if main_actions.cancel_reset {
-            self.cancel_reset();
-        }
-        if main_actions.confirm_reset {
-            self.confirm_reset();
-        }
-        if options_actions.close {
-            self.show_options = false;
-        }
-        if always_on_top != self.always_on_top {
-            self.always_on_top = always_on_top;
-            if !self.native_wayland {
-                ctx.send_viewport_cmd(ViewportCommand::WindowLevel(window_level(always_on_top)));
-            }
-        }
+        self.confirmation_value = filtered_value;
+        self.apply_actions(ctx, actions);
     }
 }
 
@@ -447,33 +558,89 @@ impl eframe::App for ClickerApp {
         if !self.ignore_clicks {
             self.sync_total_from_shared();
         }
-        if (ctx.zoom_factor() - UI_ZOOM).abs() > 0.001 {
-            ctx.set_zoom_factor(UI_ZOOM);
-        }
         self.configure_viewport_once(ctx);
         self.position_once(ctx);
-        let options_target = self.show_options && !self.confirm_reset;
-        if options_target != self.last_options_target {
-            self.capture_panel_anchor(ctx);
+
+        let options_target = self.show_options;
+        if options_target != self.last_options_target || self.mode != self.last_mode {
+            self.capture_main_anchor(ctx);
             self.last_options_target = options_target;
+            self.last_mode = self.mode;
         }
-        let linear_animation = ctx.animate_bool_with_time(
-            Id::new("attached_options_panel"),
+
+        let options_linear = ctx.animate_bool_with_time(
+            Id::new("v03_options_panel"),
             options_target,
             PANEL_ANIMATION_SECONDS,
         );
-        let panel_animation = smoothstep(linear_animation);
-        self.sync_viewport_to_panel(ctx, OPTIONS_HEIGHT * panel_animation);
-        let target_height = if options_target { OPTIONS_HEIGHT } else { 0.0 };
-        let animation_settled = if options_target {
-            linear_animation == 1.0
-        } else {
-            linear_animation == 0.0
-        };
-        if animation_settled && (self.applied_panel_height - target_height).abs() < 0.001 {
-            self.panel_anchor_top = None;
+        let options_animation = rendering::css_ease(options_linear);
+        let mode_target = self.mode == DisplayMode::Normal;
+        let mode_linear = ctx.animate_bool_with_time(
+            Id::new("v03_display_mode"),
+            mode_target,
+            MODE_ANIMATION_SECONDS,
+        );
+        let mode_animation = rendering::css_ease(mode_linear);
+        let cover_linear = ctx.animate_bool_with_time(
+            Id::new("v03_reset_cover"),
+            self.cover_open,
+            rendering::COVER_ANIMATION_SECONDS,
+        );
+        let toggle_linear = ctx.animate_bool_with_time(
+            Id::new("v03_always_on_top"),
+            self.always_on_top,
+            TOGGLE_ANIMATION_SECONDS,
+        );
+        let toggle_animation = rendering::css_ease(toggle_linear);
+        let panel_present = options_target || options_linear > 0.0;
+        let layout = Layout::compute(mode_animation, panel_present);
+        self.sync_viewport(ctx, layout);
+
+        let now = ctx.input(|input| input.time);
+        if self.rendered_visual_index != self.visual_index {
+            self.rendered_visual_index = self.visual_index;
+            self.graphic_started_at = Some(now);
         }
-        self.show_interface(ctx, panel_animation);
+        let graphic_animation = self
+            .graphic_started_at
+            .map(|started| ((now - started) as f32 / GRAPHIC_ANIMATION_SECONDS as f32).clamp(0.0, 1.0))
+            .unwrap_or(0.0);
+
+        self.show_interface(
+            ctx,
+            layout,
+            options_animation,
+            cover_linear,
+            toggle_animation,
+            graphic_animation,
+            now,
+        );
+
+        let options_settled = options_linear == if options_target { 1.0 } else { 0.0 };
+        let mode_settled = mode_linear == if mode_target { 1.0 } else { 0.0 };
+        if options_settled && mode_settled {
+            self.main_anchor = None;
+        }
+
+        let graphic_animating = self
+            .graphic_started_at
+            .is_some_and(|started| now - started < GRAPHIC_ANIMATION_SECONDS);
+        let beacon_animating = self.cover_open && !self.confirming;
+        if !options_settled
+            || !mode_settled
+            || (0.0..1.0).contains(&cover_linear)
+            || (0.0..1.0).contains(&toggle_animation)
+            || graphic_animating
+            || beacon_animating
+        {
+            ctx.request_repaint_after(Duration::from_millis(16));
+        }
+    }
+
+    fn on_exit(&mut self, gl: Option<&glow::Context>) {
+        if let Some(gl) = gl {
+            rendering::lock_renderer(&self.renderer).destroy(gl);
+        }
     }
 }
 
@@ -486,572 +653,904 @@ impl Drop for ClickerApp {
     }
 }
 
-fn show_main_ui(ui: &mut egui::Ui, main_rect: Rect, view: &MainView<'_>) -> MainActions {
-    let mut actions = MainActions::default();
-    let content_rect = main_rect.shrink(4.0);
-    let header_rect = Rect::from_min_size(
-        content_rect.min,
-        egui::vec2(content_rect.width(), HEADER_HEIGHT),
-    );
-    let drag_rect = Rect::from_min_size(header_rect.min, egui::vec2(DRAG_WIDTH, HEADER_HEIGHT));
-    let reset_rect = Rect::from_min_size(
-        egui::pos2(header_rect.right() - 29.5, header_rect.top() + 1.0),
-        egui::vec2(29.5, 14.0),
-    );
-    let gear_rect = Rect::from_min_size(
-        egui::pos2(reset_rect.left() - 17.5, reset_rect.top()),
-        egui::vec2(15.5, 14.0),
-    );
+fn show_main_ui(ui: &mut egui::Ui, main_rect: Rect, view: MainView<'_>) -> InterfaceActions {
+    let mut actions = InterfaceActions::default();
+    let compact = view.compact;
+    let corner_top = 20.0 * (1.0 - view.options_animation);
+    let rounding = Rounding {
+        nw: corner_top,
+        ne: corner_top,
+        sw: 20.0,
+        se: 20.0,
+    };
+    let border = if view.options_animation > 0.001 {
+        alpha(PINK, 136)
+    } else {
+        PINK
+    };
+    ui.painter().rect(main_rect, rounding, NAVY, Stroke::new(1.0, border));
 
-    let can_drag = !view.native_wayland && !panel_is_animating(view.panel_animation);
+    let drag_rect = if compact {
+        Rect::from_min_size(
+            main_rect.min,
+            Vec2::new((main_rect.width() - GEAR_SIZE - 12.0).max(0.0), main_rect.height()),
+        )
+    } else {
+        Rect::from_min_size(main_rect.min, Vec2::new(150.0, 44.0))
+    };
     let drag_sense = if view.native_wayland {
         Sense::hover()
     } else {
-        panel_drag_sense(view.panel_animation)
+        Sense::drag()
     };
-    let drag_response = ui
-        .interact(drag_rect, Id::new("main_drag_zone"), drag_sense)
-        .on_hover_text(if view.native_wayland {
-            "Déplacement non garanti en Wayland natif · utiliser le backend X11"
-        } else {
-            "Glisser pour déplacer la fenêtre et son panneau"
-        });
-    if can_drag && drag_response.hovered() {
-        ui.output_mut(|output| output.cursor_icon = CursorIcon::Grab);
+    let drag_response = ui.interact(drag_rect, Id::new("v03_main_drag"), drag_sense);
+    if drag_response.hovered() && !view.native_wayland {
+        ui.ctx().output_mut(|output| output.cursor_icon = CursorIcon::Grab);
     }
-    if can_drag && drag_response.is_pointer_button_down_on() {
-        ui.output_mut(|output| output.cursor_icon = CursorIcon::Grabbing);
-    }
-    actions.start_drag = can_drag && drag_response.drag_started();
-    let drag_fill = if drag_response.is_pointer_button_down_on() {
-        PINK_DARK
+    actions.start_drag = drag_response.drag_started() && !view.native_wayland;
+
+    if compact {
+        show_compact_counter(ui, main_rect, view, &mut actions);
     } else {
-        Color32::TRANSPARENT
-    };
-    ui.painter()
-        .rect(drag_rect, Rounding::same(3.0), drag_fill, Stroke::NONE);
-    ui.painter().text(
-        drag_rect.left_center() + egui::vec2(2.0, 0.0),
-        egui::Align2::LEFT_CENTER,
-        "iWD",
-        egui::FontId::proportional(10.5),
-        PINK,
-    );
-    paint_drag_dots(
-        ui.painter(),
-        egui::pos2(drag_rect.right() - 7.0, drag_rect.center().y),
-        HAIR,
-    );
-
-    let gear_response = ui
-        .interact(gear_rect, Id::new("options_gear"), Sense::click())
-        .on_hover_text("Ouvrir ou fermer le panneau d’options");
-    actions.toggle_options = gear_response.clicked();
-    paint_gear_button(ui, gear_rect, &gear_response, view.panel_animation);
-
-    let reset_response = ui
-        .interact(
-            reset_rect,
-            Id::new("reset_emergency_button"),
-            Sense::click(),
-        )
-        .on_hover_text("Réinitialiser le compteur");
-    actions.request_reset = reset_response.clicked();
-    paint_text_button(ui, reset_rect, &reset_response, "Reset", RESET_BUTTON_STYLE);
-
-    let body_rect = Rect::from_min_size(
-        egui::pos2(content_rect.left(), header_rect.bottom() + 2.0),
-        egui::vec2(
-            content_rect.width(),
-            (content_rect.bottom() - header_rect.bottom() - 2.0).max(0.0),
-        ),
-    );
-    if view.confirm_reset {
-        show_reset_confirmation(ui, body_rect, view.reset_in_flight, &mut actions);
-    } else {
-        show_counter(ui, body_rect, view);
+        show_normal_counter(ui, main_rect, view, &mut actions);
     }
     actions
 }
 
-fn show_counter(ui: &mut egui::Ui, body_rect: Rect, view: &MainView<'_>) {
+fn show_compact_counter(
+    ui: &mut egui::Ui,
+    main_rect: Rect,
+    view: MainView<'_>,
+    actions: &mut InterfaceActions,
+) {
+    let gear_rect = Rect::from_center_size(
+        Pos2::new(
+            main_rect.right() - 1.0 - COMPACT_PADDING_RIGHT - GEAR_SIZE * 0.5,
+            main_rect.center().y,
+        ),
+        Vec2::splat(GEAR_SIZE),
+    );
+    let text_right = gear_rect.left() - COMPACT_CONTENT_GAP;
+    let text_left = main_rect.left() + 1.0 + COMPACT_PADDING_LEFT;
+    let text_rect = Rect::from_min_max(
+        Pos2::new(text_left, main_rect.top()),
+        Pos2::new(text_right, main_rect.bottom()),
+    );
+    let formatted = format_total(view.total);
+    let font_size = fitted_font_size(&formatted, COMPACT_TEXT_WIDTH, 44.0);
+    paint_fitted_total(ui, text_rect, &formatted, font_size);
+    if let Some(message) = view.status {
+        ui.interact(text_rect, Id::new("v03_compact_status"), Sense::hover())
+            .on_hover_text(message);
+    }
+    show_gear(ui, gear_rect, view.options_animation, &mut actions.toggle_options);
+}
+
+fn show_normal_counter(
+    ui: &mut egui::Ui,
+    main_rect: Rect,
+    view: MainView<'_>,
+    actions: &mut InterfaceActions,
+) {
+    let header_rect = Rect::from_min_size(main_rect.min, Vec2::new(main_rect.width(), 44.0));
+    ui.painter().text(
+        Pos2::new(header_rect.left() + 16.0, header_rect.center().y),
+        egui::Align2::LEFT_CENTER,
+        "iWD!",
+        egui::FontId::proportional(23.0),
+        PINK,
+    );
+    let gear_rect = Rect::from_center_size(
+        Pos2::new(header_rect.right() - 16.0 - GEAR_SIZE * 0.5, header_rect.center().y),
+        Vec2::splat(GEAR_SIZE),
+    );
+    show_gear(ui, gear_rect, view.options_animation, &mut actions.toggle_options);
+
     let counter_rect = Rect::from_min_size(
-        body_rect.min,
-        egui::vec2(body_rect.width(), body_rect.height().min(28.0)),
+        Pos2::new(main_rect.left(), main_rect.top() + 44.0),
+        Vec2::new(main_rect.width(), 86.0),
     );
+    let formatted = format_total(view.total);
+    let font_size = fitted_font_size(&formatted, main_rect.width() - 50.0, 52.0);
+    let total_rect = Rect::from_min_size(
+        Pos2::new(counter_rect.left() + 25.0, counter_rect.top() + 4.0),
+        Vec2::new(counter_rect.width() - 50.0, 56.0),
+    );
+    paint_fitted_total(ui, total_rect, &formatted, font_size);
     ui.painter().text(
-        egui::pos2(counter_rect.left(), counter_rect.top() + 8.0),
-        egui::Align2::LEFT_CENTER,
+        Pos2::new(counter_rect.center().x, counter_rect.bottom() - 13.0),
+        egui::Align2::CENTER_CENTER,
         "CLICS",
-        egui::FontId::proportional(5.0),
-        LIPS,
-    );
-    ui.painter().text(
-        egui::pos2(counter_rect.left() + 23.0, counter_rect.center().y + 1.0),
-        egui::Align2::LEFT_CENTER,
-        format_total(view.total),
-        egui::FontId::monospace(16.0),
-        WHITE,
+        egui::FontId::proportional(13.0),
+        MUTED,
     );
 
     let graphic_rect = Rect::from_min_size(
-        egui::pos2(body_rect.left(), counter_rect.bottom() + 2.0),
-        egui::vec2(
-            body_rect.width(),
-            (body_rect.bottom() - counter_rect.bottom() - 2.0).max(0.0),
-        ),
+        Pos2::new(main_rect.left() + 16.0, main_rect.top() + 130.0),
+        Vec2::new(main_rect.width() - 32.0, 60.0),
     );
-    if graphic_rect.height() < 12.0 {
-        if let Some(message) = view.status.or(view.warning) {
-            ui.interact(counter_rect, Id::new("status_message"), Sense::hover())
-                .on_hover_text(message);
-        }
-        return;
-    }
-    if let Some(message) = view.status.or(view.warning) {
-        let color = if view.status.is_some() { ERROR } else { HAIR };
+    if let Some(message) = view.status {
+        ui.painter().rect(graphic_rect, Rounding::same(12.0), INK, Stroke::new(1.0, BORDER));
         ui.painter().text(
             graphic_rect.center(),
             egui::Align2::CENTER_CENTER,
-            shorten(message, 30),
-            egui::FontId::proportional(5.5),
-            color,
+            shorten(message, 58),
+            egui::FontId::proportional(11.0),
+            ERROR,
         );
-        ui.interact(graphic_rect, Id::new("status_message"), Sense::hover())
+        ui.interact(graphic_rect, Id::new("v03_status"), Sense::hover())
             .on_hover_text(message);
         return;
     }
-
-    paint_dashed_rounded_rect(ui, graphic_rect);
-    ui.painter().text(
-        graphic_rect.center() - egui::vec2(0.0, 4.0),
-        egui::Align2::CENTER_CENTER,
-        "GRAPHISME FUTUR",
-        egui::FontId::proportional(5.0),
-        PINK,
-    );
-    ui.painter().text(
-        graphic_rect.center() + egui::vec2(0.0, 5.0),
-        egui::Align2::CENTER_CENTER,
-        "espace réservé sous le compteur",
-        egui::FontId::proportional(4.5),
-        MUTED,
-    );
-    ui.interact(
-        graphic_rect,
-        Id::new("future_graphic_placeholder"),
-        Sense::hover(),
-    )
-    .on_hover_text(format!("Graphisme actif : {}", view.visual));
+    paint_graphic(ui, graphic_rect, view.visual_index, view.graphic_animation);
 }
 
-fn show_reset_confirmation(
-    ui: &mut egui::Ui,
-    body_rect: Rect,
-    reset_in_flight: bool,
-    actions: &mut MainActions,
-) {
-    ui.painter().text(
-        body_rect.center() - egui::vec2(0.0, 9.0),
-        egui::Align2::CENTER_CENTER,
-        "Réinitialiser ?",
-        egui::FontId::proportional(8.0),
-        WHITE,
-    );
-    let cancel_rect = Rect::from_min_size(
-        egui::pos2(body_rect.center().x - 42.0, body_rect.center().y - 2.0),
-        egui::vec2(36.0, 14.0),
-    );
-    let confirm_rect = Rect::from_min_size(
-        egui::pos2(cancel_rect.right() + 4.0, cancel_rect.top()),
-        egui::vec2(44.0, 14.0),
-    );
-    let cancel_response = ui.interact(cancel_rect, Id::new("cancel_reset"), Sense::click());
-    actions.cancel_reset = cancel_response.clicked();
-    paint_text_button(
-        ui,
-        cancel_rect,
-        &cancel_response,
-        "Annuler",
-        CANCEL_BUTTON_STYLE,
-    );
-
-    let confirm_sense = if reset_in_flight {
-        Sense::hover()
-    } else {
-        Sense::click()
-    };
-    let confirm_response = ui.interact(confirm_rect, Id::new("confirm_reset"), confirm_sense);
-    actions.confirm_reset = !reset_in_flight && confirm_response.clicked();
-    let confirm_style = if reset_in_flight {
-        ButtonStyle {
-            fill: RESET_DARK,
-            ..CONFIRM_BUTTON_STYLE
-        }
-    } else {
-        CONFIRM_BUTTON_STYLE
-    };
-    paint_text_button(
-        ui,
-        confirm_rect,
-        &confirm_response,
-        "Confirmer",
-        confirm_style,
-    );
-    if reset_in_flight {
-        ui.painter().text(
-            egui::pos2(body_rect.center().x, confirm_rect.bottom() + 5.0),
-            egui::Align2::CENTER_CENTER,
-            "…",
-            egui::FontId::proportional(6.0),
-            LIPS,
-        );
-    }
-}
-
-fn show_options_ui(
-    ui: &mut egui::Ui,
-    panel_rect: Rect,
-    panel_animation: f32,
-    native_wayland: bool,
-    always_on_top: &mut bool,
-) -> OptionsActions {
-    let mut actions = OptionsActions::default();
-    if panel_rect.height() < 17.0 {
-        return actions;
-    }
-    ui.set_clip_rect(panel_rect);
-    let content_offset = (1.0 - panel_animation) * 6.0;
-    let origin = panel_rect.min + egui::vec2(0.0, content_offset);
-    let header_rect = Rect::from_min_size(origin, egui::vec2(panel_rect.width(), 17.0));
-    let close_rect = Rect::from_min_size(
-        egui::pos2(header_rect.right() - 16.0, header_rect.top() + 2.0),
-        egui::vec2(12.5, 12.5),
-    );
-    let drag_rect = Rect::from_min_size(
-        header_rect.min + egui::vec2(4.0, 0.0),
-        egui::vec2(
-            (close_rect.left() - header_rect.left() - 6.0).max(0.0),
-            17.0,
-        ),
-    );
-
-    let can_drag = !native_wayland && !panel_is_animating(panel_animation);
-    let drag_sense = if native_wayland {
-        Sense::hover()
-    } else {
-        panel_drag_sense(panel_animation)
-    };
-    let drag_response = ui
-        .interact(drag_rect, Id::new("options_drag_zone"), drag_sense)
-        .on_hover_text(if native_wayland {
-            "Déplacement non garanti en Wayland natif · utiliser le backend X11"
-        } else {
-            "Glisser pour déplacer tout le bloc"
-        });
-    if can_drag && drag_response.hovered() {
-        ui.output_mut(|output| output.cursor_icon = CursorIcon::Grab);
-    }
-    if can_drag && drag_response.is_pointer_button_down_on() {
-        ui.output_mut(|output| output.cursor_icon = CursorIcon::Grabbing);
-    }
-    actions.start_drag = can_drag && drag_response.drag_started();
-    paint_drag_dots(
-        ui.painter(),
-        egui::pos2(drag_rect.left() + 2.0, drag_rect.center().y),
-        PINK,
-    );
-    ui.painter().text(
-        egui::pos2(drag_rect.left() + 7.0, drag_rect.center().y),
-        egui::Align2::LEFT_CENTER,
-        "Options",
-        egui::FontId::proportional(6.0),
-        HAIR,
-    );
-    ui.painter().text(
-        egui::pos2(drag_rect.right() - 2.0, drag_rect.center().y),
-        egui::Align2::RIGHT_CENTER,
-        if native_wayland {
-            "INTÉGRÉ"
-        } else {
-            "ATTACHÉ"
-        },
-        egui::FontId::proportional(4.0),
-        if native_wayland { AMBER } else { GREEN },
-    );
-
-    let close_response = ui
-        .interact(
-            close_rect,
-            Id::new("close_attached_options"),
-            Sense::click(),
-        )
-        .on_hover_text("Fermer le panneau");
-    actions.close = close_response.clicked();
-    let close_color = if close_response.hovered() {
-        HAIR
-    } else {
-        MUTED
-    };
-    ui.painter().line_segment(
-        [
-            close_rect.min + egui::vec2(3.0, 3.0),
-            close_rect.max - egui::vec2(3.0, 3.0),
-        ],
-        Stroke::new(1.0_f32, close_color),
-    );
-    ui.painter().line_segment(
-        [
-            egui::pos2(close_rect.right() - 3.0, close_rect.top() + 3.0),
-            egui::pos2(close_rect.left() + 3.0, close_rect.bottom() - 3.0),
-        ],
-        Stroke::new(1.0_f32, close_color),
-    );
-    ui.painter().line_segment(
-        [header_rect.left_bottom(), header_rect.right_bottom()],
-        Stroke::new(0.6_f32, BORDER),
-    );
-
-    let body_x = panel_rect.left() + 6.0;
-    let body_width = panel_rect.width() - 12.0;
-    let row_rect = Rect::from_min_size(
-        egui::pos2(body_x, header_rect.bottom() + 5.0),
-        egui::vec2(body_width, 19.0),
-    );
-    ui.painter().text(
-        egui::pos2(row_rect.left(), row_rect.top() + 4.0),
-        egui::Align2::LEFT_CENTER,
-        "Toujours au-dessus",
-        egui::FontId::proportional(6.0),
-        WHITE,
-    );
-    let always_on_top_detail = if native_wayland {
-        "Wayland natif · règle KWin requise"
-    } else {
-        "Commande native envoyée · à valider"
-    };
-    ui.painter().text(
-        egui::pos2(row_rect.left(), row_rect.top() + 12.0),
-        egui::Align2::LEFT_CENTER,
-        always_on_top_detail,
-        egui::FontId::proportional(4.5),
-        AMBER,
-    );
-    let switch_rect = Rect::from_min_size(
-        egui::pos2(row_rect.right() - 19.0, row_rect.center().y - 5.5),
-        egui::vec2(19.0, 11.0),
-    );
-    let switch_sense = if native_wayland {
-        Sense::hover()
-    } else {
-        Sense::click()
-    };
-    let switch_response = ui
-        .interact(switch_rect, Id::new("always_on_top_switch"), switch_sense)
-        .on_hover_text(if native_wayland {
-            "Inactif : règle KWin keepAbove ou backend X11 requis"
-        } else {
-            "Envoyer la commande native de superposition"
-        });
-    if !native_wayland && switch_response.clicked() {
-        *always_on_top = !*always_on_top;
-    }
-    let switch_checked = *always_on_top && !native_wayland;
-    let switch_animation = ui.ctx().animate_bool_with_time(
-        Id::new("always_on_top_switch_animation"),
-        switch_checked,
-        0.16,
-    );
-    paint_switch(ui, switch_rect, switch_checked, switch_animation);
-
-    let note_line_one = if native_wayland {
-        "Wayland ne garantit pas keepAbove."
-    } else {
-        "Commande native envoyée."
-    };
-    let note_line_two = if native_wayland {
-        "Règle KWin ou backend X11 requis."
-    } else {
-        "Effet réel à valider sur ce système."
-    };
-    let note_rect = Rect::from_min_size(
-        egui::pos2(body_x, row_rect.bottom() + 3.5),
-        egui::vec2(body_width, 18.0),
-    );
-    ui.painter().rect(
-        note_rect,
-        Rounding::same(3.5),
-        AMBER_DARK,
-        Stroke::new(0.6_f32, AMBER),
-    );
-    ui.painter().text(
-        note_rect.min + egui::vec2(3.5, 4.0),
-        egui::Align2::LEFT_CENTER,
-        note_line_one,
-        egui::FontId::proportional(4.5),
-        SKIN,
-    );
-    ui.painter().text(
-        note_rect.min + egui::vec2(3.5, 11.5),
-        egui::Align2::LEFT_CENTER,
-        note_line_two,
-        egui::FontId::proportional(4.5),
-        AMBER,
-    );
-
-    let separator_y = note_rect.bottom() + 3.5;
-    ui.painter().line_segment(
-        [
-            egui::pos2(body_x, separator_y),
-            egui::pos2(body_x + body_width, separator_y),
-        ],
-        Stroke::new(0.6_f32, BORDER),
-    );
-    let drag_note_y = separator_y + 5.0;
-    let drag_note_line_one = if native_wayland {
-        "Wayland natif : glissement indisponible"
-    } else {
-        "Glisser iWD ou cette barre"
-    };
-    let drag_note_line_two = if native_wayland {
-        "Utiliser le backend X11."
-    } else {
-        "déplace tout le bloc."
-    };
-    paint_drag_dots(
-        ui.painter(),
-        egui::pos2(body_x + 2.0, drag_note_y + 3.0),
-        PINK,
-    );
-    ui.painter().text(
-        egui::pos2(body_x + 8.0, drag_note_y),
-        egui::Align2::LEFT_TOP,
-        drag_note_line_one,
-        egui::FontId::proportional(5.0),
-        SKIN,
-    );
-    ui.painter().text(
-        egui::pos2(body_x + 8.0, drag_note_y + 7.0),
-        egui::Align2::LEFT_TOP,
-        drag_note_line_two,
-        egui::FontId::proportional(5.0),
-        WHITE,
-    );
-    if panel_rect.height() >= 96.0 {
-        let footer = if native_wayland {
-            "Intégré · compteur toujours visible"
-        } else {
-            "Normal · 210 × 140 px à échelle 1"
-        };
-        ui.painter().text(
-            egui::pos2(body_x, panel_rect.bottom() - 4.0),
-            egui::Align2::LEFT_BOTTOM,
-            footer,
-            egui::FontId::proportional(4.0),
-            MUTED,
-        );
-    }
-    actions
-}
-
-fn paint_interface_background(
-    ui: &mut egui::Ui,
-    full_rect: Rect,
-    main_rect: Rect,
-    panel_height: f32,
-) {
-    let painter = ui.painter();
-    painter.rect(
-        full_rect,
-        Rounding::same(CORNER_RADIUS),
-        NAVY,
-        Stroke::new(1.0_f32, PINK),
-    );
-    if panel_height <= 1.0 {
-        return;
-    }
-    let inner_panel = Rect::from_min_size(
-        full_rect.min + egui::vec2(1.0, 1.0),
-        egui::vec2(
-            (full_rect.width() - 2.0).max(0.0),
-            (panel_height - 1.0).max(0.0),
-        ),
-    );
-    painter.rect(
-        inner_panel,
-        Rounding {
-            nw: CORNER_RADIUS - 1.0,
-            ne: CORNER_RADIUS - 1.0,
-            sw: 0.0,
-            se: 0.0,
-        },
-        PANEL,
-        Stroke::NONE,
-    );
-    painter.line_segment(
-        [
-            egui::pos2(main_rect.left() + 1.0, main_rect.top()),
-            egui::pos2(main_rect.right() - 1.0, main_rect.top()),
-        ],
-        Stroke::new(1.0_f32, SEAM),
-    );
-}
-
-fn paint_text_button(
+fn show_gear(
     ui: &mut egui::Ui,
     rect: Rect,
-    response: &egui::Response,
-    label: &str,
-    style: ButtonStyle,
+    options_animation: f32,
+    toggle_options: &mut bool,
 ) {
-    let fill = if response.hovered() {
-        style.hover_fill
+    let response = ui.interact(rect, Id::new("v03_options_gear"), Sense::click());
+    *toggle_options |= response.clicked();
+    let open = options_animation > 0.001;
+    let fill = if open {
+        alpha(PINK, 40)
     } else {
-        style.fill
+        Color32::from_rgb(34, 48, 77)
+    };
+    let foreground = if open { PINK_LIGHT } else { HAIR };
+    let border = if open {
+        PINK_LIGHT
+    } else {
+        alpha(HAIR, 85)
     };
     ui.painter().rect(
         rect,
-        Rounding::same(3.0),
+        Rounding::same(11.0),
         fill,
-        Stroke::new(1.0_f32, style.border),
-    );
-    ui.painter().text(
-        rect.center(),
-        egui::Align2::CENTER_CENTER,
-        label,
-        egui::FontId::proportional(style.font_size),
-        style.text,
-    );
-}
-
-fn paint_gear_button(
-    ui: &mut egui::Ui,
-    rect: Rect,
-    response: &egui::Response,
-    panel_animation: f32,
-) {
-    let active = panel_animation > 0.001 || response.hovered();
-    let fill = if panel_animation > 0.001 {
-        PINK_DARK
-    } else {
-        PANEL
-    };
-    let foreground = if active { PINK } else { HAIR };
-    let border = if active { PINK } else { BORDER };
-    ui.painter().rect(
-        rect,
-        Rounding::same(3.0),
-        fill,
-        Stroke::new(1.0_f32, border),
+        Stroke::new(1.0, border),
     );
     paint_gear(
         ui.painter(),
         rect.center(),
-        5.2,
+        10.0,
         foreground,
         fill,
-        gear_angle(panel_animation),
+        options_animation * GEAR_OPEN_ANGLE_DEGREES * std::f32::consts::PI / 180.0,
     );
+}
+
+#[allow(clippy::too_many_lines)]
+fn show_settings_ui(
+    ui: &mut egui::Ui,
+    panel_rect: Rect,
+    view: SettingsView,
+    renderer: &Arc<Mutex<GlassRenderer>>,
+) -> InterfaceActions {
+    let mut actions = InterfaceActions::default();
+    let panel_alpha = (255.0 * view.options_animation.clamp(0.0, 1.0)) as u8;
+    let border = if view.cover_open { RED_BRIGHT } else { PINK };
+    let fill = if view.cover_open {
+        mix(PANEL_LIGHT, RED, 0.10 + view.pulse * 0.08)
+    } else {
+        PANEL_LIGHT
+    };
+    ui.painter().rect(
+        panel_rect,
+        Rounding {
+            nw: 20.0,
+            ne: 20.0,
+            sw: 0.0,
+            se: 0.0,
+        },
+        alpha(fill, panel_alpha),
+        Stroke::new(1.0, alpha(border, panel_alpha)),
+    );
+
+    if view.cover_open && !view.confirming {
+        let beacon_alpha = (35.0 + view.pulse * 80.0) as u8;
+        ui.painter().rect(
+            panel_rect.shrink(2.0),
+            Rounding {
+                nw: 18.0,
+                ne: 18.0,
+                sw: 0.0,
+                se: 0.0,
+            },
+            alpha(RED, beacon_alpha),
+            Stroke::NONE,
+        );
+    }
+
+    let header_rect = Rect::from_min_size(panel_rect.min, Vec2::new(panel_rect.width(), 44.0));
+    ui.painter().line_segment(
+        [header_rect.left_bottom(), header_rect.right_bottom()],
+        Stroke::new(1.0, alpha(HAIR, 34)),
+    );
+    ui.painter().text(
+        Pos2::new(header_rect.left() + 18.0, header_rect.center().y),
+        egui::Align2::LEFT_CENTER,
+        "Paramètres",
+        egui::FontId::proportional(17.0),
+        WHITE,
+    );
+    let close_rect = Rect::from_center_size(
+        Pos2::new(header_rect.right() - 14.0 - 16.0, header_rect.center().y),
+        Vec2::splat(32.0),
+    );
+    let close_sense = if view.confirming { Sense::hover() } else { Sense::click() };
+    let close_response = ui.interact(close_rect, Id::new("v03_close_settings"), close_sense);
+    actions.close_options = close_response.clicked() && !view.confirming;
+    paint_close_icon(ui, close_rect, MUTED);
+
+    let drag_rect = Rect::from_min_max(header_rect.min, Pos2::new(close_rect.left() - 8.0, header_rect.bottom()));
+    let drag_sense = if view.native_wayland || view.confirming {
+        Sense::hover()
+    } else {
+        Sense::drag()
+    };
+    let drag_response = ui.interact(drag_rect, Id::new("v03_settings_drag"), drag_sense);
+    actions.start_drag = drag_response.drag_started() && !view.native_wayland && !view.confirming;
+
+    let body_x = panel_rect.left() + 18.0;
+    let body_width = panel_rect.width() - 36.0;
+    let always_rect = Rect::from_min_size(
+        Pos2::new(body_x, panel_rect.top() + 60.0),
+        Vec2::new(body_width, 42.0),
+    );
+    ui.painter().text(
+        Pos2::new(always_rect.left(), always_rect.center().y),
+        egui::Align2::LEFT_CENTER,
+        "Toujours au-dessus",
+        egui::FontId::proportional(15.0),
+        TEXT,
+    );
+    let toggle_rect = Rect::from_center_size(
+        Pos2::new(always_rect.right() - 24.0, always_rect.center().y),
+        Vec2::new(48.0, 28.0),
+    );
+    let toggle_sense = if view.confirming { Sense::hover() } else { Sense::click() };
+    let toggle_response = ui.interact(toggle_rect, Id::new("v03_always_on_top_switch"), toggle_sense);
+    if toggle_response.clicked() && !view.confirming {
+        actions.always_on_top = Some(!view.always_on_top);
+    }
+    paint_toggle(ui, toggle_rect, view.always_on_top, view.toggle_animation);
+
+    ui.painter().text(
+        Pos2::new(body_x, panel_rect.top() + 114.0),
+        egui::Align2::LEFT_TOP,
+        "Mode d’affichage",
+        egui::FontId::proportional(12.0),
+        MUTED,
+    );
+    let mode_rect = Rect::from_min_size(
+        Pos2::new(body_x, panel_rect.top() + 135.0),
+        Vec2::new(body_width, 46.0),
+    );
+    show_mode_switch(ui, mode_rect, view, &mut actions);
+
+    let separator_y = panel_rect.top() + 193.0;
+    ui.painter().line_segment(
+        [Pos2::new(body_x, separator_y), Pos2::new(body_x + body_width, separator_y)],
+        Stroke::new(1.0, alpha(HAIR, 34)),
+    );
+    ui.painter().text(
+        Pos2::new(body_x, panel_rect.top() + 206.0),
+        egui::Align2::LEFT_TOP,
+        "Reset sécurisé",
+        egui::FontId::proportional(15.0),
+        TEXT,
+    );
+    ui.painter().text(
+        Pos2::new(body_x, panel_rect.top() + 228.0),
+        egui::Align2::LEFT_TOP,
+        "Ouvre la protection avant d’accéder au bouton.",
+        egui::FontId::proportional(12.0),
+        MUTED,
+    );
+
+    show_reset_assembly(ui, panel_rect, body_x, body_width, view, renderer, &mut actions);
+    actions
+}
+
+fn show_mode_switch(
+    ui: &mut egui::Ui,
+    rect: Rect,
+    view: SettingsView,
+    actions: &mut InterfaceActions,
+) {
+    ui.painter().rect(
+        rect,
+        Rounding::same(12.0),
+        alpha(INK, 136),
+        Stroke::new(1.0, alpha(HAIR, 46)),
+    );
+    let inner = rect.shrink2(Vec2::new(5.0, 5.0));
+    let gap = 4.0;
+    let button_width = (inner.width() - gap) * 0.5;
+    for (index, mode) in [DisplayMode::Compact, DisplayMode::Normal].into_iter().enumerate() {
+        let button_rect = Rect::from_min_size(
+            Pos2::new(inner.left() + index as f32 * (button_width + gap), inner.top()),
+            Vec2::new(button_width, inner.height()),
+        );
+        let sense = if view.confirming { Sense::hover() } else { Sense::click() };
+        let response = ui.interact(
+            button_rect,
+            Id::new(("v03_mode", index)),
+            sense,
+        );
+        if response.clicked() && !view.confirming {
+            actions.mode = Some(mode);
+        }
+        let active = view.mode == mode;
+        if active {
+            ui.painter().rect(
+                button_rect,
+                Rounding::same(8.0),
+                alpha(BLUE, 36),
+                Stroke::new(1.0, BLUE),
+            );
+        }
+        ui.painter().text(
+            button_rect.center(),
+            egui::Align2::CENTER_CENTER,
+            if mode == DisplayMode::Compact { "Compact" } else { "Normal" },
+            egui::FontId::proportional(14.0),
+            if active { WHITE } else { MUTED },
+        );
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+fn show_reset_assembly(
+    ui: &mut egui::Ui,
+    panel_rect: Rect,
+    body_x: f32,
+    body_width: f32,
+    view: SettingsView,
+    renderer: &Arc<Mutex<GlassRenderer>>,
+    actions: &mut InterfaceActions,
+) {
+    let stage_rect = Rect::from_min_size(
+        Pos2::new(body_x, panel_rect.top() + 303.0),
+        Vec2::new(body_width, 74.0),
+    );
+    let cover_rect = stage_rect.expand(10.0);
+    let reset_sense = if view.cover_open && !view.confirming {
+        Sense::click()
+    } else {
+        Sense::hover()
+    };
+    let reset_response = ui.interact(stage_rect, Id::new("v03_reset_button"), reset_sense);
+    if reset_response.clicked() && view.cover_open && !view.confirming {
+        actions.request_reset = true;
+    }
+    let pulse_alpha = (136.0 + view.pulse * 119.0) as u8;
+    let reset_fill = if view.cover_open {
+        mix(RED, RED_BRIGHT, 0.35 + view.pulse * 0.35)
+    } else {
+        Color32::from_rgb(63, 20, 32)
+    };
+    ui.painter().rect(
+        stage_rect,
+        Rounding::same(13.0),
+        reset_fill,
+        Stroke::new(
+            2.0,
+            if view.cover_open {
+                alpha(PINK_LIGHT, pulse_alpha)
+            } else {
+                Color32::from_rgb(127, 29, 45)
+            },
+        ),
+    );
+    ui.painter().text(
+        stage_rect.center(),
+        egui::Align2::CENTER_CENTER,
+        "⏻  RESET",
+        egui::FontId::proportional(20.0),
+        if view.cover_open { WHITE } else { Color32::from_rgb(232, 163, 173) },
+    );
+
+    // La rotation peut sortir largement du rectangle fermé : le callback couvre
+    // toute la viewport pour ne pas couper le couvercle pendant son ouverture.
+    let callback_rect = ui.max_rect();
+    let callback_renderer = Arc::clone(renderer);
+    let callback = egui_glow::CallbackFn::new(move |info, painter| {
+        rendering::lock_renderer(&callback_renderer).paint_cover(
+            painter.gl(),
+            &info,
+            cover_rect,
+            view.cover_angle.to_radians(),
+        );
+    });
+    ui.painter().add(egui::PaintCallback {
+        rect: callback_rect,
+        callback: Arc::new(callback),
+    });
+
+    paint_hinge(ui, stage_rect, true);
+    paint_hinge(ui, stage_rect, false);
+
+    let stem_rect = Rect::from_min_size(
+        Pos2::new(stage_rect.center().x - 1.5, stage_rect.bottom() + 17.0),
+        Vec2::new(3.0, 15.0),
+    );
+    ui.painter().rect_filled(stem_rect, 0.0, METAL);
+    let button_rect = Rect::from_min_size(
+        Pos2::new(stage_rect.center().x - 66.0, stem_rect.bottom()),
+        Vec2::new(132.0, 46.0),
+    );
+    let button_sense = if view.confirming { Sense::hover() } else { Sense::click() };
+    let button_response = ui.interact(button_rect, Id::new("v03_open_here"), button_sense);
+    if button_response.clicked() && !view.confirming {
+        actions.toggle_cover = true;
+    }
+    let button_fill = if view.cover_open {
+        Color32::from_rgb(51, 65, 85)
+    } else {
+        Color32::from_rgb(226, 232, 240)
+    };
+    ui.painter().rect(
+        button_rect,
+        Rounding::same(8.0),
+        button_fill,
+        Stroke::new(1.0, alpha(WHITE, 136)),
+    );
+    ui.painter().text(
+        button_rect.center() + Vec2::new(0.0, if view.cover_open { 3.0 } else { 0.0 }),
+        egui::Align2::CENTER_CENTER,
+        "open here",
+        egui::FontId::proportional(12.0),
+        if view.cover_open { WHITE } else { Color32::from_rgb(15, 23, 42) },
+    );
+}
+
+#[allow(clippy::too_many_arguments)]
+fn show_confirmation_ui(
+    ui: &mut egui::Ui,
+    panel_rect: Rect,
+    value: &mut String,
+    error: Option<&str>,
+    reset_in_flight: bool,
+    renderer: &Arc<Mutex<GlassRenderer>>,
+) -> InterfaceActions {
+    let mut actions = InterfaceActions::default();
+    ui.interact(panel_rect, Id::new("v03_confirmation_blocker"), Sense::click());
+    let callback_renderer = Arc::clone(renderer);
+    let callback = egui_glow::CallbackFn::new(move |info, painter| {
+        rendering::lock_renderer(&callback_renderer).paint_confirmation(
+            painter.gl(),
+            &info,
+            panel_rect,
+        );
+    });
+    ui.painter().add(egui::PaintCallback {
+        rect: panel_rect,
+        callback: Arc::new(callback),
+    });
+
+    let form_rect = Rect::from_center_size(panel_rect.center(), Vec2::new(300.0, 320.0));
+    ui.painter().rect(
+        form_rect,
+        Rounding::same(18.0),
+        PANEL_LIGHT,
+        Stroke::new(1.0, alpha(PINK_LIGHT, 136)),
+    );
+    let content_x = form_rect.left() + 22.0;
+    let content_width = form_rect.width() - 44.0;
+    ui.painter().text(
+        Pos2::new(content_x, form_rect.top() + 22.0),
+        egui::Align2::LEFT_TOP,
+        "RESET SÉCURISÉ",
+        egui::FontId::proportional(12.0),
+        PINK_LIGHT,
+    );
+    ui.painter().text(
+        Pos2::new(content_x, form_rect.top() + 44.0),
+        egui::Align2::LEFT_TOP,
+        "Confirmer le Reset",
+        egui::FontId::proportional(23.0),
+        WHITE,
+    );
+    ui.painter().text(
+        Pos2::new(content_x, form_rect.top() + 90.0),
+        egui::Align2::LEFT_TOP,
+        "Entrez votre nombre de clics",
+        egui::FontId::proportional(15.0),
+        TEXT,
+    );
+
+    let input_rect = Rect::from_min_size(
+        Pos2::new(content_x, form_rect.top() + 120.0),
+        Vec2::new(content_width, 52.0),
+    );
+    ui.painter().rect(
+        input_rect,
+        Rounding::same(11.0),
+        alpha(INK, 204),
+        Stroke::new(
+            2.0,
+            if error.is_some() { RED_BRIGHT } else { BLUE },
+        ),
+    );
+    let input_response = ui.put(
+        input_rect.shrink2(Vec2::new(14.0, 8.0)),
+        egui::TextEdit::singleline(value)
+            .id(Id::new("v03_confirmation_input"))
+            .font(egui::FontId::monospace(24.0))
+            .text_color(WHITE)
+            .horizontal_align(egui::Align::Center)
+            .frame(false)
+            .hint_text("Nombre de clics")
+            .desired_width(input_rect.width() - 28.0),
+    );
+    if input_response.lost_focus() && ui.input(|input| input.key_pressed(egui::Key::Enter)) {
+        actions.confirm_reset = true;
+    }
+
+    let message = error.unwrap_or("La valeur actuelle exacte est requise.");
+    ui.painter().text(
+        Pos2::new(content_x, form_rect.top() + 182.0),
+        egui::Align2::LEFT_TOP,
+        message,
+        egui::FontId::proportional(12.0),
+        if error.is_some() { PINK_LIGHT } else { MUTED },
+    );
+
+    let buttons_y = form_rect.top() + 238.0;
+    let gap = 10.0;
+    let button_width = (content_width - gap) * 0.5;
+    let cancel_rect = Rect::from_min_size(
+        Pos2::new(content_x, buttons_y),
+        Vec2::new(button_width, 42.0),
+    );
+    let confirm_rect = Rect::from_min_size(
+        Pos2::new(cancel_rect.right() + gap, buttons_y),
+        Vec2::new(button_width, 42.0),
+    );
+    let sense = if reset_in_flight { Sense::hover() } else { Sense::click() };
+    let cancel_response = ui.interact(cancel_rect, Id::new("v03_cancel_reset"), sense);
+    let confirm_response = ui.interact(confirm_rect, Id::new("v03_confirm_reset"), sense);
+    actions.cancel_reset = cancel_response.clicked() && !reset_in_flight;
+    actions.confirm_reset |= confirm_response.clicked() && !reset_in_flight;
+    paint_action_button(ui, cancel_rect, "Annuler", PANEL, BORDER, TEXT);
+    paint_action_button(
+        ui,
+        confirm_rect,
+        if reset_in_flight { "…" } else { "Confirmer" },
+        RED,
+        PINK_LIGHT,
+        WHITE,
+    );
+
+    actions
+}
+
+fn paint_action_button(
+    ui: &mut egui::Ui,
+    rect: Rect,
+    label: &str,
+    fill: Color32,
+    border: Color32,
+    text: Color32,
+) {
+    ui.painter().rect(rect, Rounding::same(10.0), fill, Stroke::new(1.0, border));
+    ui.painter().text(
+        rect.center(),
+        egui::Align2::CENTER_CENTER,
+        label,
+        egui::FontId::proportional(14.0),
+        text,
+    );
+}
+
+fn paint_close_icon(ui: &mut egui::Ui, rect: Rect, color: Color32) {
+    let inset = 7.0;
+    ui.painter().line_segment(
+        [
+            rect.min + Vec2::splat(inset),
+            rect.max - Vec2::splat(inset),
+        ],
+        Stroke::new(1.8, color),
+    );
+    ui.painter().line_segment(
+        [
+            Pos2::new(rect.right() - inset, rect.top() + inset),
+            Pos2::new(rect.left() + inset, rect.bottom() - inset),
+        ],
+        Stroke::new(1.8, color),
+    );
+}
+
+fn paint_toggle(ui: &mut egui::Ui, rect: Rect, checked: bool, animation: f32) {
+    ui.painter().rect(
+        rect,
+        Rounding::same(14.0),
+        if checked { alpha(BLUE, 50) } else { TOGGLE_OFF },
+        Stroke::new(1.0, if checked { BLUE } else { BORDER }),
+    );
+    let radius = 10.0;
+    let left_x = rect.left() + 3.0 + radius;
+    let right_x = rect.right() - 3.0 - radius;
+    let center = Pos2::new(lerp(left_x, right_x, animation), rect.center().y);
+    ui.painter().circle_filled(center, radius, if checked { BLUE } else { MUTED });
+}
+
+fn paint_hinge(ui: &mut egui::Ui, stage_rect: Rect, left: bool) {
+    let x = if left {
+        stage_rect.left() + 20.0
+    } else {
+        stage_rect.right() - 62.0
+    };
+    let rect = Rect::from_min_size(
+        Pos2::new(x, stage_rect.top() - 25.0),
+        Vec2::new(42.0, 29.0),
+    );
+    let top = Rect::from_min_size(rect.min + Vec2::new(5.0, 0.0), Vec2::new(32.0, 10.0));
+    let bottom = Rect::from_min_size(
+        Pos2::new(rect.left(), rect.bottom() - 17.0),
+        Vec2::new(42.0, 17.0),
+    );
+    ui.painter().rect(top, Rounding::same(4.0), METAL, Stroke::new(1.0, alpha(WHITE, 85)));
+    ui.painter().rect(
+        bottom,
+        Rounding::same(7.0),
+        Color32::from_rgb(71, 85, 105),
+        Stroke::new(1.0, alpha(WHITE, 102)),
+    );
+    for offset in [12.0, 30.0] {
+        ui.painter().circle_filled(
+            Pos2::new(rect.left() + offset, bottom.top() + 6.0),
+            2.5,
+            Color32::from_rgb(30, 41, 59),
+        );
+    }
+}
+
+#[derive(Clone, Copy)]
+enum GraphicShape {
+    Diamond,
+    Circle,
+    Cross,
+    Square,
+    Blade,
+    Shield,
+    Orbit,
+}
+
+#[derive(Clone, Copy)]
+struct GraphicStyle {
+    accent: Color32,
+    secondary: Color32,
+    symbol: &'static str,
+    shape: GraphicShape,
+}
+
+fn graphic_style(index: usize) -> GraphicStyle {
+    match index % VISUAL_NAMES.len() {
+        0 => GraphicStyle { accent: PINK, secondary: HAIR, symbol: "B", shape: GraphicShape::Diamond },
+        1 => GraphicStyle { accent: Color32::from_rgb(183, 140, 255), secondary: HAIR, symbol: "CS", shape: GraphicShape::Circle },
+        2 => GraphicStyle { accent: PINK_LIGHT, secondary: SKIN, symbol: "PD", shape: GraphicShape::Cross },
+        3 => GraphicStyle { accent: Color32::from_rgb(245, 130, 32), secondary: SKIN, symbol: "S", shape: GraphicShape::Square },
+        4 => GraphicStyle { accent: BLUE, secondary: HAIR, symbol: "É", shape: GraphicShape::Blade },
+        5 => GraphicStyle { accent: PINK, secondary: SKIN, symbol: "F", shape: GraphicShape::Square },
+        6 => GraphicStyle { accent: PINK, secondary: WHITE, symbol: "iWD", shape: GraphicShape::Shield },
+        7 => GraphicStyle { accent: Color32::from_rgb(58, 164, 117), secondary: WHITE, symbol: "✓", shape: GraphicShape::Circle },
+        8 => GraphicStyle { accent: BLUE, secondary: HAIR, symbol: "SP", shape: GraphicShape::Orbit },
+        _ => GraphicStyle { accent: PINK, secondary: HAIR, symbol: "D", shape: GraphicShape::Diamond },
+    }
+}
+
+fn paint_graphic(ui: &mut egui::Ui, rect: Rect, index: usize, animation: f32) {
+    let style = graphic_style(index);
+    let opacity = animation.clamp(0.0, 1.0);
+    let eased = 1.0 - (1.0 - opacity).powi(3);
+    let animated_rect = Rect::from_center_size(
+        rect.center() + Vec2::new(0.0, 7.0 * (1.0 - eased)),
+        rect.size() * (0.97 + 0.03 * eased),
+    );
+    ui.painter().rect(
+        animated_rect,
+        Rounding::same(12.0),
+        alpha(style.accent, 18).gamma_multiply(eased),
+        Stroke::new(1.0, alpha(style.accent, 102).gamma_multiply(eased)),
+    );
+    let icon_rect = Rect::from_min_size(
+        animated_rect.min + Vec2::new(12.0, 7.0),
+        Vec2::splat(46.0),
+    );
+    paint_abstract_graphic(ui, icon_rect, style, eased);
+    let text_x = icon_rect.right() + 12.0;
+    ui.painter().text(
+        Pos2::new(text_x, animated_rect.top() + 17.0),
+        egui::Align2::LEFT_CENTER,
+        VISUAL_NAMES[index % VISUAL_NAMES.len()],
+        egui::FontId::proportional(14.0),
+        WHITE.gamma_multiply(eased),
+    );
+    ui.painter().text(
+        Pos2::new(text_x, animated_rect.top() + 39.0),
+        egui::Align2::LEFT_CENTER,
+        format!("Visuel {} / {}", index % VISUAL_NAMES.len() + 1, VISUAL_NAMES.len()),
+        egui::FontId::proportional(11.0),
+        MUTED.gamma_multiply(eased),
+    );
+}
+
+fn paint_abstract_graphic(ui: &mut egui::Ui, rect: Rect, style: GraphicStyle, opacity: f32) {
+    let opacity = opacity.clamp(0.0, 1.0);
+    let outer = rect.shrink(3.0);
+    let rounding = match style.shape {
+        GraphicShape::Circle | GraphicShape::Orbit => Rounding::same(outer.width() * 0.5),
+        GraphicShape::Shield => Rounding {
+            nw: 14.0,
+            ne: 14.0,
+            sw: 20.0,
+            se: 20.0,
+        },
+        _ => Rounding::same(10.0),
+    };
+    let angle = match style.shape {
+        GraphicShape::Diamond => 45.0_f32.to_radians(),
+        GraphicShape::Blade => -8.0_f32.to_radians(),
+        _ => 0.0,
+    };
+    let points = rounded_rect_points(outer, rounding, angle);
+    paint_gradient_polygon(ui.painter(), &points, outer, style, opacity);
+
+    let inner = rect.shrink(9.0);
+    let inner_stroke = Stroke::new(1.0, alpha(style.secondary, 153).gamma_multiply(opacity));
+    if matches!(style.shape, GraphicShape::Square) {
+        ui.painter().rect(
+            inner,
+            Rounding::same(4.0),
+            Color32::TRANSPARENT,
+            inner_stroke,
+        );
+    } else {
+        ui.painter()
+            .circle_stroke(inner.center(), inner.width() * 0.5, inner_stroke);
+    }
+    if matches!(style.shape, GraphicShape::Orbit) {
+        ui.painter().circle_filled(
+            Pos2::new(rect.right() - 3.5, rect.top() + 10.5),
+            3.5,
+            style.secondary.gamma_multiply(opacity),
+        );
+    }
+    let font_size = if style.symbol.chars().count() > 2 {
+        10.12
+    } else {
+        14.72
+    };
+    let font = egui::FontId::proportional(font_size);
+    ui.painter().text(
+        rect.center() + Vec2::new(0.0, 2.0),
+        egui::Align2::CENTER_CENTER,
+        style.symbol,
+        font.clone(),
+        Color32::BLACK.gamma_multiply(0.8 * opacity),
+    );
+    ui.painter().text(
+        rect.center(),
+        egui::Align2::CENTER_CENTER,
+        style.symbol,
+        font.clone(),
+        style.accent.gamma_multiply(0.35 * opacity),
+    );
+    ui.painter().text(
+        rect.center(),
+        egui::Align2::CENTER_CENTER,
+        style.symbol,
+        font,
+        style.secondary.gamma_multiply(opacity),
+    );
+}
+
+fn paint_gradient_polygon(
+    painter: &egui::Painter,
+    points: &[Pos2],
+    bounds: Rect,
+    style: GraphicStyle,
+    opacity: f32,
+) {
+    if points.len() < 3 {
+        return;
+    }
+    let mut mesh = egui::Mesh::default();
+    mesh.add_colored_vertex(
+        bounds.center(),
+        graphic_gradient_color(bounds.center(), bounds, style, opacity),
+    );
+    for point in points {
+        mesh.add_colored_vertex(*point, graphic_gradient_color(*point, bounds, style, opacity));
+    }
+    for index in 0..points.len() {
+        mesh.add_triangle(
+            0,
+            index as u32 + 1,
+            ((index + 1) % points.len()) as u32 + 1,
+        );
+    }
+    painter.add(egui::Shape::mesh(mesh));
+    painter.add(egui::Shape::Path(egui::epaint::PathShape {
+        points: points.to_vec(),
+        closed: true,
+        fill: Color32::TRANSPARENT,
+        stroke: Stroke::new(2.0, style.accent.gamma_multiply(opacity)),
+    }));
+}
+
+fn graphic_gradient_color(
+    point: Pos2,
+    bounds: Rect,
+    style: GraphicStyle,
+    opacity: f32,
+) -> Color32 {
+    let x = ((point.x - bounds.left()) / bounds.width().max(1.0)).clamp(0.0, 1.0);
+    let y = ((point.y - bounds.top()) / bounds.height().max(1.0)).clamp(0.0, 1.0);
+    let amount = (0.35 * x + 0.65 * y).clamp(0.0, 1.0);
+    let color = mix(style.accent, INK, amount);
+    let alpha = lerp(56.0, 204.0, amount) * opacity;
+    alpha(color, alpha as u8)
+}
+
+fn rounded_rect_points(rect: Rect, rounding: Rounding, angle: f32) -> Vec<Pos2> {
+    let maximum_radius = rect.width().min(rect.height()) * 0.5;
+    let radii = [
+        rounding.nw.clamp(0.0, maximum_radius),
+        rounding.ne.clamp(0.0, maximum_radius),
+        rounding.se.clamp(0.0, maximum_radius),
+        rounding.sw.clamp(0.0, maximum_radius),
+    ];
+    let corners = [
+        (
+            Pos2::new(rect.left() + radii[0], rect.top() + radii[0]),
+            radii[0],
+            180.0,
+        ),
+        (
+            Pos2::new(rect.right() - radii[1], rect.top() + radii[1]),
+            radii[1],
+            270.0,
+        ),
+        (
+            Pos2::new(rect.right() - radii[2], rect.bottom() - radii[2]),
+            radii[2],
+            0.0,
+        ),
+        (
+            Pos2::new(rect.left() + radii[3], rect.bottom() - radii[3]),
+            radii[3],
+            90.0,
+        ),
+    ];
+    let mut points = Vec::with_capacity(28);
+    for (center, radius, start_angle) in corners {
+        if radius <= 0.01 {
+            points.push(center);
+            continue;
+        }
+        for step in 0..=6 {
+            let angle = (start_angle + 90.0 * step as f32 / 6.0).to_radians();
+            points.push(polar(center, radius, angle));
+        }
+    }
+    if angle != 0.0 {
+        let cosine = angle.cos();
+        let sine = angle.sin();
+        for point in &mut points {
+            let offset = *point - rect.center();
+            *point = rect.center()
+                + Vec2::new(
+                    offset.x * cosine - offset.y * sine,
+                    offset.x * sine + offset.y * cosine,
+                );
+        }
+    }
+    points
 }
 
 fn paint_gear(
@@ -1077,168 +1576,66 @@ fn paint_gear(
     painter.circle_filled(center, radius * 0.25, hole_color);
 }
 
-fn paint_switch(ui: &mut egui::Ui, rect: Rect, checked: bool, animation: f32) {
-    let fill = if checked { PINK_DARK } else { TOGGLE_OFF };
-    let border = if checked { PINK } else { BORDER };
-    ui.painter().rect(
-        rect,
-        Rounding::same(rect.height() / 2.0),
-        fill,
-        Stroke::new(1.0_f32, border),
-    );
-    let radius = (rect.height() - 4.0) / 2.0;
-    let left_x = rect.left() + 2.0 + radius;
-    let right_x = rect.right() - 2.0 - radius;
-    let knob_x = left_x + (right_x - left_x) * animation;
-    ui.painter().circle_filled(
-        egui::pos2(knob_x, rect.center().y),
-        radius,
-        if checked { PINK } else { MUTED },
+fn polar(center: Pos2, radius: f32, angle: f32) -> Pos2 {
+    center + Vec2::new(radius * angle.cos(), radius * angle.sin())
+}
+
+fn paint_fitted_total(ui: &mut egui::Ui, rect: Rect, formatted: &str, font_size: f32) {
+    ui.painter().text(
+        rect.center(),
+        egui::Align2::CENTER_CENTER,
+        formatted,
+        egui::FontId::monospace(font_size),
+        WHITE,
     );
 }
 
-fn paint_drag_dots(painter: &egui::Painter, center: Pos2, color: Color32) {
-    for x_offset in [-1.5, 1.5] {
-        for y_offset in [-3.0, 0.0, 3.0] {
-            painter.circle_filled(center + egui::vec2(x_offset, y_offset), 0.55, color);
-        }
-    }
+fn main_rect_at(origin: Pos2, layout: Layout) -> Rect {
+    Rect::from_min_size(origin + layout.main_offset, layout.main_size)
 }
 
-fn paint_dashed_rounded_rect(ui: &mut egui::Ui, rect: Rect) {
-    let painter = ui.painter();
-    let radius = 3.5;
-    painter.rect(
-        rect,
-        Rounding::same(radius),
-        SEAMS,
-        Stroke::new(0.4_f32, SEAM),
-    );
-    let stroke = Stroke::new(0.7_f32, PINK);
-    let mut shapes = Vec::new();
-    egui::Shape::dashed_line_many(
-        &[
-            egui::pos2(rect.left() + radius, rect.top()),
-            egui::pos2(rect.right() - radius, rect.top()),
-        ],
-        stroke,
-        2.0,
-        1.5,
-        &mut shapes,
-    );
-    egui::Shape::dashed_line_many(
-        &[
-            egui::pos2(rect.right(), rect.top() + radius),
-            egui::pos2(rect.right(), rect.bottom() - radius),
-        ],
-        stroke,
-        2.0,
-        1.5,
-        &mut shapes,
-    );
-    egui::Shape::dashed_line_many(
-        &[
-            egui::pos2(rect.right() - radius, rect.bottom()),
-            egui::pos2(rect.left() + radius, rect.bottom()),
-        ],
-        stroke,
-        2.0,
-        1.5,
-        &mut shapes,
-    );
-    egui::Shape::dashed_line_many(
-        &[
-            egui::pos2(rect.left(), rect.bottom() - radius),
-            egui::pos2(rect.left(), rect.top() + radius),
-        ],
-        stroke,
-        2.0,
-        1.5,
-        &mut shapes,
-    );
-    for shape in shapes {
-        painter.add(shape);
-    }
+fn panel_rect_at(origin: Pos2, layout: Layout, options_animation: f32) -> Rect {
+    Rect::from_min_size(
+        origin + layout.panel_offset + Vec2::new(0.0, 12.0 * (1.0 - options_animation)),
+        SETTINGS_SIZE,
+    )
+}
+
+fn viewport_origin(anchor: MainAnchor, layout: Layout) -> Pos2 {
+    Pos2::new(
+        anchor.center_x - layout.viewport_size.x * 0.5,
+        anchor.bottom_y - layout.viewport_size.y,
+    )
 }
 
 fn viewport_rect(ctx: &egui::Context) -> Option<Rect> {
     ctx.input(|input| input.viewport().outer_rect.or(input.viewport().inner_rect))
 }
 
-fn panel_height_for_viewport(
-    available_height: f32,
-    panel_animation: f32,
-    native_wayland: bool,
-) -> f32 {
-    let panel_animation = panel_animation.clamp(0.0, 1.0);
-    if native_wayland {
-        (available_height.max(0.0) - MIN_MAIN_HEIGHT).clamp(0.0, OPTIONS_HEIGHT) * panel_animation
+fn window_level(always_on_top: bool) -> WindowLevel {
+    if always_on_top {
+        WindowLevel::AlwaysOnTop
     } else {
-        OPTIONS_HEIGHT * panel_animation
+        WindowLevel::Normal
     }
 }
 
-#[cfg(test)]
-fn interface_rects(origin: Pos2, panel_height: f32) -> (Rect, Rect, Rect) {
-    let panel_height = panel_height.clamp(0.0, OPTIONS_HEIGHT);
-    interface_rects_within(origin, panel_height, WIDGET_HEIGHT + panel_height)
+fn sanitize_confirmation_value(value: &str) -> String {
+    value
+        .chars()
+        .filter(|character| character.is_ascii_digit())
+        .collect()
 }
 
-fn interface_rects_within(
-    origin: Pos2,
-    requested_panel_height: f32,
-    available_height: f32,
-) -> (Rect, Rect, Rect) {
-    let available_height = available_height.max(0.0);
-    let requested_panel_height = requested_panel_height.clamp(0.0, OPTIONS_HEIGHT);
-    let maximum_panel_height = (available_height - MIN_MAIN_HEIGHT).clamp(0.0, OPTIONS_HEIGHT);
-    let panel_height = requested_panel_height.min(maximum_panel_height);
-    let main_height = (available_height - panel_height).clamp(0.0, WIDGET_HEIGHT);
-    let full_height = panel_height + main_height;
-    let full_origin = egui::pos2(
-        origin.x,
-        origin.y + (available_height - full_height).max(0.0),
-    );
-    let full_rect = Rect::from_min_size(full_origin, egui::vec2(WIDGET_WIDTH, full_height));
-    let panel_rect = Rect::from_min_size(full_origin, egui::vec2(WIDGET_WIDTH, panel_height));
-    let main_rect = Rect::from_min_size(
-        full_origin + egui::vec2(0.0, panel_height),
-        egui::vec2(WIDGET_WIDTH, main_height),
-    );
-    (full_rect, panel_rect, main_rect)
+fn confirmation_matches(value: &str, total: u64) -> bool {
+    !value.is_empty() && value.parse::<u64>() == Ok(total)
 }
 
-fn main_top_from_viewport(viewport_top: f32, applied_panel_height: f32) -> f32 {
-    viewport_top + applied_panel_height
-}
-
-fn viewport_top_for_main(main_top: f32, panel_height: f32) -> f32 {
-    main_top - panel_height
-}
-
-fn panel_is_animating(value: f32) -> bool {
-    value > 0.0 && value < 1.0
-}
-
-fn panel_drag_sense(value: f32) -> Sense {
-    if panel_is_animating(value) {
-        Sense::hover()
-    } else {
-        Sense::drag()
-    }
-}
-
-fn smoothstep(value: f32) -> f32 {
-    let value = value.clamp(0.0, 1.0);
-    value * value * (3.0 - 2.0 * value)
-}
-
-fn gear_angle(panel_animation: f32) -> f32 {
-    panel_animation * GEAR_OPEN_ANGLE_DEGREES * std::f32::consts::PI / 180.0
-}
-
-fn polar(center: Pos2, radius: f32, angle: f32) -> Pos2 {
-    center + Vec2::new(radius * angle.cos(), radius * angle.sin())
+fn fitted_font_size(text: &str, max_width: f32, preferred_size: f32) -> f32 {
+    let estimated_width_at_one_px = text.chars().count().max(1) as f32 * 0.6;
+    (max_width / estimated_width_at_one_px)
+        .floor()
+        .clamp(12.0, preferred_size)
 }
 
 fn format_total(total: u64) -> String {
@@ -1253,20 +1650,6 @@ fn format_total(total: u64) -> String {
     formatted
 }
 
-fn window_level(always_on_top: bool) -> WindowLevel {
-    if always_on_top {
-        WindowLevel::AlwaysOnTop
-    } else {
-        WindowLevel::Normal
-    }
-}
-
-fn lock_shared(shared: &Arc<Mutex<SharedState>>) -> MutexGuard<'_, SharedState> {
-    shared
-        .lock()
-        .unwrap_or_else(|poisoned| poisoned.into_inner())
-}
-
 fn shorten(text: &str, maximum: usize) -> String {
     let mut chars = text.chars();
     let shortened: String = chars.by_ref().take(maximum).collect();
@@ -1277,135 +1660,120 @@ fn shorten(text: &str, maximum: usize) -> String {
     }
 }
 
+fn lerp(first: f32, second: f32, value: f32) -> f32 {
+    first + (second - first) * value
+}
+
+fn alpha(color: Color32, alpha: u8) -> Color32 {
+    let color = color.to_opaque();
+    Color32::from_rgba_unmultiplied(color.r(), color.g(), color.b(), alpha)
+}
+
+fn mix(first: Color32, second: Color32, amount: f32) -> Color32 {
+    let amount = amount.clamp(0.0, 1.0);
+    let a = first.to_opaque().to_array();
+    let b = second.to_opaque().to_array();
+    Color32::from_rgba_unmultiplied(
+        lerp(a[0] as f32, b[0] as f32, amount) as u8,
+        lerp(a[1] as f32, b[1] as f32, amount) as u8,
+        lerp(a[2] as f32, b[2] as f32, amount) as u8,
+        255,
+    )
+}
+
+fn lock_shared(shared: &Arc<Mutex<SharedState>>) -> MutexGuard<'_, SharedState> {
+    shared
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
 
     #[test]
-    fn dimensions_match_the_validated_mockup() {
-        assert_eq!(WIDGET_WIDTH, 168.0);
-        assert_eq!(WIDGET_WIDTH, 252.0 * 2.0 / 3.0);
-        assert_eq!(WIDGET_HEIGHT, (72.0_f32 * 1.33).round());
-        assert_eq!(WIDGET_HEIGHT, 96.0);
-        assert_eq!(OPTIONS_HEIGHT, 112.0);
-        assert_eq!(OPEN_HEIGHT, 208.0);
+    fn validated_dimensions_are_exact() {
+        assert_eq!(NORMAL_SIZE, Vec2::new(360.0, 202.0));
+        assert_eq!(COMPACT_SIZE, Vec2::new(250.0, 80.0));
+        assert_eq!(SETTINGS_SIZE, Vec2::new(360.0, 560.0));
+        assert_eq!(GEAR_SIZE, 38.0);
+        assert_eq!(COMPACT_TEXT_WIDTH, 172.0);
+        assert_eq!(VISUAL_INTERVAL, 2_000);
     }
 
     #[test]
-    fn normal_mode_scales_every_dimension_by_25_percent() {
-        assert_eq!(UI_ZOOM, 1.25);
-        assert_eq!(WIDGET_WIDTH * UI_ZOOM, 210.0);
-        assert_eq!(WIDGET_HEIGHT * UI_ZOOM, 120.0);
-        assert_eq!(OPTIONS_HEIGHT * UI_ZOOM, 140.0);
-        assert_eq!(OPEN_HEIGHT * UI_ZOOM, 260.0);
+    fn closed_layouts_match_the_mockup() {
+        let normal = Layout::compute(1.0, false);
+        assert_eq!(normal.viewport_size, NORMAL_SIZE);
+        assert_eq!(normal.main_size, NORMAL_SIZE);
+        assert_eq!(normal.main_offset, Vec2::ZERO);
+        let compact = Layout::compute(0.0, false);
+        assert_eq!(compact.viewport_size, COMPACT_SIZE);
+        assert_eq!(compact.main_size, COMPACT_SIZE);
     }
 
     #[test]
-    fn closed_layout_contains_only_the_main_window() {
-        let (full, panel, main) = interface_rects(egui::pos2(500.0, 400.0), 0.0);
-        assert_eq!(full, main);
-        assert_eq!(full.width(), WIDGET_WIDTH);
-        assert_eq!(full.height(), WIDGET_HEIGHT);
-        assert_eq!(panel.height(), 0.0);
-    }
-
-    #[test]
-    fn open_layout_is_attached_above_with_the_same_width() {
-        let (full, panel, main) = interface_rects(egui::pos2(500.0, 288.0), OPTIONS_HEIGHT);
-        assert_eq!(full.height(), OPEN_HEIGHT);
-        assert_eq!(panel.width(), main.width());
-        assert_eq!(panel.bottom(), main.top());
-        assert_eq!(main.height(), WIDGET_HEIGHT);
-        assert_eq!(full.bottom(), main.bottom());
-    }
-
-    #[test]
-    fn reduced_layout_preserves_the_counter_and_options_header() {
-        let (full, panel, main) =
-            interface_rects_within(egui::pos2(500.0, 304.0), OPTIONS_HEIGHT, 96.0);
-        assert_eq!(full.height(), 96.0);
-        assert_eq!(panel.height(), 42.0);
-        assert_eq!(main.height(), MIN_MAIN_HEIGHT);
-        assert_eq!(main.height(), 54.0);
-        assert!(panel.height() >= 17.0);
-        assert_eq!(panel.bottom(), main.top());
-        assert_eq!(full.bottom(), 400.0);
-        assert_eq!(main.bottom(), full.bottom());
-    }
-
-    #[test]
-    fn native_wayland_panel_uses_the_full_animation_range() {
-        assert_eq!(panel_height_for_viewport(96.0, 0.0, true), 0.0);
-        assert_eq!(panel_height_for_viewport(96.0, 0.5, true), 21.0);
-        assert_eq!(panel_height_for_viewport(96.0, 1.0, true), 42.0);
-        assert_eq!(panel_height_for_viewport(40.0, 1.0, true), 0.0);
-        assert_eq!(panel_height_for_viewport(96.0, 0.5, false), 56.0);
-
-        let (_, panel, main) = interface_rects_within(
-            egui::pos2(500.0, 304.0),
-            panel_height_for_viewport(96.0, 0.5, true),
-            96.0,
-        );
-        assert_eq!(panel.height(), 21.0);
-        assert_eq!(main.height(), 75.0);
-    }
-
-    #[test]
-    fn adaptive_layout_never_exceeds_the_real_viewport() {
-        for available_height in [0.0, 20.0, 53.0, 54.0, 80.0, 96.0, 150.0, 208.0, 260.0] {
-            for requested_panel in [0.0, 56.0, OPTIONS_HEIGHT] {
-                let origin = egui::pos2(500.0, 300.0);
-                let (full, panel, main) =
-                    interface_rects_within(origin, requested_panel, available_height);
-                assert!(full.height() <= available_height + 0.001);
-                assert!(panel.height() <= requested_panel + 0.001);
-                assert!(main.height() <= WIDGET_HEIGHT);
-                assert!((full.bottom() - (origin.y + available_height)).abs() < 0.001);
-                assert_eq!(main.bottom(), full.bottom());
-                if available_height >= MIN_MAIN_HEIGHT {
-                    assert!(main.height() >= MIN_MAIN_HEIGHT - 0.001);
-                }
-            }
+    fn open_layouts_keep_the_main_window_anchored() {
+        for mode_animation in [0.0, 1.0] {
+            let closed = Layout::compute(mode_animation, false);
+            let opened = Layout::compute(mode_animation, true);
+            let closed_origin = Pos2::new(500.0, 400.0);
+            let closed_main = main_rect_at(closed_origin, closed);
+            let anchor = MainAnchor {
+                center_x: closed_main.center().x,
+                bottom_y: closed_main.bottom(),
+            };
+            let opened_origin = viewport_origin(anchor, opened);
+            let opened_main = main_rect_at(opened_origin, opened);
+            assert_eq!(opened_main, closed_main);
+            assert_eq!(opened.viewport_size.x, 360.0);
+            assert_eq!(opened.viewport_size.y, closed.main_size.y + 560.0);
         }
     }
 
     #[test]
-    fn viewport_animation_preserves_the_main_anchor() {
-        let main_top = main_top_from_viewport(344.0, 56.0);
-        assert_eq!(main_top, 400.0);
-        assert_eq!(viewport_top_for_main(main_top, OPTIONS_HEIGHT), 288.0);
-        assert_eq!(viewport_top_for_main(main_top, 0.0), 400.0);
+    fn compact_panel_overflows_fifty_five_pixels_on_each_side() {
+        let layout = Layout::compute(0.0, true);
+        assert_eq!(layout.viewport_size, Vec2::new(360.0, 640.0));
+        assert_eq!(layout.main_offset, Vec2::new(55.0, 560.0));
+        assert_eq!(layout.panel_offset, Vec2::ZERO);
+        assert_eq!(layout.main_offset.x, 55.0);
+        assert_eq!(layout.viewport_size.x - layout.main_offset.x - layout.main_size.x, 55.0);
     }
 
     #[test]
-    fn animation_and_gear_rotation_have_soft_endpoints() {
-        assert_eq!(smoothstep(0.0), 0.0);
-        assert_eq!(smoothstep(0.5), 0.5);
-        assert_eq!(smoothstep(1.0), 1.0);
-        assert!(!panel_is_animating(0.0));
-        assert!(panel_is_animating(0.5));
-        assert!(!panel_is_animating(1.0));
-        assert_eq!(gear_angle(0.0), 0.0);
-        assert!((gear_angle(1.0) - 35.0_f32.to_radians()).abs() < 0.000_001);
-    }
-
-    #[test]
-    fn totals_use_french_thousands_groups() {
+    fn totals_use_french_thousands_groups_and_fit() {
         assert_eq!(format_total(0), "0");
         assert_eq!(format_total(12_847), "12\u{202f}847");
-        assert_eq!(format_total(1_000_000), "1\u{202f}000\u{202f}000");
+        assert_eq!(format_total(123_456_789), "123\u{202f}456\u{202f}789");
+        assert!(fitted_font_size(&format_total(123_456_789), COMPACT_TEXT_WIDTH, 44.0) >= 12.0);
+        assert_eq!(fitted_font_size("0", COMPACT_TEXT_WIDTH, 44.0), 44.0);
     }
 
     #[test]
-    fn reset_uses_emergency_colors() {
-        assert_eq!(RESET_BUTTON_STYLE.fill, Color32::from_rgb(200, 40, 60));
-        assert_eq!(RESET_BUTTON_STYLE.border, Color32::from_rgb(255, 126, 146));
-        assert_eq!(RESET_BUTTON_STYLE.text, WHITE);
+    fn reset_confirmation_requires_the_exact_current_total() {
+        assert_eq!(sanitize_confirmation_value("12a-3 4"), "1234");
+        assert!(confirmation_matches("12345", 12_345));
+        assert!(confirmation_matches("00123", 123));
+        assert!(!confirmation_matches("", 0));
+        assert!(!confirmation_matches("123", 124));
+        assert!(!confirmation_matches("18446744073709551616", u64::MAX));
+        assert!(!confirmation_matches("12x", 12));
     }
 
     #[test]
     fn always_on_top_maps_to_the_native_window_level() {
         assert_eq!(window_level(true), WindowLevel::AlwaysOnTop);
         assert_eq!(window_level(false), WindowLevel::Normal);
+    }
+
+    #[test]
+    fn all_ten_abstract_graphics_have_styles() {
+        for index in 0..VISUAL_NAMES.len() {
+            let style = graphic_style(index);
+            assert!(!style.symbol.is_empty());
+            assert!(!VISUAL_NAMES[index].is_empty());
+        }
+        assert_eq!(graphic_style(10).symbol, graphic_style(0).symbol);
     }
 }

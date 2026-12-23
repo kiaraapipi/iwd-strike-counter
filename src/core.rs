@@ -1,6 +1,7 @@
 use thiserror::Error;
 
 pub const FORMAT_VERSION: u16 = 1;
+pub const VISUAL_INTERVAL: u64 = 2_000;
 pub const VISUAL_NAMES: [&str; 10] = [
     "Béret",
     "Counter Spell",
@@ -83,7 +84,7 @@ pub const fn milestone_for_total(total: u64) -> Option<Milestone> {
 }
 
 pub const fn visual_index(total: u64) -> usize {
-    ((total / 10_000) % 10) as usize
+    ((total / VISUAL_INTERVAL) % VISUAL_NAMES.len() as u64) as usize
 }
 
 pub const fn visual_name(total: u64) -> &'static str {
@@ -173,15 +174,19 @@ mod tests {
     #[test]
     fn visual_cycle_matches_the_validated_boundaries() {
         assert_eq!(visual_index(0), 0);
-        assert_eq!(visual_index(9_999), 0);
-        assert_eq!(visual_index(10_000), 1);
-        assert_eq!(visual_name(10_000), "Counter Spell");
-        assert_eq!(visual_index(89_999), 8);
-        assert_eq!(visual_index(90_000), 9);
-        assert_eq!(visual_name(90_000), "Delicia");
-        assert_eq!(visual_index(99_999), 9);
-        assert_eq!(visual_index(100_000), 0);
-        assert_eq!(visual_name(100_000), "Béret");
+        assert_eq!(visual_index(1_999), 0);
+        assert_eq!(visual_index(2_000), 1);
+        assert_eq!(visual_name(2_000), "Counter Spell");
+        assert_eq!(visual_index(15_999), 7);
+        assert_eq!(visual_index(16_000), 8);
+        assert_eq!(visual_index(17_999), 8);
+        assert_eq!(visual_index(18_000), 9);
+        assert_eq!(visual_name(18_000), "Delicia");
+        assert_eq!(visual_index(19_999), 9);
+        assert_eq!(visual_index(20_000), 0);
+        assert_eq!(visual_name(20_000), "Béret");
+        assert_eq!(milestone_for_total(2_000), Some(Milestone::Every1000));
+        assert_eq!(milestone_for_total(10_000), Some(Milestone::Every10000));
     }
 
     #[test]

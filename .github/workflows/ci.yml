@@ -109,7 +109,7 @@ jobs:
           test -n "$version"
           binary=target/release/iwd-clicker-counter
           "$binary" --help | tee "$RUNNER_TEMP/help-linux.log"
-          grep -F "iWD Clicker Counter ${version}" "$RUNNER_TEMP/help-linux.log"
+          grep -F "iWD Strike Counter ${version}" "$RUNNER_TEMP/help-linux.log"
           grep -F "300, 5 min" "$RUNNER_TEMP/help-linux.log"
           python3 scripts/package_test_release.py \
             --version "$version" \
@@ -195,7 +195,7 @@ jobs:
           test -n "$version"
           binary=target/release/iwd-clicker-counter.exe
           "$binary" --help | tee "$RUNNER_TEMP/help-windows.log"
-          grep -F "iWD Clicker Counter ${version}" "$RUNNER_TEMP/help-windows.log"
+          grep -F "iWD Strike Counter ${version}" "$RUNNER_TEMP/help-windows.log"
           grep -F "300, 5 min" "$RUNNER_TEMP/help-windows.log"
           python3 scripts/package_test_release.py \
             --version "$version" \
