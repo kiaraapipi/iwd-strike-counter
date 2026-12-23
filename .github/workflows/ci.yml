@@ -279,12 +279,14 @@ jobs:
         run: |
           set -o pipefail
           {
-            cargo +stable update --config 'resolver.incompatible-rust-versions="fallback"'
+            curl -fsSL https://raw.githubusercontent.com/emilk/egui/0.27.2/Cargo.lock -o Cargo.lock
+            printf '%s  %s\n' '1391b9ebf25ae2f623695c5987400427f45753c34edf7edf1f0e9688bdba63cd' 'Cargo.lock' | sha256sum -c -
+            cargo +stable metadata --config 'resolver.incompatible-rust-versions="fallback"' --format-version 1 > /tmp/iwd-metadata.json
             if grep -q '^version = 4$' Cargo.lock; then
               sed -i '0,/^version = 4$/s//version = 3/' Cargo.lock
             fi
             cargo +stable metadata --locked --format-version 1 > /tmp/iwd-metadata.json
-            python3 scripts/check_msrv_metadata.py /tmp/iwd-metadata.json
+            python3 scripts/check_msrv_metadata.py /tmp/iwd-metadata.json --fail
             git config user.name 'github-actions[bot]'
             git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
             git checkout -B ci/v0.3-msrv-20261223
