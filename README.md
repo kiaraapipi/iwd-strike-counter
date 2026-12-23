@@ -1,10 +1,12 @@
-# iWD Clicker Counter : portage Linux et Windows 0.1.0
+# iWD Clicker Counter : candidate de test Linux et Windows 0.1.0-test.1
 
 ## Statut honnête
 
 Ce projet a été écrit dans un environnement Linux sans compilateur Rust, sans session graphique et sans périphériques d’entrée exposés. **La copie locale n’a donc pas été compilée ni exécutée.** En revanche, la CI GitHub Actions a réussi les tests, Clippy et les compilations en mode release Linux et Windows sur le commit `e137b19b7b5b024ca78f1e346011fddb028775f7`. Son job Format a signalé deux différences `rustfmt`, corrigées dans le commit suivant. Les preuves et les checks de la tête finale sont consignés dans `tests/VALIDATION-CI.md` et dans la [PR #4](https://github.com/kiaraapipi/iwd-strike-counter/pull/4), sans confondre compilation automatique et validation interactive.
 
 Le passage du défaut à 300 secondes (5 minutes) est documenté dans la [PR #5](https://github.com/kiaraapipi/iwd-strike-counter/pull/5), avec ses checks CI.
+
+Cette branche prépare la candidate `0.1.0-test.1` depuis `develop` au commit `67fbe1ca108c038754636d67cf3921e3e3ca456b`. Les exécutables et leurs ZIP versionnés sont produits comme artefacts GitHub Actions, avec leurs empreintes SHA-256. Les instructions de téléchargement, de vérification et de test sont dans [RELEASE-NOTES-0.1.0-test.1.md](RELEASE-NOTES-0.1.0-test.1.md). Les binaires ne sont ni signés ni validés interactivement.
 
 Ce jalon écrit un backend Linux `evdev` et un backend Windows `WH_MOUSE_LL`. Ce n’est ni la V1 finale, ni un paquet AppImage, ni une version Windows validée.
 
@@ -168,4 +170,4 @@ src/main.rs               configuration et assemblage
 
 ## 6. Prochaine étape
 
-Valider sur les machines réelles les doubles-clics à exactement +2, le filtrage Windows des clics injectés et la limite Linux documentée, puis choisir ensemble une version à tester. Aucun ZIP n’est publié à ce stade.
+Télécharger les artefacts de la candidate `0.1.0-test.1` depuis le run de la pull request de release, vérifier leurs empreintes puis exécuter les protocoles interactifs Linux et Windows. La pull request reste en draft pendant ces validations. Aucun exécutable n’est stocké dans le dépôt.

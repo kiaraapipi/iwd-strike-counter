@@ -88,6 +88,40 @@ jobs:
             cargo clippy --all-targets -- -D warnings &&
             cargo build --release
           } 2>&1 | tee "$RUNNER_TEMP/checks.log"
+      - name: Package Linux test release
+        id: package
+        if: >-
+          github.event_name == 'pull_request' &&
+          startsWith(github.event.pull_request.head.ref, 'release/') &&
+          steps.checks.outcome == 'success'
+        shell: bash
+        run: |
+          set -euo pipefail
+          version=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -n 1 | tr -d '\r')
+          test -n "$version"
+          binary=target/release/iwd-clicker-counter
+          "$binary" --help | tee "$RUNNER_TEMP/help-linux.log"
+          grep -F "iWD Clicker Counter ${version}" "$RUNNER_TEMP/help-linux.log"
+          grep -F "300, 5 min" "$RUNNER_TEMP/help-linux.log"
+          python3 scripts/package_test_release.py \
+            --version "$version" \
+            --platform linux \
+            --binary "$binary" \
+            --output-dir dist
+          echo "stem=iwd-strike-counter-${version}-linux-x86_64" >> "$GITHUB_OUTPUT"
+      - name: Upload Linux test release
+        if: >-
+          github.event_name == 'pull_request' &&
+          startsWith(github.event.pull_request.head.ref, 'release/') &&
+          steps.package.outcome == 'success'
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ steps.package.outputs.stem }}-files
+          path: |
+            dist/${{ steps.package.outputs.stem }}.zip
+            dist/${{ steps.package.outputs.stem }}.zip.sha256
+          if-no-files-found: error
+          retention-days: 30
       - name: Comment failure log on PR
         if: always() && steps.checks.outcome == 'failure' && github.event_name == 'pull_request'
         shell: bash
@@ -134,6 +168,40 @@ jobs:
             cargo clippy --all-targets -- -D warnings &&
             cargo build --release
           } 2>&1 | tee "$RUNNER_TEMP/checks.log"
+      - name: Package Windows test release
+        id: package
+        if: >-
+          github.event_name == 'pull_request' &&
+          startsWith(github.event.pull_request.head.ref, 'release/') &&
+          steps.checks.outcome == 'success'
+        shell: bash
+        run: |
+          set -euo pipefail
+          version=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -n 1 | tr -d '\r')
+          test -n "$version"
+          binary=target/release/iwd-clicker-counter.exe
+          "$binary" --help | tee "$RUNNER_TEMP/help-windows.log"
+          grep -F "iWD Clicker Counter ${version}" "$RUNNER_TEMP/help-windows.log"
+          grep -F "300, 5 min" "$RUNNER_TEMP/help-windows.log"
+          python3 scripts/package_test_release.py \
+            --version "$version" \
+            --platform windows \
+            --binary "$binary" \
+            --output-dir dist
+          echo "stem=iwd-strike-counter-${version}-windows-x86_64" >> "$GITHUB_OUTPUT"
+      - name: Upload Windows test release
+        if: >-
+          github.event_name == 'pull_request' &&
+          startsWith(github.event.pull_request.head.ref, 'release/') &&
+          steps.package.outcome == 'success'
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ steps.package.outputs.stem }}-files
+          path: |
+            dist/${{ steps.package.outputs.stem }}.zip
+            dist/${{ steps.package.outputs.stem }}.zip.sha256
+          if-no-files-found: error
+          retention-days: 30
       - name: Comment failure log on PR
         if: always() && steps.checks.outcome == 'failure' && github.event_name == 'pull_request'
         shell: bash
