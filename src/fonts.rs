@@ -59,10 +59,9 @@ pub fn definitions() -> FontDefinitions {
 
     // Tout texte non explicite reste en Lato Regular, y compris les anciens
     // appels Monospace. Les quatre graisses nommées sont utilisées par font().
-    definitions.families.insert(
-        FontFamily::Proportional,
-        vec![REGULAR.to_owned()],
-    );
+    definitions
+        .families
+        .insert(FontFamily::Proportional, vec![REGULAR.to_owned()]);
     definitions
         .families
         .insert(FontFamily::Monospace, vec![REGULAR.to_owned()]);

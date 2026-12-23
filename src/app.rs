@@ -891,14 +891,7 @@ fn show_settings_ui(
         Vec2::new(0.0, -14.0),
     );
     if view.cover_open {
-        paint_control_shadow(
-            ui,
-            panel_rect,
-            rounding,
-            alpha(RED, 0x66),
-            42.0,
-            Vec2::ZERO,
-        );
+        paint_control_shadow(ui, panel_rect, rounding, alpha(RED, 0x66), 42.0, Vec2::ZERO);
     } else {
         paint_control_shadow(
             ui,
@@ -935,7 +928,7 @@ fn show_settings_ui(
             },
         ],
         base_radial,
-        Stroke::new(1.0, border),
+        Stroke::new(1.0_f32, border),
     );
 
     if view.cover_open && !view.confirming {
@@ -968,14 +961,7 @@ fn show_settings_ui(
             }),
             Stroke::NONE,
         );
-        paint_inner_shadow(
-            ui,
-            panel_rect,
-            rounding,
-            alpha(RED, 0x2e),
-            34.0,
-            Vec2::ZERO,
-        );
+        paint_inner_shadow(ui, panel_rect, rounding, alpha(RED, 0x2e), 34.0, Vec2::ZERO);
     }
 
     let header_rect = Rect::from_min_size(
@@ -984,7 +970,7 @@ fn show_settings_ui(
     );
     ui.painter().line_segment(
         [header_rect.left_bottom(), header_rect.right_bottom()],
-        Stroke::new(1.0, alpha(HAIR, 0x22)),
+        Stroke::new(1.0_f32, alpha(HAIR, 0x22)),
     );
     paint_text(
         ui,
@@ -1072,12 +1058,7 @@ fn show_settings_ui(
         actions.always_on_top = Some(!view.always_on_top);
     }
     paint_toggle(ui, toggle_rect, view.toggle_animation);
-    paint_focus(
-        ui,
-        toggle_rect,
-        &toggle_response,
-        Rounding::same(14.0),
-    );
+    paint_focus(ui, toggle_rect, &toggle_response, Rounding::same(14.0));
 
     let mode_label_y = always_rect.bottom() + 12.0;
     let mode_label_height = measure_text(ui, "Mode d’affichage", 12.0, 750, 0.0).y;
@@ -1103,7 +1084,7 @@ fn show_settings_ui(
             Pos2::new(body_x, separator_y),
             Pos2::new(body_x + body_width, separator_y),
         ],
-        Stroke::new(1.0, alpha(HAIR, 0x22)),
+        Stroke::new(1.0_f32, alpha(HAIR, 0x22)),
     );
     let reset_title_y = separator_y + 13.0;
     let reset_title_height = measure_text(ui, "Reset sécurisé", 15.0, 850, 0.0).y;
@@ -1156,7 +1137,7 @@ fn show_mode_switch(
         rect,
         Rounding::same(12.0),
         alpha(INK, 0x88),
-        Stroke::new(1.0, alpha(HAIR, 0x2e)),
+        Stroke::new(1.0_f32, alpha(HAIR, 0x2e)),
     );
     let inner = rect.shrink2(Vec2::splat(5.0));
     let gap = 4.0;
@@ -1193,7 +1174,7 @@ fn show_mode_switch(
                 button_rect,
                 Rounding::same(8.0),
                 alpha(BLUE, 0x24),
-                Stroke::new(1.0, BLUE),
+                Stroke::new(1.0_f32, BLUE),
             );
         }
         paint_text(
@@ -1224,10 +1205,7 @@ fn show_reset_assembly(
     renderer: &Arc<Mutex<GlassRenderer>>,
     actions: &mut InterfaceActions,
 ) {
-    let stage_rect = Rect::from_min_size(
-        Pos2::new(body_x, stage_y),
-        Vec2::new(body_width, 74.0),
-    );
+    let stage_rect = Rect::from_min_size(Pos2::new(body_x, stage_y), Vec2::new(body_width, 74.0));
     let cover_rect = stage_rect.expand(10.0);
     let reset_enabled = view.cover_open && !view.confirming;
     let reset_sense = if reset_enabled {
@@ -1292,7 +1270,7 @@ fn show_reset_assembly(
         }),
         None,
         Stroke::new(
-            2.0,
+            2.0_f32,
             if view.cover_open {
                 PINK_LIGHT
             } else {
@@ -1306,7 +1284,7 @@ fn show_reset_assembly(
         stage_rect,
         Rounding::same(13.0),
         if view.cover_open {
-            alpha(WHITE, lerp(0x55, 0x88, pulse) as u8)
+            alpha(WHITE, lerp(85.0, 136.0, pulse) as u8)
         } else {
             alpha(Color32::BLACK, 0x66)
         },
@@ -1411,10 +1389,8 @@ fn show_reset_assembly(
         actions.toggle_cover = true;
     }
     let button_opacity = if view.confirming { 0.72 } else { 1.0 };
-    let button_rect_painted = button_rect.translate(Vec2::new(
-        0.0,
-        if view.cover_open { 3.0 } else { 0.0 },
-    ));
+    let button_rect_painted =
+        button_rect.translate(Vec2::new(0.0, if view.cover_open { 3.0 } else { 0.0 }));
     paint_control_shadow(
         ui,
         button_rect_painted,
@@ -1465,7 +1441,7 @@ fn show_reset_assembly(
             color: stop.color.gamma_multiply(button_opacity),
         }),
         None,
-        Stroke::new(1.0, alpha(WHITE, 0x88).gamma_multiply(button_opacity)),
+        Stroke::new(1.0_f32, alpha(WHITE, 0x88).gamma_multiply(button_opacity)),
     );
     paint_inner_shadow(
         ui,
@@ -1545,12 +1521,8 @@ fn wrapping_text_job(
     wrap_width: f32,
     line_height: Option<f32>,
 ) -> egui::text::LayoutJob {
-    let mut job = egui::text::LayoutJob::simple(
-        text.to_owned(),
-        font(size, weight),
-        color,
-        wrap_width,
-    );
+    let mut job =
+        egui::text::LayoutJob::simple(text.to_owned(), font(size, weight), color, wrap_width);
     job.sections[0].format.extra_letter_spacing = size * letter_spacing_em;
     job.sections[0].format.line_height = line_height;
     job
@@ -1650,7 +1622,7 @@ fn show_confirmation_ui(
             },
         ],
         None,
-        Stroke::new(1.0, alpha(PINK_LIGHT, 0x88)),
+        Stroke::new(1.0_f32, alpha(PINK_LIGHT, 0x88)),
     );
 
     ui.painter().galley(
@@ -1677,7 +1649,7 @@ fn show_confirmation_ui(
         input_rect,
         Rounding::same(11.0),
         alpha(INK, 0xcc),
-        Stroke::new(2.0, if error.is_some() { RED_BRIGHT } else { BLUE }),
+        Stroke::new(2.0_f32, if error.is_some() { RED_BRIGHT } else { BLUE }),
     );
     let input_response = ui.put(
         Rect::from_min_size(
@@ -1757,12 +1729,7 @@ fn show_confirmation_ui(
         850,
     );
     paint_focus(ui, cancel_rect, &cancel_response, Rounding::same(10.0));
-    paint_focus(
-        ui,
-        confirm_rect,
-        &confirm_response,
-        Rounding::same(10.0),
-    );
+    paint_focus(ui, confirm_rect, &confirm_response, Rounding::same(10.0));
 
     actions
 }
@@ -1776,12 +1743,8 @@ fn paint_action_button(
     text: Color32,
     weight: u16,
 ) {
-    ui.painter().rect(
-        rect,
-        Rounding::same(10.0),
-        fill,
-        Stroke::new(1.0, border),
-    );
+    ui.painter()
+        .rect(rect, Rounding::same(10.0), fill, Stroke::new(1.0_f32, border));
     paint_text(
         ui,
         rect.center(),
@@ -1794,12 +1757,7 @@ fn paint_action_button(
     );
 }
 
-fn paint_focus(
-    ui: &mut egui::Ui,
-    rect: Rect,
-    response: &egui::Response,
-    rounding: Rounding,
-) {
+fn paint_focus(ui: &mut egui::Ui, rect: Rect, response: &egui::Response, rounding: Rounding) {
     if response.has_focus() {
         let radius = rounding
             .nw
@@ -1836,7 +1794,7 @@ fn paint_toggle(ui: &mut egui::Ui, rect: Rect, animation: f32) {
         rect,
         Rounding::same(14.0),
         mix_straight(TOGGLE_OFF, alpha(BLUE, 0x32), animation),
-        Stroke::new(1.0, mix_straight(BORDER, BLUE, animation)),
+        Stroke::new(1.0_f32, mix_straight(BORDER, BLUE, animation)),
     );
     let radius = 10.0;
     let left_x = rect.left() + 4.0 + radius;
@@ -1850,11 +1808,8 @@ fn paint_toggle(ui: &mut egui::Ui, rect: Rect, animation: f32) {
         5.0,
         Vec2::new(0.0, 2.0),
     );
-    ui.painter().circle_filled(
-        center,
-        radius,
-        mix_straight(MUTED, BLUE, animation),
-    );
+    ui.painter()
+        .circle_filled(center, radius, mix_straight(MUTED, BLUE, animation));
 }
 
 fn paint_hinge(ui: &mut egui::Ui, stage_rect: Rect, left: bool) {
@@ -1863,10 +1818,7 @@ fn paint_hinge(ui: &mut egui::Ui, stage_rect: Rect, left: bool) {
     } else {
         stage_rect.right() - 62.0
     };
-    let rect = Rect::from_min_size(
-        Pos2::new(x, stage_rect.top() - 25.0),
-        Vec2::new(42.0, 29.0),
-    );
+    let rect = Rect::from_min_size(Pos2::new(x, stage_rect.top() - 25.0), Vec2::new(42.0, 29.0));
     paint_control_shadow(
         ui,
         rect,
@@ -1896,7 +1848,7 @@ fn paint_hinge(ui: &mut egui::Ui, stage_rect: Rect, left: bool) {
             },
         ],
         None,
-        Stroke::new(1.0, alpha(Color32::from_rgb(203, 213, 225), 0x55)),
+        Stroke::new(1.0_f32, alpha(Color32::from_rgb(203, 213, 225), 0x55)),
     );
     paint_gradient_rect(
         ui,
@@ -1918,19 +1870,16 @@ fn paint_hinge(ui: &mut egui::Ui, stage_rect: Rect, left: bool) {
             },
         ],
         None,
-        Stroke::new(1.0, alpha(Color32::from_rgb(226, 232, 240), 0x66)),
+        Stroke::new(1.0_f32, alpha(Color32::from_rgb(226, 232, 240), 0x66)),
     );
     for offset in HINGE_SCREW_OFFSETS {
         let center = Pos2::new(rect.left() + offset, bottom.top() + HINGE_SCREW_CENTER_Y);
-        ui.painter().circle_filled(
-            center,
-            2.5,
-            Color32::from_rgb(30, 41, 59),
-        );
+        ui.painter()
+            .circle_filled(center, 2.5, Color32::from_rgb(30, 41, 59));
         ui.painter().circle_stroke(
             center + Vec2::new(0.0, 0.6),
             1.8,
-            Stroke::new(0.8, alpha(Color32::BLACK, 0xaa)),
+            Stroke::new(0.8_f32, alpha(Color32::BLACK, 0xaa)),
         );
     }
 }
@@ -2144,16 +2093,17 @@ fn paint_abstract_graphic(ui: &mut egui::Ui, rect: Rect, style: GraphicStyle, op
     }
 
     if let Some(symbol) = style.symbol {
-        let font_size = if symbol.chars().count() > 2 { 10.12 } else { 14.72 };
+        let font_size = if symbol.chars().count() > 2 {
+            10.12
+        } else {
+            14.72
+        };
         for (offset, color) in [
             (
                 Vec2::new(0.0, 2.0),
                 Color32::BLACK.gamma_multiply(0.8 * opacity),
             ),
-            (
-                Vec2::ZERO,
-                style.accent.gamma_multiply(0.40 * opacity),
-            ),
+            (Vec2::ZERO, style.accent.gamma_multiply(0.40 * opacity)),
             (Vec2::ZERO, style.secondary.gamma_multiply(opacity)),
         ] {
             paint_text(
@@ -2278,13 +2228,7 @@ fn rounded_rect_points(rect: Rect, rounding: Rounding, angle: f32) -> Vec<Pos2> 
     points
 }
 
-fn paint_gear(
-    painter: &egui::Painter,
-    center: Pos2,
-    radius: f32,
-    color: Color32,
-    angle: f32,
-) {
+fn paint_gear(painter: &egui::Painter, center: Pos2, radius: f32, color: Color32, angle: f32) {
     // Roue iWD originale : six dents trapézoïdales, six rayons et double moyeu.
     // Elle ne reprend ni les contours ni les assets de nucleo-sharp.
     const TEETH: usize = 6;
@@ -2346,8 +2290,8 @@ fn paint_check_icon(painter: &egui::Painter, rect: Rect, color: Color32, accent:
         rect.center() + Vec2::new(11.0, -8.0),
     ];
     for (offset, stroke_color, width) in [
-        (Vec2::new(0.0, 2.0), Color32::BLACK.gamma_multiply(0.8), 4.0),
-        (Vec2::ZERO, alpha(accent, 102), 4.0),
+        (Vec2::new(0.0, 2.0), Color32::BLACK.gamma_multiply(0.8), 4.0_f32),
+        (Vec2::ZERO, alpha(accent, 102), 4.0_f32),
         (Vec2::ZERO, color, 2.8),
     ] {
         painter.add(egui::Shape::Path(egui::epaint::PathShape {
@@ -2370,24 +2314,21 @@ fn text_job(
     color: Color32,
     letter_spacing_em: f32,
 ) -> egui::text::LayoutJob {
-    let mut job = egui::text::LayoutJob::simple_singleline(
-        text.to_owned(),
-        font(size, weight),
-        color,
-    );
+    let mut job =
+        egui::text::LayoutJob::simple_singleline(text.to_owned(), font(size, weight), color);
     job.sections[0].format.extra_letter_spacing = size * letter_spacing_em;
     job
 }
 
-fn measure_text(
-    ui: &egui::Ui,
-    text: &str,
-    size: f32,
-    weight: u16,
-    letter_spacing_em: f32,
-) -> Vec2 {
+fn measure_text(ui: &egui::Ui, text: &str, size: f32, weight: u16, letter_spacing_em: f32) -> Vec2 {
     ui.painter()
-        .layout_job(text_job(text, size, weight, Color32::WHITE, letter_spacing_em))
+        .layout_job(text_job(
+            text,
+            size,
+            weight,
+            Color32::WHITE,
+            letter_spacing_em,
+        ))
         .size()
 }
 
@@ -2470,11 +2411,7 @@ fn fitted_font_size(ui: &egui::Ui, text: &str, max_width: f32, preferred_size: f
     })
 }
 
-fn fit_font_size(
-    max_width: f32,
-    preferred_size: f32,
-    width_at_size: impl Fn(f32) -> f32,
-) -> f32 {
+fn fit_font_size(max_width: f32, preferred_size: f32, width_at_size: impl Fn(f32) -> f32) -> f32 {
     let mut size = preferred_size;
     while size > 12.0 && width_at_size(size) > max_width {
         size = (size - 1.0).max(12.0);
@@ -2565,9 +2502,8 @@ fn over(front: Color32, back: Color32) -> Color32 {
     if alpha <= 0.0 {
         return Color32::TRANSPARENT;
     }
-    let channel = |index: usize| {
-        (front[index] * front[3] + back[index] * back[3] * (1.0 - front[3])) / alpha
-    };
+    let channel =
+        |index: usize| (front[index] * front[3] + back[index] * back[3] * (1.0 - front[3])) / alpha;
     color_from_straight([channel(0), channel(1), channel(2), alpha])
 }
 
@@ -2575,8 +2511,7 @@ fn linear_position(point: Pos2, bounds: Rect, angle_degrees: f32) -> f32 {
     let angle = angle_degrees.to_radians();
     let direction = Vec2::new(angle.sin(), -angle.cos());
     let centered = point - bounds.center();
-    let denominator = (bounds.width() * direction.x).abs()
-        + (bounds.height() * direction.y).abs();
+    let denominator = (bounds.width() * direction.x).abs() + (bounds.height() * direction.y).abs();
     if denominator <= f32::EPSILON {
         return 0.0;
     }
@@ -2646,11 +2581,7 @@ fn paint_gradient_points(
         }
     }
     for index in 0..count {
-        mesh.add_triangle(
-            0,
-            1 + index as u32,
-            1 + (index + 1) % count as u32,
-        );
+        mesh.add_triangle(0, 1 + index as u32, 1 + ((index + 1) % count) as u32);
     }
     for ring in 1..RINGS {
         let inner = 1 + (ring - 1) * count;
@@ -2704,8 +2635,11 @@ fn paint_solid_round_rect(
     border: Stroke,
 ) {
     let points = rounded_rect_points(rect, rounding, angle);
-    ui.painter()
-        .add(egui::Shape::convex_polygon(points.clone(), fill, Stroke::NONE));
+    ui.painter().add(egui::Shape::convex_polygon(
+        points.clone(),
+        fill,
+        Stroke::NONE,
+    ));
     if border != Stroke::NONE {
         ui.painter().add(egui::Shape::Path(egui::epaint::PathShape {
             points,
@@ -2732,7 +2666,12 @@ fn paint_control_shadow(
         ui.painter().rect(
             rect.expand(expansion).translate(offset),
             Rounding::same(
-                rounding.nw.max(rounding.ne).max(rounding.sw).max(rounding.se) + expansion,
+                rounding
+                    .nw
+                    .max(rounding.ne)
+                    .max(rounding.sw)
+                    .max(rounding.se)
+                    + expansion,
             ),
             color.gamma_multiply(opacity),
             Stroke::NONE,
@@ -2756,7 +2695,12 @@ fn paint_inner_shadow(
         painter.rect(
             rect.shrink(inset * 0.5).translate(offset * (1.0 - amount)),
             Rounding::same(
-                (rounding.nw.max(rounding.ne).max(rounding.sw).max(rounding.se) - inset * 0.5)
+                (rounding
+                    .nw
+                    .max(rounding.ne)
+                    .max(rounding.sw)
+                    .max(rounding.se)
+                    - inset * 0.5)
                     .max(0.0),
             ),
             Color32::TRANSPARENT,
