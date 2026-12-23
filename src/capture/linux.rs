@@ -96,9 +96,7 @@ fn run_device(
         match device.fetch_events() {
             Ok(stream) => {
                 for event in stream {
-                    if is_click(&event)
-                        && !notify_click(&ctx, &events, &shared, &ignore_clicks)
-                    {
+                    if is_click(&event) && !notify_click(&ctx, &events, &shared, &ignore_clicks) {
                         return;
                     }
                 }

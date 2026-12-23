@@ -46,6 +46,8 @@ bash scripts/build-bazzite.sh
 - [ ] Les mouvements, la molette, le bouton central et le clavier n’ajoutent rien.
 - [ ] La limite acceptée est consignée : les clics injectés Linux peuvent être comptés, aucun filtrage fiable n’est déclaré avec `evdev`.
 - [ ] Les clics sur le widget suivent la même règle, hors confirmation de Reset.
+- [ ] Après dix ouvertures et fermetures des Options, sans Reset, les clics physiques suivants augmentent encore exactement le total.
+- [ ] Des clics pendant le panneau ouvert et pendant sa transition sont enregistrés ; le total affiché rattrape l’état partagé sans action sur Reset.
 - [ ] Fermer l’application arrête le comptage.
 
 ```bash

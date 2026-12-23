@@ -46,15 +46,17 @@ pub fn spawn_capture(
     let thread_ctx = ctx.clone();
     let thread_shared = Arc::clone(&shared);
     let thread_ignore_clicks = Arc::clone(&ignore_clicks);
-    let spawned = thread::Builder::new().name("capture-windows".into()).spawn(move || {
-        run_hook(
-            thread_events,
-            thread_ctx,
-            thread_shared,
-            thread_ignore_clicks,
-            startup_tx,
-        )
-    });
+    let spawned = thread::Builder::new()
+        .name("capture-windows".into())
+        .spawn(move || {
+            run_hook(
+                thread_events,
+                thread_ctx,
+                thread_shared,
+                thread_ignore_clicks,
+                startup_tx,
+            )
+        });
 
     let mut status = CaptureStatus::default();
     let thread = match spawned {
