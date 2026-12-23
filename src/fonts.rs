@@ -1,6 +1,6 @@
 use eframe::egui::{
     self,
-    text::{FontData, FontDefinitions, FontFamily, Fonts},
+    text::{FontData, FontDefinitions, FontFamily},
     FontId, TextStyle,
 };
 use std::sync::Arc;
@@ -91,6 +91,7 @@ pub fn install(ctx: &egui::Context) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use eframe::egui::text::Fonts;
 
     #[test]
     fn weight_fallback_matches_the_validated_css_mapping() {

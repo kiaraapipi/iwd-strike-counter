@@ -45,7 +45,6 @@ const COMPACT_TEXT_WIDTH: f32 = COMPACT_SIZE.x
 
 const INK: Color32 = Color32::from_rgb(8, 15, 34);
 const NAVY: Color32 = Color32::from_rgb(17, 28, 56);
-const PANEL: Color32 = Color32::from_rgb(22, 36, 66);
 const PANEL_LIGHT: Color32 = Color32::from_rgb(29, 45, 79);
 const WHITE: Color32 = Color32::WHITE;
 const TEXT: Color32 = Color32::from_rgb(244, 247, 255);
@@ -158,7 +157,6 @@ struct SettingsView {
     mode: DisplayMode,
     always_on_top: bool,
     toggle_animation: f32,
-    options_animation: f32,
     cover_open: bool,
     cover_angle: f32,
     confirming: bool,
@@ -501,7 +499,6 @@ impl ClickerApp {
             mode: self.mode,
             always_on_top: self.always_on_top,
             toggle_animation,
-            options_animation,
             cover_open: self.cover_open,
             cover_angle: rendering::COVER_ANGLE_DEGREES * rendering::cover_ease(cover_linear),
             confirming: self.confirming,
@@ -1231,7 +1228,7 @@ fn show_reset_assembly(
             ui,
             stage_rect,
             Rounding::same(13.0),
-            mix_straight(alpha(RED, 0x88), alpha(RED_BRIGHT, 0xcc), pulse),
+            mix_css(alpha(RED, 0x88), alpha(RED_BRIGHT, 0xcc), pulse),
             lerp(20.0, 42.0, pulse),
             Vec2::ZERO,
         );
@@ -1743,8 +1740,12 @@ fn paint_action_button(
     text: Color32,
     weight: u16,
 ) {
-    ui.painter()
-        .rect(rect, Rounding::same(10.0), fill, Stroke::new(1.0_f32, border));
+    ui.painter().rect(
+        rect,
+        Rounding::same(10.0),
+        fill,
+        Stroke::new(1.0_f32, border),
+    );
     paint_text(
         ui,
         rect.center(),
@@ -1793,8 +1794,8 @@ fn paint_toggle(ui: &mut egui::Ui, rect: Rect, animation: f32) {
     ui.painter().rect(
         rect,
         Rounding::same(14.0),
-        mix_straight(TOGGLE_OFF, alpha(BLUE, 0x32), animation),
-        Stroke::new(1.0_f32, mix_straight(BORDER, BLUE, animation)),
+        mix_css(TOGGLE_OFF, alpha(BLUE, 0x32), animation),
+        Stroke::new(1.0_f32, mix_css(BORDER, BLUE, animation)),
     );
     let radius = 10.0;
     let left_x = rect.left() + 4.0 + radius;
@@ -1809,7 +1810,7 @@ fn paint_toggle(ui: &mut egui::Ui, rect: Rect, animation: f32) {
         Vec2::new(0.0, 2.0),
     );
     ui.painter()
-        .circle_filled(center, radius, mix_straight(MUTED, BLUE, animation));
+        .circle_filled(center, radius, mix_css(MUTED, BLUE, animation));
 }
 
 fn paint_hinge(ui: &mut egui::Ui, stage_rect: Rect, left: bool) {
@@ -2290,7 +2291,11 @@ fn paint_check_icon(painter: &egui::Painter, rect: Rect, color: Color32, accent:
         rect.center() + Vec2::new(11.0, -8.0),
     ];
     for (offset, stroke_color, width) in [
-        (Vec2::new(0.0, 2.0), Color32::BLACK.gamma_multiply(0.8), 4.0_f32),
+        (
+            Vec2::new(0.0, 2.0),
+            Color32::BLACK.gamma_multiply(0.8),
+            4.0_f32,
+        ),
         (Vec2::ZERO, alpha(accent, 102), 4.0_f32),
         (Vec2::ZERO, color, 2.8),
     ] {
@@ -2446,8 +2451,13 @@ fn lerp(first: f32, second: f32, value: f32) -> f32 {
 }
 
 fn alpha(color: Color32, alpha: u8) -> Color32 {
-    let color = color.to_opaque();
-    Color32::from_rgba_unmultiplied(color.r(), color.g(), color.b(), alpha)
+    let straight = straight_rgba(color);
+    color_from_straight([
+        straight[0],
+        straight[1],
+        straight[2],
+        alpha as f32 / 255.0,
+    ])
 }
 
 #[derive(Clone, Copy)]
@@ -2464,8 +2474,8 @@ struct RadialGradient {
     color: Color32,
 }
 
-fn straight_rgba(color: Color32) -> [f32; 4] {
-    let channels = color.to_srgba_unmultiplied();
+fn premultiplied_rgba(color: Color32) -> [f32; 4] {
+    let channels = color.to_array();
     [
         channels[0] as f32 / 255.0,
         channels[1] as f32 / 255.0,
@@ -2474,8 +2484,22 @@ fn straight_rgba(color: Color32) -> [f32; 4] {
     ]
 }
 
-fn color_from_straight(channels: [f32; 4]) -> Color32 {
-    Color32::from_rgba_unmultiplied(
+fn straight_rgba(color: Color32) -> [f32; 4] {
+    let premultiplied = premultiplied_rgba(color);
+    let alpha = premultiplied[3];
+    if alpha <= f32::EPSILON {
+        return [0.0; 4];
+    }
+    [
+        premultiplied[0] / alpha,
+        premultiplied[1] / alpha,
+        premultiplied[2] / alpha,
+        alpha,
+    ]
+}
+
+fn color_from_premultiplied(channels: [f32; 4]) -> Color32 {
+    Color32::from_rgba_premultiplied(
         (channels[0].clamp(0.0, 1.0) * 255.0).round() as u8,
         (channels[1].clamp(0.0, 1.0) * 255.0).round() as u8,
         (channels[2].clamp(0.0, 1.0) * 255.0).round() as u8,
@@ -2483,11 +2507,22 @@ fn color_from_straight(channels: [f32; 4]) -> Color32 {
     )
 }
 
-fn mix_straight(first: Color32, second: Color32, amount: f32) -> Color32 {
+fn color_from_straight(channels: [f32; 4]) -> Color32 {
+    let alpha = channels[3].clamp(0.0, 1.0);
+    color_from_premultiplied([
+        channels[0].clamp(0.0, 1.0) * alpha,
+        channels[1].clamp(0.0, 1.0) * alpha,
+        channels[2].clamp(0.0, 1.0) * alpha,
+        alpha,
+    ])
+}
+
+// CSS interpole les dégradés en RGBA prémultiplié, et non en couleur droite.
+fn mix_css(first: Color32, second: Color32, amount: f32) -> Color32 {
     let amount = amount.clamp(0.0, 1.0);
-    let a = straight_rgba(first);
-    let b = straight_rgba(second);
-    color_from_straight([
+    let a = premultiplied_rgba(first);
+    let b = premultiplied_rgba(second);
+    color_from_premultiplied([
         lerp(a[0], b[0], amount),
         lerp(a[1], b[1], amount),
         lerp(a[2], b[2], amount),
@@ -2496,15 +2531,14 @@ fn mix_straight(first: Color32, second: Color32, amount: f32) -> Color32 {
 }
 
 fn over(front: Color32, back: Color32) -> Color32 {
-    let front = straight_rgba(front);
-    let back = straight_rgba(back);
-    let alpha = front[3] + back[3] * (1.0 - front[3]);
-    if alpha <= 0.0 {
-        return Color32::TRANSPARENT;
-    }
-    let channel =
-        |index: usize| (front[index] * front[3] + back[index] * back[3] * (1.0 - front[3])) / alpha;
-    color_from_straight([channel(0), channel(1), channel(2), alpha])
+    let front = premultiplied_rgba(front);
+    let back = premultiplied_rgba(back);
+    color_from_premultiplied([
+        front[0] + back[0] * (1.0 - front[3]),
+        front[1] + back[1] * (1.0 - front[3]),
+        front[2] + back[2] * (1.0 - front[3]),
+        front[3] + back[3] * (1.0 - front[3]),
+    ])
 }
 
 fn linear_position(point: Pos2, bounds: Rect, angle_degrees: f32) -> f32 {
@@ -2528,7 +2562,7 @@ fn sample_linear(point: Pos2, bounds: Rect, angle: f32, stops: &[GradientStop]) 
         let second = pair[1];
         if position <= second.at {
             let width = (second.at - first.at).max(f32::EPSILON);
-            return mix_straight(first.color, second.color, (position - first.at) / width);
+            return mix_css(first.color, second.color, (position - first.at) / width);
         }
     }
     stops[stops.len() - 1].color
@@ -2813,5 +2847,39 @@ mod tests {
             assert!(!name.is_empty());
         }
         assert_eq!(graphic_style(10).symbol, graphic_style(0).symbol);
+    }
+
+    #[test]
+    fn css_alpha_is_premultiplied_in_gamma_space() {
+        assert_eq!(
+            alpha(Color32::from_rgb(255, 64, 32), 128).to_array(),
+            [128, 32, 16, 128]
+        );
+        assert_eq!(
+            color_from_straight([1.0, 0.5, 0.0, 0.5]).to_array(),
+            [128, 64, 0, 128]
+        );
+    }
+
+    #[test]
+    fn css_gradients_interpolate_premultiplied_channels() {
+        let first = color_from_straight([1.0, 0.0, 0.0, 0.5]);
+        let second = color_from_straight([0.0, 0.0, 1.0, 1.0]);
+        let mixed = straight_rgba(mix_css(first, second, 0.5));
+        assert!((mixed[0] - 1.0 / 3.0).abs() < 0.01);
+        assert!(mixed[1].abs() < 0.01);
+        assert!((mixed[2] - 2.0 / 3.0).abs() < 0.01);
+        assert!((mixed[3] - 0.75).abs() < 0.01);
+    }
+
+    #[test]
+    fn css_source_over_preserves_premultiplied_alpha() {
+        let front = color_from_straight([1.0, 0.0, 0.0, 0.5]);
+        let back = color_from_straight([0.0, 0.0, 1.0, 0.5]);
+        let composed = premultiplied_rgba(over(front, back));
+        assert!((composed[0] - 0.5).abs() < 0.01);
+        assert!(composed[1].abs() < 0.01);
+        assert!((composed[2] - 0.25).abs() < 0.01);
+        assert!((composed[3] - 0.75).abs() < 0.01);
     }
 }
