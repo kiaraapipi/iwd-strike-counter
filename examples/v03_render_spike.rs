@@ -479,15 +479,15 @@ impl eframe::App for SpikeApp {
                 }
                 ui.label(format!("Angle : {:.1}°", angle_radians.to_degrees()));
                 ui.label("Rust + egui + OpenGL, prototype isolé");
-            ui.label(format!(
-                "Références : Normal {} × {}, Compact {} × {}, Paramètres {} × {}",
-                NORMAL_SIZE.x,
-                NORMAL_SIZE.y,
-                COMPACT_SIZE.x,
-                COMPACT_SIZE.y,
-                SETTINGS_SIZE.x,
-                SETTINGS_SIZE.y
-            ));
+                ui.label(format!(
+                    "Références : Normal {} × {}, Compact {} × {}, Paramètres {} × {}",
+                    NORMAL_SIZE.x,
+                    NORMAL_SIZE.y,
+                    COMPACT_SIZE.x,
+                    COMPACT_SIZE.y,
+                    SETTINGS_SIZE.x,
+                    SETTINGS_SIZE.y
+                ));
             });
             if let Some(error) = &self.initialization_error {
                 ui.colored_label(Color32::from_rgb(255, 126, 146), error);
