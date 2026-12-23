@@ -83,7 +83,7 @@ jobs:
         run: |
           python3 scripts/check_render_shaders.py
           python3 -m py_compile scripts/package_test_release.py scripts/check_render_shaders.py scripts/check_msrv_metadata.py
-          bash -n scripts/build-bazzite.sh scripts/measure-process.sh scripts/install-input-access.sh scripts/uninstall-input-access.sh
+          bash -n scripts/build-bazzite.sh scripts/build-feature-fedora.sh scripts/measure-process.sh scripts/install-input-access.sh scripts/uninstall-input-access.sh
       - name: Smoke-test Linux test packaging
         shell: bash
         run: |
@@ -94,6 +94,15 @@ jobs:
             --platform linux \
             --binary Cargo.toml \
             --output-dir "$RUNNER_TEMP/package-smoke"
+          printf 'Archive de développement temporaire, non validée.\n' \
+            > "$RUNNER_TEMP/DEV-BUILD.txt"
+          python3 scripts/package_test_release.py \
+            --version "$version" \
+            --platform linux \
+            --binary Cargo.toml \
+            --output-dir "$RUNNER_TEMP/package-dev-smoke" \
+            --package-stem iwd-strike-counter-dev-smoke-linux-fedora45-x86_64 \
+            --notes "$RUNNER_TEMP/DEV-BUILD.txt"
       - name: Run Linux checks
         id: checks
         continue-on-error: true
@@ -105,6 +114,67 @@ jobs:
             cargo clippy --all-targets --locked -- -D warnings &&
             cargo build --release --locked
           } 2>&1 | tee "$RUNNER_TEMP/checks.log"
+      - name: Prepare Fedora development package metadata
+        id: dev_metadata
+        if: >-
+          github.event_name == 'pull_request' &&
+          startsWith(github.event.pull_request.head.ref, 'feature/') &&
+          steps.checks.outcome == 'success'
+        shell: bash
+        env:
+          DEV_BRANCH: ${{ github.event.pull_request.head.ref }}
+          DEV_COMMIT: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          slug=$(printf '%s' "$DEV_BRANCH" | sed -E 's/[^A-Za-z0-9.+-]+/-/g; s/^-+//; s/-+$//')
+          test -n "$slug"
+          short_sha=${DEV_COMMIT:0:12}
+          test ${#short_sha} -eq 12
+          stem="iwd-strike-counter-dev-${slug}-${short_sha}-linux-fedora45-x86_64"
+          echo "stem=$stem" >> "$GITHUB_OUTPUT"
+      - name: Check out exact feature head for Fedora development package
+        if: >-
+          github.event_name == 'pull_request' &&
+          startsWith(github.event.pull_request.head.ref, 'feature/') &&
+          steps.dev_metadata.outcome == 'success'
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          path: feature-src
+      - name: Build and package Fedora 45 development ZIP
+        id: package_dev
+        if: >-
+          github.event_name == 'pull_request' &&
+          startsWith(github.event.pull_request.head.ref, 'feature/') &&
+          steps.dev_metadata.outcome == 'success'
+        shell: bash
+        env:
+          DEV_BRANCH: ${{ github.event.pull_request.head.ref }}
+          DEV_COMMIT: ${{ github.event.pull_request.head.sha }}
+          DEV_STEM: ${{ steps.dev_metadata.outputs.stem }}
+        run: |
+          set -euo pipefail
+          docker run --rm \
+            -e DEV_BRANCH \
+            -e DEV_COMMIT \
+            -e DEV_STEM \
+            -v "$PWD/feature-src:/work" \
+            -w /work \
+            registry.fedoraproject.org/fedora-toolbox:45 \
+            bash scripts/build-feature-fedora.sh
+      - name: Upload Fedora 45 development ZIP
+        if: >-
+          github.event_name == 'pull_request' &&
+          startsWith(github.event.pull_request.head.ref, 'feature/') &&
+          steps.package_dev.outcome == 'success'
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ steps.dev_metadata.outputs.stem }}-files
+          path: |
+            feature-src/dist/${{ steps.dev_metadata.outputs.stem }}.zip
+            feature-src/dist/${{ steps.dev_metadata.outputs.stem }}.zip.sha256
+          if-no-files-found: error
+          retention-days: 30
       - name: Package Linux test release
         id: package
         if: >-

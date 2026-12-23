@@ -16,7 +16,9 @@ Sur cette branche de fonctionnalité, `Cargo.toml` conserve **0.2.0** et `PACKAG
 
 La cible de compilation reste **Rust 1.75**. Le `Cargo.lock` de l’application est commité et les checks Linux/Windows utilisent `--locked`, avec des jobs dédiés à Rust **1.75.0** en plus des jobs stables. La compatibilité Rust 1.75 n’est déclarée que lorsque ces jobs sont verts sur la tête exacte ; leurs résultats sont consignés dans la PR #19 plutôt que recopiés ici, où ils deviendraient obsolètes à chaque commit.
 
-La préparation de `release/0.3` est **suspendue** tant que les corrections demandées ne sont pas terminées. Il faut d’abord obtenir les cinq checks verts sur la nouvelle tête exacte et exécuter la validation visuelle prioritaire sur Bazzite avec X11/XWayland, puis demander une nouvelle décision explicite. Aucune fusion de la PR #19, création de `release/0.3` ou fusion vers `main` n’est effectuée dans l’état actuel. Si une release est ensuite autorisée, elle partira du nouveau `develop` et portera **0.3.0**, **0.3**, `RELEASE-NOTES-0.3.md`, le packaging et uniquement les correctifs de release. Les essais Windows et les mesures restent obligatoires avant de déclarer la candidate validée. La CI ne publie des ZIP téléchargeables que pour une PR dont la branche source commence par `release/`. Sur toute PR, les jobs Linux et Windows stables exécutent néanmoins un test réel de création et de vérification d’un ZIP temporaire, avec son SHA-256, les licences Lato et `METADATA.pb`, afin de détecter les erreurs de packaging avant la release.
+La préparation de `release/0.3` est **suspendue** tant que les corrections demandées ne sont pas terminées. Il faut d’abord obtenir les cinq checks verts sur la nouvelle tête exacte et exécuter la validation visuelle prioritaire sur Bazzite avec X11/XWayland, puis demander une nouvelle décision explicite. Aucune fusion de la PR #19, création de `release/0.3` ou fusion vers `main` n’est effectuée dans l’état actuel. Si une release est ensuite autorisée, elle partira du nouveau `develop` et portera **0.3.0**, **0.3**, `RELEASE-NOTES-0.3.md`, le packaging et uniquement les correctifs de release. Les essais Windows et les mesures restent obligatoires avant de déclarer la candidate validée.
+
+La CI publie des ZIP de release uniquement pour une PR dont la branche source commence par `release/`. Pour une PR dont la branche source commence par `feature/`, le job Linux stable construit également, après ses checks, une archive de développement dans un conteneur **Fedora 45**, à partir du **commit exact de la branche** et non du commit temporaire de fusion. Le nom de l’artefact contient la branche et le commit. L’archive contient `DEV-BUILD.txt`, ses sommes SHA-256 et les licences, et reste explicitement **non validée** : sa construction ne prouve ni la compatibilité du PC cible, ni la fidélité visuelle, ni la capture ou les ressources. Elle se télécharge depuis le run GitHub Actions, sans compilation locale. Sur toute PR, les jobs Linux et Windows stables exécutent aussi un test réel de création et de vérification de ZIP temporaires, avec leurs SHA-256, les licences Lato et `METADATA.pb`, afin de détecter les erreurs de packaging avant la release.
 
 ## Fonctionnalités écrites dans la branche
 
@@ -85,8 +87,20 @@ Environnement : [Distrobox](https://distrobox.it/), [Fedora Toolbox](https://doc
 
 ## 2. Premier lancement sans capture
 
+Pour une compilation locale :
+
 ```bash
 ./target/release/iwd-clicker-counter --no-capture
+```
+
+L’artefact GitHub Actions contient le ZIP interne et son fichier `.zip.sha256`. Après avoir extrait l’artefact, remplacer `NOM_DU_PAQUET` par le nom indiqué dans le run, puis vérifier et extraire le ZIP interne :
+
+```bash
+sha256sum -c NOM_DU_PAQUET.zip.sha256
+unzip NOM_DU_PAQUET.zip
+cd NOM_DU_PAQUET
+chmod +x iwd-clicker-counter
+./iwd-clicker-counter --window-backend x11 --no-capture
 ```
 
 Ce mode vérifie l’interface et le stockage sans accès aux périphériques. Les clics ne sont pas comptés dans ce mode. Au premier lancement, le trousseau peut demander une autorisation. S’il est indisponible, l’application doit afficher une erreur au lieu de créer une sauvegarde en clair.
