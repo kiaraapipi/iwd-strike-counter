@@ -1,16 +1,16 @@
 # iWD Clicker Counter : développement Linux et Windows
 
-## Statut honnête
+## Statut de la candidate 0.1.0-test.3
 
-Ce projet a été écrit dans un environnement Linux sans compilateur Rust, sans session graphique et sans périphériques d’entrée exposés. **La copie locale n’a donc pas été compilée ni exécutée.** La CI GitHub Actions avait réussi les tests, Clippy et les compilations en mode release Linux et Windows sur le commit historique `e137b19b7b5b024ca78f1e346011fddb028775f7`. Son job Format avait signalé deux différences `rustfmt`, corrigées dans le commit suivant. Ces résultats historiques ne valident pas la présente branche : ses propres checks doivent réussir sur sa PR. Les preuves antérieures sont consignées dans `tests/VALIDATION-CI.md` et dans la [PR #4](https://github.com/kiaraapipi/iwd-strike-counter/pull/4), sans confondre compilation automatique et validation interactive.
+Cette branche `release/0.1.0-test.3` part du `develop` intégré au commit `0a517aadcac057bf40f464ae26296e03c8e346b5`, issu de la [PR #11](https://github.com/kiaraapipi/iwd-strike-counter/pull/11). Elle porte la maquette validée : fenêtre principale de **168 × 96 points logiques**, panneau attaché de **168 × 112 points** au-dessus, vue ouverte de **168 × 208 points**, coins arrondis, roue dentée rose inclinée de **35°**, transition de **180 ms** et Reset aux couleurs d’arrêt d’urgence.
 
-Le passage du défaut à 300 secondes (5 minutes) est documenté dans la [PR #5](https://github.com/kiaraapipi/iwd-strike-counter/pull/5), avec ses checks CI.
+La fonctionnalité a été développée séparément sur `feature/attached-ihm`, puis intégrée dans `develop` avec un commit de fusion. Ses checks finaux sont verts sur le run [51282697643](https://github.com/kiaraapipi/iwd-strike-counter/actions/runs/51282697643). Ces preuves appartiennent à la feature et ne sont pas réutilisées comme checks de la présente release. `src/app.rs` est identique à celui du `develop` intégré : cette branche ne contient que du versionnement, de l’aide, de la documentation et du packaging.
 
-La candidate `0.1.0-test.1` a été validée pour une première version de test puis fusionnée dans `main` par la [PR #6](https://github.com/kiaraapipi/iwd-strike-counter/pull/6), avant son report dans `develop` par la [PR #7](https://github.com/kiaraapipi/iwd-strike-counter/pull/7).
+L’environnement local de rédaction ne contient ni compilateur Rust, ni session graphique, ni périphériques d’entrée exposés. **La copie locale n’a donc pas été compilée ni exécutée.** La release doit obtenir ses propres checks Format, Linux et Windows. Les preuves de la feature sont dans `tests/VALIDATION-IHM-ATTACHED.md` et celles de cette candidate dans `tests/VALIDATION-RELEASE-0.1.0-test.3.md`.
 
-Le développement IHM est isolé sur `feature/attached-ihm`, créée depuis `develop` au commit `ffdf79397db5710fc8021ae08ca9958a8fd4f155`, puis soumis à une PR vers `develop`. Il porte la maquette validée : fenêtre principale de **168 × 96 points logiques**, panneau attaché de **168 × 112 points** au-dessus, vue ouverte de **168 × 208 points**, coins arrondis, roue dentée rose animée et Reset aux couleurs d’arrêt d’urgence. Les retours et les limites sont consignés dans [ROADMAP-V1.md](ROADMAP-V1.md).
+La candidate `0.1.0-test.1` a été validée pour une première version de test puis fusionnée dans `main` par la [PR #6](https://github.com/kiaraapipi/iwd-strike-counter/pull/6), avant son report dans `develop` par la [PR #7](https://github.com/kiaraapipi/iwd-strike-counter/pull/7). Le défaut de sauvegarde à 300 secondes est documenté dans la [PR #5](https://github.com/kiaraapipi/iwd-strike-counter/pull/5). Ni l’ancienne tête invalide de la PR #8, ni les checks ou artefacts de `0.1.0-test.2` ne sont repris ici.
 
-Cette PR de fonctionnalité ne produit pas de paquet de test. Le versionnement, les notes de release et les ZIP sont réservés à une branche `release/*` créée ensuite depuis le `develop` intégré. Aucun exécutable n’est stocké dans le dépôt.
+La PR de cette release vers `main` reste en **draft** pendant les essais. Les ZIP et leurs empreintes sont produits par GitHub Actions, sans exécutable stocké dans le dépôt. `main` ne doit pas être modifié avant validation interactive explicite. Les retours et les cases restant à tester sont consignés dans [ROADMAP-V1.md](ROADMAP-V1.md).
 
 Ce jalon écrit un backend Linux `evdev` et un backend Windows `WH_MOUSE_LL`. Ce n’est ni la V1 finale, ni un paquet AppImage, ni une version Windows validée.
 
@@ -157,7 +157,7 @@ Références : [systemd, règles uaccess](https://cgit.freedesktop.org/systemd/s
 
 ## 4. Tests et mesures
 
-Les protocoles détaillés sont dans `tests/ACCEPTATION-LINUX.md` et `tests/ACCEPTATION-WINDOWS.md`. Les contrôles locaux initiaux sont consignés dans `tests/VALIDATION-STATIQUE.md` et les résultats CI dans `tests/VALIDATION-CI.md`.
+Les protocoles détaillés sont dans `tests/ACCEPTATION-LINUX.md` et `tests/ACCEPTATION-WINDOWS.md`. Les contrôles locaux initiaux sont consignés dans `tests/VALIDATION-STATIQUE.md` et les résultats CI historiques dans `tests/VALIDATION-CI.md`. Les preuves propres à la feature sont dans `tests/VALIDATION-IHM-ATTACHED.md`, celles de cette release dans `tests/VALIDATION-RELEASE-0.1.0-test.3.md`.
 
 Mesure du processus pendant une session :
 

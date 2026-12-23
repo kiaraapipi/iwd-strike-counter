@@ -33,9 +33,9 @@ Les demandes ci-dessus sont conservées comme historique. La maquette interactiv
 - le bouton Reset utilise des couleurs d’arrêt d’urgence, sans imposer sa forme ;
 - le défaut **Toujours au-dessus** reste ouvert : les autres fenêtres peuvent encore passer devant le compteur.
 
-## Implémentation sur `feature/attached-ihm`
+## Candidate 0.1.0-test.3 issue de `develop`
 
-Cette branche contient uniquement le développement et sa documentation. Elle ne versionne ni ne package une release. Les éléments ci-dessous sont écrits dans le code mais restent à valider interactivement après leur intégration dans `develop` et la création d’une nouvelle branche `release/*`.
+La fonctionnalité a été développée sur `feature/attached-ihm`, puis intégrée dans `develop` par la PR #11 et le commit de fusion `0a517aadcac057bf40f464ae26296e03c8e346b5`. La présente branche `release/0.1.0-test.3` part de cette base et ne modifie pas `src/app.rs`. Les éléments ci-dessous sont écrits dans le code, mais toutes les cases interactives restent décochées. Les checks de la feature ne remplacent ni les checks de cette release, ni les essais sur les machines cibles.
 
 - [ ] Fenêtre principale de **168 × 96 points logiques**, avec coins arrondis et transparence native.
 - [ ] Visuel provisoire réduit et placé **sous le compteur**, avec total formaté en français.
@@ -52,7 +52,7 @@ Cette branche contient uniquement le développement et sa documentation. Elle ne
 - Les commandes natives `InnerSize` et `OuterPosition` peuvent être appliquées avec un décalage. L’ancrage mémorisé doit être observé pendant toute l’animation, y compris lors d’ouvertures et fermetures répétées.
 - La transparence des coins arrondis, le rendu vectoriel, les couleurs et la fidélité à la maquette doivent être contrôlés sur les deux systèmes. Une compilation CI ne prouve pas ce rendu.
 - Le comportement près du bord supérieur, sur plusieurs écrans et pendant un déplacement doit être consigné ; aucun repli automatique sous la fenêtre n’est implémenté.
-- **L’option « Toujours au-dessus » n’est pas corrigée dans cette branche.** Elle envoie toujours la même demande `ViewportCommand::WindowLevel`. Le défaut doit être reproduit puis corrigé séparément, avec des essais sous Wayland, X11 et Windows, dans les gestes de focus et face à un jeu plein écran.
+- **L’option « Toujours au-dessus » n’est pas corrigée dans cette candidate.** Elle envoie toujours la même demande `ViewportCommand::WindowLevel`. Le défaut doit être reproduit puis corrigé séparément, avec des essais sous Wayland, X11 et Windows, dans les gestes de focus et face à un jeu plein écran.
 - L’option « Toujours au-dessus » est limitée à la session en cours dans cette implémentation. Sa persistance entre deux lancements reste une évolution possible.
 - Les dimensions sont exprimées en points logiques. Leur conversion en pixels physiques avec la mise à l’échelle de l’écran doit être mesurée.
 

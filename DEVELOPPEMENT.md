@@ -2,10 +2,10 @@
 
 ## Référence actuelle
 
-- `main` contient la candidate `0.1.0-test.1`, validée pour une première version de test puis fusionnée par la PR #6 avec le commit `c3c40ff54e87f481cbe2fca0c63f0b8afb035eb3`.
-- Avant la présente fonctionnalité, `develop` est au commit `ffdf79397db5710fc8021ae08ca9958a8fd4f155`, issu de l’intégration GitFlow de la PR #9.
-- Le développement IHM attaché est isolé sur `feature/attached-ihm`, créée depuis ce `develop`, et doit être intégré par une PR vers `develop`.
-- Linux et Windows sont requis. Les résultats automatisés ne valident ni la capture interactive, ni le déplacement, ni la transparence, ni l’animation, ni le toujours-au-dessus. Les preuves historiques et leurs limites sont consignées dans `tests/VALIDATION-CI.md` ; elles ne valident pas cette branche.
+- `main` contient toujours la candidate `0.1.0-test.1` au commit `c3c40ff54e87f481cbe2fca0c63f0b8afb035eb3`.
+- `develop` est au commit de fusion `0a517aadcac057bf40f464ae26296e03c8e346b5`, qui intègre la PR #11 et la tête de feature `9a1e251ce63cb466082012449fa0b54006190ef7`.
+- `release/0.1.0-test.3` est créée depuis ce `develop`. Elle se limite au versionnement, à l’aide, aux notes, à la documentation et au packaging. `src/app.rs` reste identique à la base intégrée.
+- Linux et Windows sont requis. Les checks de la feature et ceux de la release sont distingués dans `tests/VALIDATION-IHM-ATTACHED.md` et `tests/VALIDATION-RELEASE-0.1.0-test.3.md`. Ils ne valident ni la capture interactive, ni le déplacement, ni la transparence, ni l’animation, ni le toujours-au-dessus.
 
 ## Politique de capture
 
@@ -36,7 +36,7 @@ La PR #8 a été ouverte par erreur avec des commits IHM directement sur `releas
 
 Le code IHM initial a été repris sur `feature/compact-window-options` depuis le `develop` de référence, puis intégré par la PR #9. Cette correction historique ne doit pas être confondue avec la présente évolution.
 
-La maquette attachée est maintenant portée sur `feature/attached-ihm`, créée depuis le `develop` intégré `ffdf79397db5710fc8021ae08ca9958a8fd4f155`. Elle ne réutilise ni la tête invalide de la PR #8, ni les checks ou artefacts de `release/0.1.0-test.2`. Après revue et intégration de cette nouvelle fonctionnalité, une nouvelle branche de release pourra être créée depuis la nouvelle tête de `develop`.
+La maquette attachée a été portée sur `feature/attached-ihm` depuis le `develop` intégré `ffdf79397db5710fc8021ae08ca9958a8fd4f155`, puis intégrée dans `develop` par la PR #11. La candidate `0.1.0-test.3` part du commit de fusion `0a517aadcac057bf40f464ae26296e03c8e346b5`. Elle ne réutilise ni la tête invalide de la PR #8, ni les checks ou artefacts de `release/0.1.0-test.2`.
 
 ## Livraisons de test
 
@@ -44,4 +44,4 @@ Chaque version confiée à l’utilisateur est fournie sous forme d’archive ZI
 
 La candidate `0.1.0-test.1` a été validée par l’utilisateur pour une première version de test sur les essais explicitement cochés, puis fusionnée dans `main` et reportée dans `develop`. Ses essais non réalisés restent des limites, pas des succès.
 
-Une candidate suivante ne sera préparée qu’après intégration de la fonctionnalité dans `develop` et création d’une branche `release/*` depuis cette base. Sa PR restera en draft pendant les validations interactives.
+La candidate `0.1.0-test.3` a été préparée après intégration de la fonctionnalité dans `develop` et création de `release/0.1.0-test.3` depuis cette base. Sa PR vers `main` restera en draft pendant les validations interactives. L’ancienne PR `0.1.0-test.2` demeure distincte et ses preuves ne sont pas reprises.
