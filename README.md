@@ -1,20 +1,26 @@
-# iWD Clicker Counter : prototype Linux 0.1.0
+# iWD Clicker Counter : candidate de test Linux et Windows 0.1.0-test.1
 
 ## Statut honnête
 
-Ce projet a été écrit dans un environnement Linux sans compilateur Rust, sans session graphique et sans périphériques d’entrée exposés. **Il n’a donc pas encore été compilé ni exécuté.** Les tests sont écrits, mais leur réussite doit être obtenue sur la machine cible.
+Ce projet a été écrit dans un environnement Linux sans compilateur Rust, sans session graphique et sans périphériques d’entrée exposés. **La copie locale n’a donc pas été compilée ni exécutée.** En revanche, la CI GitHub Actions a réussi les tests, Clippy et les compilations en mode release Linux et Windows sur le commit `e137b19b7b5b024ca78f1e346011fddb028775f7`. Son job Format a signalé deux différences `rustfmt`, corrigées dans le commit suivant. Les preuves et les checks de la tête finale sont consignés dans `tests/VALIDATION-CI.md` et dans la [PR #4](https://github.com/kiaraapipi/iwd-strike-counter/pull/4), sans confondre compilation automatique et validation interactive.
 
-Ce jalon est un prototype vertical Linux. Ce n’est ni la V1 finale, ni un paquet AppImage, ni une version Windows.
+Le passage du défaut à 300 secondes (5 minutes) est documenté dans la [PR #5](https://github.com/kiaraapipi/iwd-strike-counter/pull/5), avec ses checks CI.
+
+Cette branche prépare la candidate `0.1.0-test.1` depuis `develop` au commit `67fbe1ca108c038754636d67cf3921e3e3ca456b`. Les exécutables et leurs ZIP versionnés sont produits comme artefacts GitHub Actions, avec leurs empreintes SHA-256. Les instructions de téléchargement, de vérification et de test sont dans [RELEASE-NOTES-0.1.0-test.1.md](RELEASE-NOTES-0.1.0-test.1.md). Les binaires ne sont ni signés ni validés interactivement.
+
+Ce jalon écrit un backend Linux `evdev` et un backend Windows `WH_MOUSE_LL`. Ce n’est ni la V1 finale, ni un paquet AppImage, ni une version Windows validée.
 
 ## Fonctionnalités écrites
 
 - Capture Linux `evdev` en lecture passive, sans `grab` exclusif.
-- Filtrage sur `BTN_LEFT` et `BTN_RIGHT`, uniquement avec la valeur d’appui `1`.
+- Capture Windows `WH_MOUSE_LL` écrite dans un thread dédié, avec boucle de messages et arrêt par `WM_QUIT`.
+- Filtrage Linux sur `BTN_LEFT` et `BTN_RIGHT`, uniquement avec la valeur d’appui `1`.
+- Filtrage Windows sur `WM_LBUTTONDOWN` et `WM_RBUTTONDOWN`, avec rejet des indicateurs `LLMHF_INJECTED` et `LLMHF_LOWER_IL_INJECTED`. Une donnée de hook absente entraîne aussi le rejet du clic. Les deux appuis d’un double-clic sont comptés séparément, sans ajouter les messages `DBLCLK`.
 - Un seul total cumulé, sans compteur gauche/droit séparé.
 - Widget egui avec dimensions demandées de 252 × 144 px, palette iWD et confirmation de Reset intégrée.
-- Sauvegarde groupée toutes les 5 secondes par défaut, dans un thread séparé.
+- Sauvegarde groupée à un réveil périodique toutes les 5 minutes (300 secondes) par défaut, dans un thread séparé et uniquement si le compteur a changé. Une fermeture normale tente aussi une sauvegarde finale dans ce cas.
 - AES-256-GCM avec nonce aléatoire, en-tête authentifié et total chiffré.
-- Clé de 32 octets dans Secret Service/KWallet via `keyring`, sans repli silencieux vers un fichier en clair.
+- Clé de 32 octets dans le trousseau système via `keyring`, sans repli silencieux vers un fichier en clair.
 - Écriture temporaire, synchronisation, revérification puis renommage atomique.
 - Copie `counter.v1.bak` de la précédente sauvegarde valide.
 - Reset avec nouvelle époque, nouvelle clé et suppression de l’ancienne clé.
@@ -22,20 +28,25 @@ Ce jalon est un prototype vertical Linux. Ce n’est ni la V1 finale, ni un paqu
 
 Références techniques : [noyau Linux, codes d’événements](https://www.kernel.org/doc/html/latest/input/event-codes.html), [evdev 0.12.1](https://docs.rs/evdev/0.12.1/evdev/), [AES-GCM 0.10.3](https://docs.rs/aes-gcm/0.10.3/aes_gcm/), [keyring 3.6.2](https://docs.rs/crate/keyring/3.6.2/source/README.md), [eframe 0.27.2](https://docs.rs/eframe/0.27.2/eframe/), [egui 0.27.2](https://docs.rs/egui/0.27.2/egui/).
 
+Références du filtrage : [Microsoft, `MSLLHOOKSTRUCT`](https://learn.microsoft.com/en-us/windows/win32/api/winuser/ns-winuser-msllhookstruct), [Microsoft, `LowLevelMouseProc`](https://learn.microsoft.com/en-us/windows/win32/winmsg/lowlevelmouseproc), [Microsoft, `WM_LBUTTONDBLCLK`](https://learn.microsoft.com/en-us/windows/win32/inputdev/wm-lbuttondblclk), [Microsoft DevBlogs, conversion des clics](https://devblogs.microsoft.com/oldnewthing/20041015-00/?p=37553/), [`windows-sys 0.59.0`](https://docs.rs/windows-sys/0.59.0/windows_sys/Win32/UI/WindowsAndMessaging/struct.MSLLHOOKSTRUCT.html), [`evdev::InputEvent`](https://docs.rs/evdev/0.12.1/evdev/struct.InputEvent.html), [noyau Linux, `uinput`](https://www.kernel.org/doc/html/latest/input/uinput.html).
+
 ## Limites de ce jalon
 
-- Compilation et tests non exécutés dans l’environnement de rédaction.
+- Les doubles-clics Windows reposent sur deux notifications `DOWN`, sans ajout des messages `DBLCLK` destinés aux fenêtres. Les tests unitaires couvrent cette séquence, mais seule une souris réelle permettra de confirmer exactement +2 sans double comptage dans le hook.
+- Les clics injectés Windows sont filtrés par le code, mais ce filtrage et la récupération après un clic injecté restent à valider interactivement.
+- **Limite Linux acceptée :** `evdev` ne fournit pas dans `InputEvent` d’indicateur équivalent à `LLMHF_INJECTED`, et `uinput` peut déclarer un périphérique virtuel avec un bus USB. Les clics injectés Linux peuvent donc encore être comptés ; aucun filtrage fiable n’est déclaré.
+- Capture Windows interactive, performance du hook et fermeture du thread non validés sur une machine Windows.
 - Aucun son joué : `DisabledAudio` sert uniquement de point d’extension.
 - Graphismes définitifs non chargés : le widget affiche `iWD PROVISOIRE`.
-- Pas de branchement à chaud des souris : les périphériques sont énumérés au démarrage.
+- Sous Linux, pas de branchement à chaud des souris : les périphériques sont énumérés au démarrage.
 - Position bottom-right et toujours-au-dessus à valider sous X11. Sous KDE Wayland, l’intégration KWin reste à écrire et tester.
 - Le focus initial ne peut pas être garanti par `with_active(false)` sur Linux : comportement à mesurer.
-- Multi-écrans, clics injectés et comportement en plein écran non tranchés.
+- Multi-écrans et comportement en plein écran non validés.
 - Dimensions et marge sont exprimées en points logiques egui : leur conversion en pixels physiques avec la mise à l’échelle Plasma reste à mesurer.
 - La déduplication utilise les chemins des périphériques ; plusieurs nœuds exposant la même souris restent à tester.
-- Pas de backend XRecord distinct : evdev est le seul backend de ce prototype, y compris si la session X11 l’utilise avec les droits appropriés.
+- Pas de backend XRecord distinct : evdev est le seul backend Linux de ce prototype, y compris si la session X11 l’utilise avec les droits appropriés.
 - Pas de mesures RAM, CPU, FPS, frame times ou latence. Les cibles du CDC ne sont pas validées.
-- La fenêtre de perte en cas de crash peut atteindre l’intervalle de sauvegarde, provisoirement 5 secondes, plus l’écriture en cours.
+- La fenêtre de perte en cas de crash ou d’arrêt forcé peut atteindre l’intervalle de sauvegarde, réglé à 5 minutes par défaut, plus l’écriture en cours. Ces arrêts ne déclenchent pas la sauvegarde finale de fermeture normale.
 
 ## 1. Préparer la compilation sur Bazzite
 
@@ -82,12 +93,18 @@ ou, si `XDG_DATA_HOME` est absent :
 ~/.local/share/iwd/clicker-counter/counter.v1
 ```
 
+Sous Windows, l’emplacement prévu est :
+
+```text
+%LOCALAPPDATA%\iWD\ClickerCounter\counter.v1
+```
+
 Options utiles :
 
 ```text
 --data-dir CHEMIN          utilise un autre dossier de sauvegarde
---save-interval-secs N     intervalle de 1 à 3600 secondes, défaut 5
---no-capture               désactive evdev
+--save-interval-secs N     intervalle de 1 à 3600 secondes, défaut 300 (5 minutes)
+--no-capture               désactive la capture native
 -h, --help                 affiche l’aide
 ```
 
@@ -126,7 +143,7 @@ Références : [systemd, règles uaccess](https://cgit.freedesktop.org/systemd/s
 
 ## 4. Tests et mesures
 
-Le protocole détaillé est dans `tests/ACCEPTATION-LINUX.md`. Les contrôles locaux et leurs limites sont consignés dans `tests/VALIDATION-STATIQUE.md`.
+Les protocoles détaillés sont dans `tests/ACCEPTATION-LINUX.md` et `tests/ACCEPTATION-WINDOWS.md`. Les contrôles locaux initiaux sont consignés dans `tests/VALIDATION-STATIQUE.md` et les résultats CI dans `tests/VALIDATION-CI.md`.
 
 Mesure du processus pendant une session :
 
@@ -139,16 +156,18 @@ Le script produit du CSV avec RSS et CPU, puis un maximum de RSS et une moyenne 
 ## 5. Organisation
 
 ```text
-src/core.rs       total, paliers, cycle visuel, état partagé
-src/capture.rs    énumération et lecture evdev passive
-src/storage.rs    AES-GCM, format, atomicité, copie et récupération
-src/keystore.rs   Secret Service/KWallet et clés par époque
-src/saver.rs      thread de sauvegarde groupée et Reset
-src/app.rs        widget egui et confirmation intégrée
-src/audio.rs      point d’extension audio, actuellement silencieux
-src/main.rs       configuration et assemblage
+src/core.rs               total, paliers, cycle visuel, état partagé
+src/capture.rs            cycle de vie commun et choix du backend
+src/capture/linux.rs      énumération et lecture evdev passive
+src/capture/windows.rs    hook WH_MOUSE_LL, thread et filtrage Windows
+src/storage.rs            AES-GCM, format, atomicité, copie et récupération
+src/keystore.rs           trousseau système et clés par époque
+src/saver.rs              thread de sauvegarde groupée et Reset
+src/app.rs                widget egui et confirmation intégrée
+src/audio.rs              point d’extension audio, actuellement silencieux
+src/main.rs               configuration et assemblage
 ```
 
 ## 6. Prochaine étape
 
-Compiler sur Bazzite, transmettre le résultat complet de `bash scripts/build-bazzite.sh`, puis corriger les erreurs réelles avant d’ajouter KWin, rodio ou les graphismes définitifs.
+Télécharger les artefacts de la candidate `0.1.0-test.1` depuis le run de la pull request de release, vérifier leurs empreintes puis exécuter les protocoles interactifs Linux et Windows. La pull request reste en draft pendant ces validations. Aucun exécutable n’est stocké dans le dépôt.

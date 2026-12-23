@@ -6,7 +6,7 @@ use aes_gcm::{
 };
 use serde::{Deserialize, Serialize};
 use std::{
-    fs::{self, File, OpenOptions},
+    fs::{self, OpenOptions},
     io::{self, Write},
     path::{Path, PathBuf},
 };
@@ -102,9 +102,8 @@ impl Header {
         let sequence = u64::from_le_bytes(bytes[26..34].try_into().unwrap());
         let mut nonce = [0_u8; 12];
         nonce.copy_from_slice(&bytes[34..46]);
-        let ciphertext_len =
-            u32::from_le_bytes(bytes[46..50].try_into().unwrap()) as usize;
-        if ciphertext_len < TAG_LEN || ciphertext_len > MAX_CIPHERTEXT_LEN {
+        let ciphertext_len = u32::from_le_bytes(bytes[46..50].try_into().unwrap()) as usize;
+        if !(TAG_LEN..=MAX_CIPHERTEXT_LEN).contains(&ciphertext_len) {
             return Err(StorageError::Format("longueur chiffrée invalide".into()));
         }
         if bytes.len() != HEADER_LEN + ciphertext_len {
@@ -180,9 +179,7 @@ impl<K: KeyStore> Storage<K> {
                 snapshot,
                 warning: None,
             }),
-            Err(error) if error.is_not_found() && backup.exists() => {
-                self.recover_backup(None)
-            }
+            Err(error) if error.is_not_found() && backup.exists() => self.recover_backup(None),
             Err(error) if error.is_not_found() => self.create_initial(),
             Err(main_error) if backup.exists() => self.recover_backup(Some(main_error)),
             Err(error) => Err(error),
@@ -418,6 +415,8 @@ fn create_private_dir(path: &Path) -> Result<(), io::Error> {
 
 #[cfg(unix)]
 fn sync_directory(path: &Path) -> Result<(), io::Error> {
+    use std::fs::File;
+
     File::open(path)?.sync_all()
 }
 
@@ -477,8 +476,16 @@ mod tests {
         };
         storage.save(&third).unwrap();
 
-        assert_eq!(storage.read_snapshot(&dir.path().join(MAIN_FILE)).unwrap(), third);
-        assert_eq!(storage.read_snapshot(&dir.path().join(BACKUP_FILE)).unwrap(), second);
+        assert_eq!(
+            storage.read_snapshot(&dir.path().join(MAIN_FILE)).unwrap(),
+            third
+        );
+        assert_eq!(
+            storage
+                .read_snapshot(&dir.path().join(BACKUP_FILE))
+                .unwrap(),
+            second
+        );
     }
 
     #[test]

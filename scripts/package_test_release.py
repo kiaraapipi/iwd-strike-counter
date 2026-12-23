@@ -1,0 +1,147 @@
+#!/usr/bin/env python3
+"""Construit un ZIP de test versionné et son empreinte SHA-256."""
+
+from __future__ import annotations
+
+import argparse
+import hashlib
+import json
+import re
+import stat
+import zipfile
+from pathlib import Path
+
+VERSION_PATTERN = re.compile(r"^[A-Za-z0-9][A-Za-z0-9.+-]*$")
+FIXED_ZIP_TIMESTAMP = (1980, 1, 1, 0, 0, 0)
+
+
+def sha256_file(path: Path) -> str:
+    digest = hashlib.sha256()
+    with path.open("rb") as handle:
+        for chunk in iter(lambda: handle.read(1024 * 1024), b""):
+            digest.update(chunk)
+    return digest.hexdigest()
+
+
+def parse_args() -> argparse.Namespace:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--version", required=True)
+    parser.add_argument("--platform", required=True, choices=("linux", "windows"))
+    parser.add_argument("--binary", required=True, type=Path)
+    parser.add_argument("--output-dir", required=True, type=Path)
+    return parser.parse_args()
+
+
+def main() -> None:
+    args = parse_args()
+    if not VERSION_PATTERN.fullmatch(args.version):
+        raise SystemExit(f"Version invalide pour un nom de paquet : {args.version!r}")
+
+    root = Path(__file__).resolve().parent.parent
+    binary = args.binary.resolve()
+    output_dir = args.output_dir.resolve()
+    if not binary.is_file():
+        raise SystemExit(f"Binaire introuvable : {binary}")
+
+    release_notes_name = f"RELEASE-NOTES-{args.version}.md"
+    acceptance_name = f"ACCEPTATION-{args.platform.upper()}.md"
+    package_stem = f"iwd-strike-counter-{args.version}-{args.platform}-x86_64"
+    binary_name = "iwd-clicker-counter.exe" if args.platform == "windows" else "iwd-clicker-counter"
+
+    sources = [
+        (binary, Path(binary_name)),
+        (root / "README.md", Path("README.md")),
+        (root / release_notes_name, Path(release_notes_name)),
+        (root / "tests" / acceptance_name, Path("tests") / acceptance_name),
+    ]
+    if args.platform == "linux":
+        sources.extend(
+            [
+                (root / "scripts" / "install-input-access.sh", Path("scripts/install-input-access.sh")),
+                (root / "scripts" / "uninstall-input-access.sh", Path("scripts/uninstall-input-access.sh")),
+                (root / "scripts" / "measure-process.sh", Path("scripts/measure-process.sh")),
+                (
+                    root / "packaging" / "99-iwd-clicker-counter.rules",
+                    Path("packaging/99-iwd-clicker-counter.rules"),
+                ),
+            ]
+        )
+
+    for source, _ in sources:
+        if not source.is_file():
+            raise SystemExit(f"Fichier de paquet introuvable : {source}")
+
+    output_dir.mkdir(parents=True, exist_ok=True)
+    zip_path = output_dir / f"{package_stem}.zip"
+    checksum_path = output_dir / f"{package_stem}.zip.sha256"
+
+    entries = []
+    for source, relative_path in sources:
+        entries.append(
+            {
+                "source": source,
+                "relative": relative_path,
+                "archive": Path(package_stem) / relative_path,
+                "sha256": sha256_file(source),
+            }
+        )
+    entries.sort(key=lambda entry: entry["archive"].as_posix())
+
+    sums = "".join(
+        f"{entry['sha256']}  ./{entry['relative'].as_posix()}\n" for entry in entries
+    )
+    sums_path = output_dir / ".package-SHA256SUMS.txt"
+    sums_path.write_text(sums, encoding="utf-8", newline="\n")
+    entries.append(
+        {
+            "source": sums_path,
+            "relative": Path("SHA256SUMS.txt"),
+            "archive": Path(package_stem) / "SHA256SUMS.txt",
+            "sha256": sha256_file(sums_path),
+        }
+    )
+    entries.sort(key=lambda entry: entry["archive"].as_posix())
+
+    with zipfile.ZipFile(
+        zip_path, "w", compression=zipfile.ZIP_DEFLATED, compresslevel=9
+    ) as archive:
+        for entry in entries:
+            source = entry["source"]
+            info = zipfile.ZipInfo(entry["archive"].as_posix(), FIXED_ZIP_TIMESTAMP)
+            info.create_system = 3
+            mode = stat.S_IMODE(source.stat().st_mode)
+            info.external_attr = (stat.S_IFREG | mode) << 16
+            info.compress_type = zipfile.ZIP_DEFLATED
+            archive.writestr(info, source.read_bytes(), compress_type=zipfile.ZIP_DEFLATED, compresslevel=9)
+
+    sums_path.unlink()
+    with zipfile.ZipFile(zip_path) as archive:
+        corrupt_entry = archive.testzip()
+        if corrupt_entry is not None:
+            raise SystemExit(f"Entrée ZIP corrompue : {corrupt_entry}")
+        actual_names = sorted(archive.namelist())
+        expected_names = sorted(entry["archive"].as_posix() for entry in entries)
+        if actual_names != expected_names:
+            raise SystemExit("Le contenu du ZIP ne correspond pas à la liste prévue")
+
+    archive_sha256 = sha256_file(zip_path)
+    checksum_path.write_text(
+        f"{archive_sha256}  {zip_path.name}\n", encoding="utf-8", newline="\n"
+    )
+    print(
+        json.dumps(
+            {
+                "package_stem": package_stem,
+                "zip": str(zip_path),
+                "sha256": str(checksum_path),
+                "archive_sha256": archive_sha256,
+                "files": [entry["archive"].as_posix() for entry in entries],
+            },
+            ensure_ascii=False,
+            indent=2,
+        )
+    )
+
+
+if __name__ == "__main__":
+    main()

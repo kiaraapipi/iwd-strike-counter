@@ -12,6 +12,8 @@ pub enum KeyStoreError {
     NotFound(u128),
     #[error("longueur de clé invalide : {0} octets au lieu de 32")]
     InvalidKeyLength(usize),
+    #[error("encodage hexadécimal invalide : attendu 64 caractères hexadécimaux")]
+    InvalidKeyEncoding,
 }
 
 pub trait KeyStore: Send + 'static {
@@ -42,14 +44,13 @@ impl KeyStore for SystemKeyStore {
         let secret = Self::entry(epoch)?
             .get_secret()
             .map_err(|error| Self::map_error(epoch, error))?;
-        secret
-            .try_into()
-            .map_err(|vector: Vec<u8>| KeyStoreError::InvalidKeyLength(vector.len()))
+        decode_secret(secret)
     }
 
     fn store_new(&self, epoch: u128, key: &[u8; 32]) -> Result<(), KeyStoreError> {
+        let encoded = hex::encode(key);
         Self::entry(epoch)?
-            .set_secret(key)
+            .set_secret(encoded.as_bytes())
             .map_err(|error| Self::map_error(epoch, error))
     }
 
@@ -117,5 +118,54 @@ pub mod memory {
                 .map(|_| ())
                 .ok_or(KeyStoreError::NotFound(epoch))
         }
+    }
+}
+
+fn decode_secret(secret: Vec<u8>) -> Result<[u8; 32], KeyStoreError> {
+    match secret.len() {
+        32 => secret
+            .try_into()
+            .map_err(|vector: Vec<u8>| KeyStoreError::InvalidKeyLength(vector.len())),
+        64 => {
+            let encoded =
+                std::str::from_utf8(&secret).map_err(|_| KeyStoreError::InvalidKeyEncoding)?;
+            let decoded = hex::decode(encoded).map_err(|_| KeyStoreError::InvalidKeyEncoding)?;
+            decoded
+                .try_into()
+                .map_err(|vector: Vec<u8>| KeyStoreError::InvalidKeyLength(vector.len()))
+        }
+        length => Err(KeyStoreError::InvalidKeyLength(length)),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{decode_secret, KeyStoreError};
+
+    #[test]
+    fn hex_encoded_key_round_trip() {
+        let key = [0xa5_u8; 32];
+        let encoded = hex::encode(key);
+        assert_eq!(encoded.len(), 64);
+        assert!(encoded.is_ascii());
+        assert_eq!(decode_secret(encoded.into_bytes()).unwrap(), key);
+    }
+
+    #[test]
+    fn legacy_raw_key_decoding_is_supported() {
+        let key = [0x5a_u8; 32];
+        assert_eq!(decode_secret(key.to_vec()).unwrap(), key);
+    }
+
+    #[test]
+    fn malformed_hex_key_is_rejected() {
+        let result = decode_secret(vec![b'Z'; 64]);
+        assert!(matches!(result, Err(KeyStoreError::InvalidKeyEncoding)));
+    }
+
+    #[test]
+    fn invalid_key_length_is_rejected() {
+        let result = decode_secret(vec![0_u8; 31]);
+        assert!(matches!(result, Err(KeyStoreError::InvalidKeyLength(31))));
     }
 }

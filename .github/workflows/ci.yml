@@ -1,0 +1,227 @@
+name: CI
+
+on:
+  push:
+    branches:
+      - main
+      - develop
+  pull_request:
+    branches:
+      - main
+      - develop
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+  pull-requests: write
+
+jobs:
+  format:
+    name: Format Rust
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out the repository
+        uses: actions/checkout@v4
+      - name: Install Rustfmt
+        run: |
+          rustup toolchain install stable --profile minimal
+          rustup component add rustfmt --toolchain stable
+          rustup default stable
+      - name: Check formatting
+        id: checks
+        continue-on-error: true
+        shell: bash
+        run: |
+          set -o pipefail
+          cargo fmt --all -- --check 2>&1 | tee "$RUNNER_TEMP/checks.log"
+      - name: Comment failure log on PR
+        if: always() && steps.checks.outcome == 'failure' && github.event_name == 'pull_request'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          JOB_LABEL: Format Rust
+        run: |
+          {
+            printf '### Rapport CI : %s\n\n' "$JOB_LABEL"
+            printf '```text\n'
+            if [ -f "$RUNNER_TEMP/checks.log" ]; then
+              tail -c 55000 "$RUNNER_TEMP/checks.log" | sed 's/```/[code]/g'
+            else
+              printf 'Journal non disponible.\n'
+            fi
+            printf '\n```\n'
+          } > "$RUNNER_TEMP/ci-comment.md"
+          gh pr comment "$PR_NUMBER" --repo "$GITHUB_REPOSITORY" --body-file "$RUNNER_TEMP/ci-comment.md"
+      - name: Mark job as failed
+        if: always() && steps.checks.outcome == 'failure'
+        shell: bash
+        run: exit 1
+
+  linux:
+    name: Linux (stable)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out the repository
+        uses: actions/checkout@v4
+      - name: Install Rust components
+        run: |
+          rustup toolchain install stable --profile minimal
+          rustup component add clippy --toolchain stable
+          rustup default stable
+      - name: Install native build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y pkg-config libdbus-1-dev libx11-dev libxcursor-dev libxrandr-dev libxi-dev libxinerama-dev libwayland-dev libxkbcommon-dev libxkbcommon-x11-dev libxcb-render0-dev libxcb-shape0-dev libxcb-xfixes0-dev
+      - name: Run Linux checks
+        id: checks
+        continue-on-error: true
+        shell: bash
+        run: |
+          set -o pipefail
+          {
+            cargo test --all-targets &&
+            cargo clippy --all-targets -- -D warnings &&
+            cargo build --release
+          } 2>&1 | tee "$RUNNER_TEMP/checks.log"
+      - name: Package Linux test release
+        id: package
+        if: >-
+          github.event_name == 'pull_request' &&
+          startsWith(github.event.pull_request.head.ref, 'release/') &&
+          steps.checks.outcome == 'success'
+        shell: bash
+        run: |
+          set -euo pipefail
+          version=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -n 1 | tr -d '\r')
+          test -n "$version"
+          binary=target/release/iwd-clicker-counter
+          "$binary" --help | tee "$RUNNER_TEMP/help-linux.log"
+          grep -F "iWD Clicker Counter ${version}" "$RUNNER_TEMP/help-linux.log"
+          grep -F "300, 5 min" "$RUNNER_TEMP/help-linux.log"
+          python3 scripts/package_test_release.py \
+            --version "$version" \
+            --platform linux \
+            --binary "$binary" \
+            --output-dir dist
+          echo "stem=iwd-strike-counter-${version}-linux-x86_64" >> "$GITHUB_OUTPUT"
+      - name: Upload Linux test release
+        if: >-
+          github.event_name == 'pull_request' &&
+          startsWith(github.event.pull_request.head.ref, 'release/') &&
+          steps.package.outcome == 'success'
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ steps.package.outputs.stem }}-files
+          path: |
+            dist/${{ steps.package.outputs.stem }}.zip
+            dist/${{ steps.package.outputs.stem }}.zip.sha256
+          if-no-files-found: error
+          retention-days: 30
+      - name: Comment failure log on PR
+        if: always() && steps.checks.outcome == 'failure' && github.event_name == 'pull_request'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          JOB_LABEL: Linux (stable)
+        run: |
+          {
+            printf '### Rapport CI : %s\n\n' "$JOB_LABEL"
+            printf '```text\n'
+            if [ -f "$RUNNER_TEMP/checks.log" ]; then
+              tail -c 55000 "$RUNNER_TEMP/checks.log" | sed 's/```/[code]/g'
+            else
+              printf 'Journal non disponible.\n'
+            fi
+            printf '\n```\n'
+          } > "$RUNNER_TEMP/ci-comment.md"
+          gh pr comment "$PR_NUMBER" --repo "$GITHUB_REPOSITORY" --body-file "$RUNNER_TEMP/ci-comment.md"
+      - name: Mark job as failed
+        if: always() && steps.checks.outcome == 'failure'
+        shell: bash
+        run: exit 1
+
+  windows:
+    name: Windows (stable)
+    runs-on: windows-latest
+    steps:
+      - name: Check out the repository
+        uses: actions/checkout@v4
+      - name: Install Rust components
+        run: |
+          rustup toolchain install stable --profile minimal
+          rustup component add clippy --toolchain stable
+          rustup default stable
+      - name: Run Windows checks
+        id: checks
+        continue-on-error: true
+        shell: bash
+        run: |
+          set -o pipefail
+          {
+            cargo test --all-targets &&
+            cargo clippy --all-targets -- -D warnings &&
+            cargo build --release
+          } 2>&1 | tee "$RUNNER_TEMP/checks.log"
+      - name: Package Windows test release
+        id: package
+        if: >-
+          github.event_name == 'pull_request' &&
+          startsWith(github.event.pull_request.head.ref, 'release/') &&
+          steps.checks.outcome == 'success'
+        shell: bash
+        run: |
+          set -euo pipefail
+          version=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -n 1 | tr -d '\r')
+          test -n "$version"
+          binary=target/release/iwd-clicker-counter.exe
+          "$binary" --help | tee "$RUNNER_TEMP/help-windows.log"
+          grep -F "iWD Clicker Counter ${version}" "$RUNNER_TEMP/help-windows.log"
+          grep -F "300, 5 min" "$RUNNER_TEMP/help-windows.log"
+          python3 scripts/package_test_release.py \
+            --version "$version" \
+            --platform windows \
+            --binary "$binary" \
+            --output-dir dist
+          echo "stem=iwd-strike-counter-${version}-windows-x86_64" >> "$GITHUB_OUTPUT"
+      - name: Upload Windows test release
+        if: >-
+          github.event_name == 'pull_request' &&
+          startsWith(github.event.pull_request.head.ref, 'release/') &&
+          steps.package.outcome == 'success'
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ steps.package.outputs.stem }}-files
+          path: |
+            dist/${{ steps.package.outputs.stem }}.zip
+            dist/${{ steps.package.outputs.stem }}.zip.sha256
+          if-no-files-found: error
+          retention-days: 30
+      - name: Comment failure log on PR
+        if: always() && steps.checks.outcome == 'failure' && github.event_name == 'pull_request'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          JOB_LABEL: Windows (stable)
+        run: |
+          {
+            printf '### Rapport CI : %s\n\n' "$JOB_LABEL"
+            printf '```text\n'
+            if [ -f "$RUNNER_TEMP/checks.log" ]; then
+              tail -c 55000 "$RUNNER_TEMP/checks.log" | sed 's/```/[code]/g'
+            else
+              printf 'Journal non disponible.\n'
+            fi
+            printf '\n```\n'
+          } > "$RUNNER_TEMP/ci-comment.md"
+          gh pr comment "$PR_NUMBER" --repo "$GITHUB_REPOSITORY" --body-file "$RUNNER_TEMP/ci-comment.md"
+      - name: Mark job as failed
+        if: always() && steps.checks.outcome == 'failure'
+        shell: bash
+        run: exit 1

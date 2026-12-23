@@ -57,7 +57,10 @@ impl Counter {
     }
 
     pub fn register_click(&mut self) -> Result<ClickOutcome, CounterError> {
-        self.total = self.total.checked_add(1).ok_or(CounterError::TotalOverflow)?;
+        self.total = self
+            .total
+            .checked_add(1)
+            .ok_or(CounterError::TotalOverflow)?;
         Ok(ClickOutcome {
             total: self.total,
             milestone: milestone_for_total(self.total),
@@ -190,19 +193,34 @@ mod tests {
 
     #[test]
     fn grouped_save_snapshot_only_advances_when_dirty() {
-        let snapshot = Snapshot { epoch: 7, sequence: 3, total: 10 };
+        let snapshot = Snapshot {
+            epoch: 7,
+            sequence: 3,
+            total: 10,
+        };
         let mut state = SharedState::new(snapshot);
         assert_eq!(state.next_snapshot().unwrap(), None);
         state.counter.register_click().unwrap();
         state.dirty = true;
         let next = state.next_snapshot().unwrap().unwrap();
-        assert_eq!(next, Snapshot { epoch: 7, sequence: 4, total: 11 });
+        assert_eq!(
+            next,
+            Snapshot {
+                epoch: 7,
+                sequence: 4,
+                total: 11
+            }
+        );
         assert!(!state.dirty);
     }
 
     #[test]
     fn clicks_during_a_save_remain_dirty() {
-        let snapshot = Snapshot { epoch: 7, sequence: 3, total: 10 };
+        let snapshot = Snapshot {
+            epoch: 7,
+            sequence: 3,
+            total: 10,
+        };
         let mut state = SharedState::new(snapshot);
         state.counter.register_click().unwrap();
         state.dirty = true;

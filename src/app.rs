@@ -1,6 +1,6 @@
 use crate::{
     audio::{AudioPlayer, DisabledAudio},
-    capture::CaptureStatus,
+    capture::CaptureHandle,
     core::{visual_index, visual_name, SharedState},
     message::{AppEvent, SaveCommand},
     saver::SaverHandle,
@@ -29,6 +29,7 @@ pub struct ClickerApp {
     events: Receiver<AppEvent>,
     command_tx: Sender<SaveCommand>,
     _saver: SaverHandle,
+    capture: Option<CaptureHandle>,
     total: u64,
     visual_index: usize,
     audio: DisabledAudio,
@@ -48,14 +49,15 @@ impl ClickerApp {
         shared: Arc<Mutex<SharedState>>,
         events: Receiver<AppEvent>,
         saver: SaverHandle,
-        capture: Option<CaptureStatus>,
+        capture: Option<CaptureHandle>,
         capture_ignore: Arc<AtomicBool>,
         startup_warning: Option<String>,
     ) -> Self {
         let command_tx = saver.sender();
         let total = lock_shared(&shared).counter.total();
         let active_visual = visual_index(total);
-        let capture_error = capture.and_then(|status| {
+        let capture_error = capture.as_ref().and_then(|capture| {
+            let status = capture.status();
             if status.errors.is_empty() {
                 None
             } else {
@@ -71,6 +73,7 @@ impl ClickerApp {
             events,
             command_tx,
             _saver: saver,
+            capture,
             total,
             visual_index: active_visual,
             audio: DisabledAudio,
@@ -204,20 +207,13 @@ impl ClickerApp {
 
     fn show_main(&mut self, ctx: &egui::Context) {
         let total = self.total;
-        let status = self
-            .status
-            .clone()
-            .or_else(|| self.capture_error.clone());
+        let status = self.status.clone().or_else(|| self.capture_error.clone());
         let warning = self.warning.clone();
         debug_assert_eq!(self.visual_index, visual_index(total));
         let visual = visual_name(total);
 
         egui::CentralPanel::default()
-            .frame(
-                egui::Frame::none()
-                    .fill(NAVY)
-                    .inner_margin(10.0),
-            )
+            .frame(egui::Frame::none().fill(NAVY).inner_margin(10.0))
             .show(ctx, |ui| {
                 ui.horizontal(|ui| {
                     ui.label(RichText::new("iWD").size(21.0).strong().color(PINK));
@@ -242,7 +238,7 @@ impl ClickerApp {
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                         egui::Frame::none()
                             .fill(SEAMS)
-                            .stroke(egui::Stroke::new(1.0, PINK))
+                            .stroke(egui::Stroke::new(1.0_f32, PINK))
                             .rounding(8.0)
                             .inner_margin(8.0)
                             .show(ui, |ui| {
@@ -269,18 +265,24 @@ impl ClickerApp {
             .show(ctx, |ui| {
                 ui.vertical_centered(|ui| {
                     ui.add_space(8.0);
-                    ui.label(RichText::new("Réinitialiser ?").size(18.0).strong().color(WHITE));
-                    ui.label(RichText::new("Le total sera remis à zéro.").size(11.0).color(HAIR));
+                    ui.label(
+                        RichText::new("Réinitialiser ?")
+                            .size(18.0)
+                            .strong()
+                            .color(WHITE),
+                    );
+                    ui.label(
+                        RichText::new("Le total sera remis à zéro.")
+                            .size(11.0)
+                            .color(HAIR),
+                    );
                     ui.add_space(10.0);
                     ui.horizontal(|ui| {
                         if ui.button("Annuler").clicked() {
                             self.cancel_reset();
                         }
                         if ui
-                            .add_enabled(
-                                !self.reset_in_flight,
-                                egui::Button::new("Confirmer"),
-                            )
+                            .add_enabled(!self.reset_in_flight, egui::Button::new("Confirmer"))
                             .clicked()
                         {
                             self.confirm_reset();
@@ -309,11 +311,16 @@ impl eframe::App for ClickerApp {
 impl Drop for ClickerApp {
     fn drop(&mut self) {
         self.capture_ignore.store(true, Ordering::SeqCst);
+        if let Some(capture) = self.capture.as_mut() {
+            capture.shutdown();
+        }
     }
 }
 
 fn lock_shared(shared: &Arc<Mutex<SharedState>>) -> MutexGuard<'_, SharedState> {
-    shared.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
+    shared
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
 }
 
 fn shorten(text: &str, maximum: usize) -> String {

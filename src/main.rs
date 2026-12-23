@@ -16,11 +16,7 @@ use std::{
     env,
     error::Error,
     path::PathBuf,
-    sync::{
-        atomic::AtomicBool,
-        mpsc::channel,
-        Arc, Mutex,
-    },
+    sync::{atomic::AtomicBool, mpsc::channel, Arc, Mutex},
     time::Duration,
 };
 use storage::Storage;
@@ -36,7 +32,7 @@ impl Default for Config {
     fn default() -> Self {
         Self {
             data_dir: default_data_dir(),
-            save_interval: Duration::from_secs(5),
+            save_interval: Duration::from_secs(300),
             capture_enabled: true,
         }
     }
@@ -131,11 +127,7 @@ fn run() -> Result<(), Box<dyn Error>> {
                 save_interval,
             );
             let capture = if capture_enabled {
-                Some(spawn_capture(
-                    ctx,
-                    event_tx,
-                    Arc::clone(&capture_ignore),
-                ))
+                Some(spawn_capture(ctx, event_tx, Arc::clone(&capture_ignore)))
             } else {
                 None
             };
@@ -152,25 +144,64 @@ fn run() -> Result<(), Box<dyn Error>> {
     Ok(())
 }
 
+#[cfg(target_os = "linux")]
 fn default_data_dir() -> PathBuf {
-    if let Some(xdg_data_home) = env::var_os("XDG_DATA_HOME") {
+    linux_data_dir(env::var_os("XDG_DATA_HOME"), env::var_os("HOME"))
+}
+
+#[cfg(target_os = "linux")]
+fn linux_data_dir(
+    xdg_data_home: Option<std::ffi::OsString>,
+    home: Option<std::ffi::OsString>,
+) -> PathBuf {
+    if let Some(xdg_data_home) = xdg_data_home {
         return PathBuf::from(xdg_data_home).join("iwd/clicker-counter");
     }
-    if let Some(home) = env::var_os("HOME") {
+    if let Some(home) = home {
         return PathBuf::from(home).join(".local/share/iwd/clicker-counter");
     }
     PathBuf::from(".").join("iwd-clicker-counter-data")
 }
 
+#[cfg(windows)]
+fn default_data_dir() -> PathBuf {
+    windows_data_dir(env::var_os("LOCALAPPDATA"), env::var_os("USERPROFILE"))
+}
+
+#[cfg(windows)]
+fn windows_data_dir(
+    local_app_data: Option<std::ffi::OsString>,
+    user_profile: Option<std::ffi::OsString>,
+) -> PathBuf {
+    if let Some(local_app_data) = local_app_data.filter(|value| !value.is_empty()) {
+        return PathBuf::from(local_app_data)
+            .join("iWD")
+            .join("ClickerCounter");
+    }
+    if let Some(user_profile) = user_profile.filter(|value| !value.is_empty()) {
+        return PathBuf::from(user_profile)
+            .join("AppData")
+            .join("Local")
+            .join("iWD")
+            .join("ClickerCounter");
+    }
+    PathBuf::from(".").join("iwd-clicker-counter-data")
+}
+
+#[cfg(not(any(target_os = "linux", windows)))]
+fn default_data_dir() -> PathBuf {
+    PathBuf::from(".").join("iwd-clicker-counter-data")
+}
+
 fn print_help() {
     println!(
-        "iWD Clicker Counter 0.1.0 : prototype Linux\n\n\
+        "iWD Clicker Counter 0.1.0-test.1 : candidate de test Linux et Windows\n\n\
          Options :\n\
            --data-dir CHEMIN          Dossier de sauvegarde de test\n\
-           --save-interval-secs N     Sauvegarde groupée, de 1 à 3600 s (défaut : 5)\n\
-           --no-capture               Interface sans capture evdev\n\
+           --save-interval-secs N     Sauvegarde groupée, de 1 à 3600 s (défaut : 300, 5 min)\n\
+           --no-capture               Interface sans capture native\n\
            -h, --help                 Affiche cette aide\n\n\
-         La position et le toujours-au-dessus sous Wayland nécessitent encore KWin."
+         La capture native et le positionnement restent à valider sur chaque système."
     );
 }
 
@@ -183,9 +214,9 @@ mod tests {
     }
 
     #[test]
-    fn defaults_are_provisional_five_second_saves() {
+    fn defaults_are_five_minute_saves() {
         let config = Config::parse(Vec::new()).unwrap().unwrap();
-        assert_eq!(config.save_interval, Duration::from_secs(5));
+        assert_eq!(config.save_interval, Duration::from_secs(300));
         assert!(config.capture_enabled);
     }
 
@@ -215,5 +246,37 @@ mod tests {
     #[test]
     fn help_does_not_start_the_application() {
         assert!(Config::parse(strings(&["--help"])).unwrap().is_none());
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn linux_data_path_preserves_xdg_and_home_fallbacks() {
+        assert_eq!(
+            linux_data_dir(Some("/xdg".into()), Some("/home/test".into())),
+            PathBuf::from("/xdg/iwd/clicker-counter")
+        );
+        assert_eq!(
+            linux_data_dir(None, Some("/home/test".into())),
+            PathBuf::from("/home/test/.local/share/iwd/clicker-counter")
+        );
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn windows_data_path_uses_local_app_data_then_profile() {
+        assert_eq!(
+            windows_data_dir(Some(r"C:\Users\Test\AppData\Local".into()), None),
+            PathBuf::from(r"C:\Users\Test\AppData\Local")
+                .join("iWD")
+                .join("ClickerCounter")
+        );
+        assert_eq!(
+            windows_data_dir(None, Some(r"C:\Users\Test".into())),
+            PathBuf::from(r"C:\Users\Test")
+                .join("AppData")
+                .join("Local")
+                .join("iWD")
+                .join("ClickerCounter")
+        );
     }
 }

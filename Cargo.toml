@@ -1,21 +1,33 @@
 [package]
 name = "iwd-clicker-counter"
-version = "0.1.0"
+version = "0.1.0-test.1"
 edition = "2021"
 rust-version = "1.75"
-description = "Prototype Linux du compteur global de clics iWD"
+description = "Prototype du compteur global de clics iWD en portage Linux et Windows"
 publish = false
 
 [dependencies]
 aes-gcm = "=0.10.3"
-eframe = { version = "=0.27.2", default-features = false, features = ["default_fonts", "glow", "wayland", "x11"] }
+eframe = { version = "=0.27.2", default-features = false, features = ["default_fonts", "glow"] }
 egui = "=0.27.2"
-evdev = "=0.12.1"
-keyring = { version = "=3.6.2", default-features = false, features = ["sync-secret-service", "crypto-rust"] }
+hex = "=0.4.3"
+keyring = { version = "=3.6.2", default-features = false, features = ["sync-secret-service", "windows-native", "crypto-rust"] }
 rand = "=0.8.5"
 serde = { version = "1.0", features = ["derive"] }
 serde_json = "1.0"
 thiserror = "1.0"
+
+[target.'cfg(target_os = "linux")'.dependencies]
+eframe = { version = "=0.27.2", default-features = false, features = ["wayland", "x11"] }
+evdev = "=0.12.1"
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "=0.59.0", features = [
+    "Win32_Foundation",
+    "Win32_System_LibraryLoader",
+    "Win32_System_Threading",
+    "Win32_UI_WindowsAndMessaging",
+] }
 
 [profile.release]
 codegen-units = 1
@@ -23,4 +35,5 @@ lto = "thin"
 strip = true
 
 [lints.rust]
-unsafe_code = "forbid"
+# Le backend Win32 possède une exception locale, limitée à capture/windows.rs.
+unsafe_code = "deny"
