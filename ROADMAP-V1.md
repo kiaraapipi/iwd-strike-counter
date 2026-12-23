@@ -33,28 +33,33 @@ Les demandes ci-dessus sont conservées comme historique. La maquette interactiv
 - le bouton Reset utilise des couleurs d’arrêt d’urgence, sans imposer sa forme ;
 - le défaut **Toujours au-dessus** reste ouvert : les autres fenêtres peuvent encore passer devant le compteur.
 
-## Implémentation sur `feature/attached-ihm`
+## Candidate 0.2 issue de `develop`
 
-Cette branche contient uniquement le développement et sa documentation. Elle ne versionne ni ne package une release. Les éléments ci-dessous sont écrits dans le code mais restent à valider interactivement après leur intégration dans `develop` et la création d’une nouvelle branche `release/*`.
+La fonctionnalité initiale a été développée sur `feature/attached-ihm`, puis intégrée dans `develop` par la PR #11 et le commit de fusion `0a517aadcac057bf40f464ae26296e03c8e346b5`. La release part de cette base. Les défauts trouvés pendant les essais sont maintenant traités sur des branches `bugfix/*` destinées à être fusionnées uniquement dans cette release. Les checks de la feature ne remplacent ni les checks de chaque correctif, ni les essais sur les machines cibles.
 
-- [ ] Fenêtre principale de **168 × 96 points logiques**, avec coins arrondis et transparence native.
-- [ ] Visuel provisoire réduit et placé **sous le compteur**, avec total formaté en français.
-- [ ] Déplacement du bloc entier en glissant **iWD** ou la barre **Options**, hors transition animée.
-- [ ] Roue dentée vectorielle rose et rotation de **35°** pendant l’ouverture.
-- [ ] Panneau attaché de **168 × 112 points** au-dessus, déploiement et fermeture en **180 ms**, sans déplacer le compteur une fois la transition terminée.
-- [ ] Reset rouge `#C8283C`, survol `#E8374E` et bord `#FF7E92`, avec confirmation compacte conservée.
-- [ ] Option **Toujours au-dessus** limitée à la session, avec le défaut signalé explicitement conservé comme non résolu tant que les essais réels ne sont pas concluants.
-- [ ] Compteur, capture, formats de données, trousseau, Reset logique et sauvegarde à 300 secondes inchangés.
+### Correctifs de la release, tous à valider interactivement
+
+Les preuves automatiques et leurs limites sont consignées dans [tests/VALIDATION-BUGFIX-0.2.md](tests/VALIDATION-BUGFIX-0.2.md).
+
+- [ ] Interface normale agrandie de **25 %** : **210 × 120 pixels** fermée, panneau **210 × 140** et ensemble ouvert **210 × 260** à l’échelle 1, avec coins arrondis et transparence native.
+- [ ] Compteur incrémenté dans les threads de capture, indépendamment de la boucle graphique ; les clics continuent après les ouvertures et fermetures des Options.
+- [ ] Options sans masquage du total, de Reset ou de la roue ; croix et roue accessibles pour fermer.
+- [ ] Layout adaptatif conservant au moins **54 points logiques** au compteur lorsque la hauteur disponible le permet.
+- [ ] Backend Linux `auto|x11|wayland`, panneau attaché sous X11/XWayland et repli intégré sous Wayland natif.
+- [ ] Roue dentée vectorielle rose et rotation de **35°**, transition de **180 ms**, Reset rouge `#C8283C`, survol `#E8374E` et bord `#FF7E92`.
+- [ ] Option **Toujours au-dessus** limitée à la session sous X11 et Windows, inactive sous Wayland natif ; le défaut initial reste à rejouer avant de déclarer une correction.
+- [ ] Visuel provisoire réduit sous le compteur, total formaté en français, formats de données, trousseau, Reset logique et sauvegarde à 300 secondes conservés.
+- [ ] Mode **normal/compact** exclu de ces bugfix : future branche `feature/*` seulement après intégration validée de la release dans `develop`.
 
 ## Limites à tester avant de cocher ces éléments
 
-- Le déplacement et le positionnement initial dépendent du gestionnaire de fenêtres. Leur comportement réel doit être consigné sous KDE Wayland, X11 et Windows.
-- Les commandes natives `InnerSize` et `OuterPosition` peuvent être appliquées avec un décalage. L’ancrage mémorisé doit être observé pendant toute l’animation, y compris lors d’ouvertures et fermetures répétées.
-- La transparence des coins arrondis, le rendu vectoriel, les couleurs et la fidélité à la maquette doivent être contrôlés sur les deux systèmes. Une compilation CI ne prouve pas ce rendu.
-- Le comportement près du bord supérieur, sur plusieurs écrans et pendant un déplacement doit être consigné ; aucun repli automatique sous la fenêtre n’est implémenté.
-- **L’option « Toujours au-dessus » n’est pas corrigée dans cette branche.** Elle envoie toujours la même demande `ViewportCommand::WindowLevel`. Le défaut doit être reproduit puis corrigé séparément, avec des essais sous Wayland, X11 et Windows, dans les gestes de focus et face à un jeu plein écran.
-- L’option « Toujours au-dessus » est limitée à la session en cours dans cette implémentation. Sa persistance entre deux lancements reste une évolution possible.
-- Les dimensions sont exprimées en points logiques. Leur conversion en pixels physiques avec la mise à l’échelle de l’écran doit être mesurée.
+- Sous X11/XWayland et Windows, le déplacement et le positionnement initial dépendent du gestionnaire de fenêtres. Sous Wayland natif, le repli intégré désactive le glissement et ne promet pas de position native.
+- Les commandes natives `InnerSize` et `OuterPosition` peuvent être appliquées avec un décalage sous X11 et Windows. L’ancrage mémorisé et la réserve minimale de **54 points** doivent être observés pendant toute l’animation, y compris lors d’ouvertures et fermetures répétées.
+- La transparence des coins arrondis, le rendu vectoriel, les couleurs et la fidélité à la maquette agrandie doivent être contrôlés sur les deux systèmes. Une compilation CI ne prouve pas ce rendu.
+- Le comportement près du bord supérieur, sur plusieurs écrans et pendant un déplacement doit être consigné. Sous Wayland natif, les textes secondaires peuvent être clippés tant que total, Reset, roue et fermeture restent accessibles.
+- **Le défaut « Toujours au-dessus » doit être rejoué.** La sélection automatique de X11/XWayland et l’interrupteur inactif sous Wayland natif sont des corrections de conception, pas une preuve d’efficacité. Les essais doivent couvrir X11, Wayland, Windows, le focus, les règles KWin et les jeux plein écran.
+- L’option « Toujours au-dessus » est limitée à la session en cours. Sa persistance entre deux lancements reste une évolution possible.
+- Les cibles physiques à l’échelle 1 sont **210 × 120**, **210 × 140** et **210 × 260 pixels**. Leur conversion avec la mise à l’échelle réelle de Plasma ou Windows doit être mesurée.
 
 ## Évolutions V1 suivantes
 

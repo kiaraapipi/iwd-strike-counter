@@ -5,10 +5,12 @@ on:
     branches:
       - main
       - develop
+      - 'release/*'
   pull_request:
     branches:
       - main
       - develop
+      - 'release/*'
   workflow_dispatch:
 
 concurrency:
@@ -97,7 +99,13 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          version=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -n 1 | tr -d '\r')
+          cargo_version=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -n 1 | tr -d '\r')
+          if [ -f PACKAGE_VERSION ]; then
+            version=$(tr -d '\r\n' < PACKAGE_VERSION)
+            test "$cargo_version" = "${version}.0"
+          else
+            version=$cargo_version
+          fi
           test -n "$version"
           binary=target/release/iwd-clicker-counter
           "$binary" --help | tee "$RUNNER_TEMP/help-linux.log"
@@ -177,7 +185,13 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          version=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -n 1 | tr -d '\r')
+          cargo_version=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -n 1 | tr -d '\r')
+          if [ -f PACKAGE_VERSION ]; then
+            version=$(tr -d '\r\n' < PACKAGE_VERSION)
+            test "$cargo_version" = "${version}.0"
+          else
+            version=$cargo_version
+          fi
           test -n "$version"
           binary=target/release/iwd-clicker-counter.exe
           "$binary" --help | tee "$RUNNER_TEMP/help-windows.log"
