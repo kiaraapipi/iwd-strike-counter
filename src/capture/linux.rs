@@ -1,5 +1,5 @@
-use super::{CaptureHandle, CaptureStatus};
-use crate::message::AppEvent;
+use super::{notify_click, CaptureHandle, CaptureStatus};
+use crate::{core::SharedState, message::AppEvent};
 use egui::Context;
 use evdev::{
     AbsoluteAxisType, Device, EventType, InputEvent, InputEventKind, Key, RelativeAxisType,
@@ -10,7 +10,7 @@ use std::{
     sync::{
         atomic::{AtomicBool, Ordering},
         mpsc::Sender,
-        Arc,
+        Arc, Mutex,
     },
     thread,
 };
@@ -18,6 +18,7 @@ use std::{
 pub fn spawn_capture(
     ctx: Context,
     events: Sender<AppEvent>,
+    shared: Arc<Mutex<SharedState>>,
     ignore_clicks: Arc<AtomicBool>,
 ) -> CaptureHandle {
     let mut status = CaptureStatus::default();
@@ -34,6 +35,7 @@ pub fn spawn_capture(
         let thread_events = events.clone();
         let thread_ctx = ctx.clone();
         let thread_path = path.clone();
+        let thread_shared = Arc::clone(&shared);
         let thread_ignore_clicks = ignore_clicks.clone();
         let thread_name = format!("capture-{}", status.devices.len());
         let spawned = thread::Builder::new().name(thread_name).spawn(move || {
@@ -42,6 +44,7 @@ pub fn spawn_capture(
                 thread_path,
                 thread_events,
                 thread_ctx,
+                thread_shared,
                 thread_ignore_clicks,
             )
         });
@@ -86,17 +89,17 @@ fn run_device(
     path: PathBuf,
     events: Sender<AppEvent>,
     ctx: Context,
+    shared: Arc<Mutex<SharedState>>,
     ignore_clicks: Arc<AtomicBool>,
 ) {
     loop {
         match device.fetch_events() {
             Ok(stream) => {
                 for event in stream {
-                    if is_click(&event) && !ignore_clicks.load(Ordering::SeqCst) {
-                        if events.send(AppEvent::Click).is_err() {
-                            return;
-                        }
-                        ctx.request_repaint();
+                    if is_click(&event)
+                        && !notify_click(&ctx, &events, &shared, &ignore_clicks)
+                    {
+                        return;
                     }
                 }
             }

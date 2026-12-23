@@ -214,34 +214,27 @@ impl ClickerApp {
         self.capture_ignore.store(true, Ordering::SeqCst);
     }
 
+    fn sync_total_from_shared(&mut self) {
+        let total = lock_shared(&self.shared).counter.total();
+        self.total = total;
+        self.visual_index = visual_index(total);
+    }
+
     fn handle_event(&mut self, event: AppEvent) {
         match event {
-            AppEvent::Click => {
+            AppEvent::ClickRecorded { epoch, outcome } => {
                 if self.ignore_clicks {
                     return;
                 }
-                let mut outcome = None;
-                let mut counter_error = None;
-                {
-                    let mut state = lock_shared(&self.shared);
-                    match state.counter.register_click() {
-                        Ok(click) => {
-                            state.dirty = true;
-                            outcome = Some(click);
-                        }
-                        Err(error) => counter_error = Some(error.to_string()),
-                    }
-                }
-                if let Some(click) = outcome {
-                    self.total = click.total;
-                    self.visual_index = click.visual_index;
-                    if let Some(milestone) = click.milestone {
+                let current_epoch = lock_shared(&self.shared).epoch;
+                if current_epoch == epoch {
+                    if let Some(milestone) = outcome.milestone {
                         self.audio.play(milestone);
                     }
                 }
-                if let Some(error) = counter_error {
-                    self.status = Some(error);
-                }
+            }
+            AppEvent::CounterFailed(error) => {
+                self.status = Some(error);
             }
             AppEvent::CaptureStopped(error) => {
                 self.capture_error = Some(error);
@@ -255,8 +248,7 @@ impl ClickerApp {
                 self.unsuspend_after_drain = true;
                 match result {
                     Ok(warning) => {
-                        self.total = 0;
-                        self.visual_index = 0;
+                        self.sync_total_from_shared();
                         self.status = Some("Compteur réinitialisé.".into());
                         self.warning = warning;
                     }
@@ -398,6 +390,9 @@ impl eframe::App for ClickerApp {
 
     fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
         self.drain_events();
+        if !self.ignore_clicks {
+            self.sync_total_from_shared();
+        }
         self.position_once(ctx);
         let options_target = self.show_options && !self.confirm_reset;
         if options_target != self.last_options_target {

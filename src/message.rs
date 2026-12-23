@@ -1,6 +1,12 @@
+use crate::core::ClickOutcome;
+
 #[derive(Debug)]
 pub enum AppEvent {
-    Click,
+    ClickRecorded {
+        epoch: u128,
+        outcome: ClickOutcome,
+    },
+    CounterFailed(String),
     CaptureStopped(String),
     SaveFailed(String),
     ResetFinished(Result<Option<String>, String>),
