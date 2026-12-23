@@ -12,6 +12,8 @@ La candidate `0.1.0-test.1` a été validée pour une première version de test 
 
 La PR de cette release vers `main` devra rester en **draft** pendant les essais. Les ZIP et leurs empreintes sont produits par GitHub Actions, sans exécutable stocké dans le dépôt. `main` ne doit pas être modifié avant validation interactive explicite. Les retours et les cases restant à tester sont consignés dans [ROADMAP-V1.md](ROADMAP-V1.md).
 
+Le nom utilisateur et les artefacts restent **0.2** dans `PACKAGE_VERSION`. Cargo exige une version semver complète : `Cargo.toml` porte donc **0.2.0** en interne, et la CI vérifie cette correspondance avant de produire des paquets nommés **0.2**.
+
 Ce jalon écrit un backend Linux `evdev` et un backend Windows `WH_MOUSE_LL`. Ce n’est ni la V1 finale, ni un paquet AppImage, ni une version Windows validée.
 
 ## Fonctionnalités écrites

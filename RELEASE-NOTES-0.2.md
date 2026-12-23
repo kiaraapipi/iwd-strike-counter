@@ -3,6 +3,7 @@
 ## Base et statut
 
 - Candidate de test **0.2**, selon la règle convenue : le premier chiffre est le majeur, le second est le mineur incrémenté à chaque test. La version **1.0** ne sera préparée que sur demande explicite après de nombreux essais.
+- `PACKAGE_VERSION` fixe le nom utilisateur et des artefacts à **0.2**. Cargo exige une version semver complète : `Cargo.toml` porte **0.2.0** en interne. La CI vérifie que la métadonnée Cargo correspond à `${PACKAGE_VERSION}.0`, tandis que l’aide, les notes et les ZIP conservent **0.2**.
 - `release/0.2` est créée depuis `develop` au commit `0a517aadcac057bf40f464ae26296e03c8e346b5`, qui intègre la [PR #11](https://github.com/kiaraapipi/iwd-strike-counter/pull/11). Le commit de préparation de la release est `ebb01727335422c79cd017b478a08f43b74e0c17`.
 - Les correctifs sont portés par `bugfix/0.2-counter-window-fixes`, créée depuis cette release, puis soumis à une PR vers `release/0.2`. Ils ne sont pas une nouvelle fonctionnalité et ne doivent pas être fusionnés directement dans `main` ou `develop`.
 - La PR de `release/0.2` vers `main` doit rester en **draft** pendant les essais. Ne la fusionner ni dans `main` ni dans `develop` sans validation interactive explicite.

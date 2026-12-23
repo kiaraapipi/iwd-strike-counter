@@ -48,3 +48,5 @@ La candidate `0.1.0-test.1` a été validée par l’utilisateur pour une premi�
 La candidate `0.2` a été préparée après intégration de la fonctionnalité dans `develop` et création de `release/0.2` depuis cette base. Sa PR vers `main` restera en draft pendant les validations interactives. L’ancienne PR `0.1.0-test.2` demeure distincte et ses preuves ne sont pas reprises.
 
 Pour les prochaines versions, la règle utilisateur est **0.1, 0.2, etc.** : premier chiffre pour le majeur, second pour le mineur incrémenté à chaque test. **1.0** sera créée uniquement sur demande explicite après de nombreux essais. Les anciennes candidates ne sont pas renumérotées.
+
+Pour les versions numériques courtes, `PACKAGE_VERSION` contient le nom utilisateur et des artefacts, par exemple **0.2**. `Cargo.toml` utilise la forme semver complète correspondante, **0.2.0**. La CI vérifie cette correspondance et conserve le nom court dans l’aide, les notes et les ZIP.

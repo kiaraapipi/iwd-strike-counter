@@ -5,7 +5,8 @@
 - Branche : `release/0.2`.
 - Base `develop` : `0a517aadcac057bf40f464ae26296e03c8e346b5`.
 - Préparation de la release : `ebb01727335422c79cd017b478a08f43b74e0c17`.
-- Version dans `Cargo.toml` et dans l’aide : **0.2**.
+- Nom utilisateur, aide et artefacts : **0.2**, défini dans `PACKAGE_VERSION`.
+- Métadonnée Cargo : **0.2.0**, forme semver complète obligatoire. La CI vérifie la correspondance entre les deux avant le packaging.
 - Les preuves de la PR de bugfix sont distinguées dans [VALIDATION-BUGFIX-0.2.md](VALIDATION-BUGFIX-0.2.md).
 - Le SHA de la tête de release, les runs et les artefacts effectivement produits sont consignés dans le corps de la PR de release. Les checks et artefacts des candidates `0.1.0-test.2` et `0.1.0-test.3` ne sont pas réutilisés.
 
