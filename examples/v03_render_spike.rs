@@ -461,7 +461,7 @@ impl eframe::App for SpikeApp {
         );
         let eased_animation = cubic_bezier_ease(linear_animation);
         let angle_radians = (COVER_ANGLE_DEGREES * eased_animation).to_radians();
-        if linear_animation > 0.0 && linear_animation < 1.0 {
+        if (0.0..1.0).contains(&linear_animation) {
             ctx.request_repaint();
         }
 
