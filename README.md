@@ -1,12 +1,16 @@
-# iWD Clicker Counter : candidate de test Linux et Windows 0.1.0-test.1
+# iWD Clicker Counter : développement Linux et Windows
 
 ## Statut honnête
 
-Ce projet a été écrit dans un environnement Linux sans compilateur Rust, sans session graphique et sans périphériques d’entrée exposés. **La copie locale n’a donc pas été compilée ni exécutée.** En revanche, la CI GitHub Actions a réussi les tests, Clippy et les compilations en mode release Linux et Windows sur le commit `e137b19b7b5b024ca78f1e346011fddb028775f7`. Son job Format a signalé deux différences `rustfmt`, corrigées dans le commit suivant. Les preuves et les checks de la tête finale sont consignés dans `tests/VALIDATION-CI.md` et dans la [PR #4](https://github.com/kiaraapipi/iwd-strike-counter/pull/4), sans confondre compilation automatique et validation interactive.
+Ce projet a été écrit dans un environnement Linux sans compilateur Rust, sans session graphique et sans périphériques d’entrée exposés. **La copie locale n’a donc pas été compilée ni exécutée.** La CI GitHub Actions avait réussi les tests, Clippy et les compilations en mode release Linux et Windows sur le commit historique `e137b19b7b5b024ca78f1e346011fddb028775f7`. Son job Format avait signalé deux différences `rustfmt`, corrigées dans le commit suivant. Ces résultats historiques ne valident pas la présente branche : ses propres checks doivent réussir sur sa PR. Les preuves antérieures sont consignées dans `tests/VALIDATION-CI.md` et dans la [PR #4](https://github.com/kiaraapipi/iwd-strike-counter/pull/4), sans confondre compilation automatique et validation interactive.
 
 Le passage du défaut à 300 secondes (5 minutes) est documenté dans la [PR #5](https://github.com/kiaraapipi/iwd-strike-counter/pull/5), avec ses checks CI.
 
-Cette branche prépare la candidate `0.1.0-test.1` depuis `develop` au commit `67fbe1ca108c038754636d67cf3921e3e3ca456b`. Les exécutables et leurs ZIP versionnés sont produits comme artefacts GitHub Actions, avec leurs empreintes SHA-256. Les instructions de téléchargement, de vérification et de test sont dans [RELEASE-NOTES-0.1.0-test.1.md](RELEASE-NOTES-0.1.0-test.1.md). Les binaires ne sont ni signés ni validés interactivement.
+La candidate `0.1.0-test.1` a été validée pour une première version de test puis fusionnée dans `main` par la [PR #6](https://github.com/kiaraapipi/iwd-strike-counter/pull/6), avant son report dans `develop` par la [PR #7](https://github.com/kiaraapipi/iwd-strike-counter/pull/7).
+
+Le développement IHM est isolé sur `feature/compact-window-options`, créée depuis `develop` au commit `2fb2e0e94a9312d0dfaf3099085c162f6f0f3d6d`, puis soumis à une PR vers `develop`. Il intègre les retours consignés dans [ROADMAP-V1.md](ROADMAP-V1.md) : format 168 × 72 points logiques, visuel sous le compteur, fenêtre déplaçable, roue dentée et option « Toujours au-dessus ».
+
+Cette PR de fonctionnalité ne produit pas de paquet de test. Le versionnement, les notes de release et les ZIP sont réservés à une branche `release/*` créée ensuite depuis le `develop` intégré. Aucun exécutable n’est stocké dans le dépôt.
 
 Ce jalon écrit un backend Linux `evdev` et un backend Windows `WH_MOUSE_LL`. Ce n’est ni la V1 finale, ni un paquet AppImage, ni une version Windows validée.
 
@@ -17,7 +21,12 @@ Ce jalon écrit un backend Linux `evdev` et un backend Windows `WH_MOUSE_LL`. Ce
 - Filtrage Linux sur `BTN_LEFT` et `BTN_RIGHT`, uniquement avec la valeur d’appui `1`.
 - Filtrage Windows sur `WM_LBUTTONDOWN` et `WM_RBUTTONDOWN`, avec rejet des indicateurs `LLMHF_INJECTED` et `LLMHF_LOWER_IL_INJECTED`. Une donnée de hook absente entraîne aussi le rejet du clic. Les deux appuis d’un double-clic sont comptés séparément, sans ajouter les messages `DBLCLK`.
 - Un seul total cumulé, sans compteur gauche/droit séparé.
-- Widget egui avec dimensions demandées de 252 × 144 px, palette iWD et confirmation de Reset intégrée.
+- Widget egui compact de **168 × 72 points logiques maximum**, palette iWD et confirmation de Reset intégrée.
+- Visuel provisoire réduit sous le compteur, avec le nom du graphisme logique accessible par survol.
+- Déplacement de la fenêtre en glissant la zone `iWD` de la barre supérieure.
+- Bouton `⚙` ouvrant une fenêtre d’options native secondaire lorsque la plateforme le permet, avec repli compact intégré sinon.
+- Options accolées au-dessus de la fenêtre principale lorsque l’espace le permet, sinon placées en dessous.
+- Option `Toujours au-dessus` pour la session, appliquée à la fenêtre principale et au panneau d’options. La case est cochée au lancement, sans préjuger de l’effet réel du système.
 - Sauvegarde groupée à un réveil périodique toutes les 5 minutes (300 secondes) par défaut, dans un thread séparé et uniquement si le compteur a changé. Une fermeture normale tente aussi une sauvegarde finale dans ce cas.
 - AES-256-GCM avec nonce aléatoire, en-tête authentifié et total chiffré.
 - Clé de 32 octets dans le trousseau système via `keyring`, sans repli silencieux vers un fichier en clair.
@@ -39,7 +48,9 @@ Références du filtrage : [Microsoft, `MSLLHOOKSTRUCT`](https://learn.microsoft
 - Aucun son joué : `DisabledAudio` sert uniquement de point d’extension.
 - Graphismes définitifs non chargés : le widget affiche `iWD PROVISOIRE`.
 - Sous Linux, pas de branchement à chaud des souris : les périphériques sont énumérés au démarrage.
-- Position bottom-right et toujours-au-dessus à valider sous X11. Sous KDE Wayland, l’intégration KWin reste à écrire et tester.
+- Position initiale bottom-right, déplacement par `StartDrag` et attachement des options à valider sous X11 et KDE Wayland. L’intégration KWin/Wayland peut limiter ces commandes.
+- L’option `Toujours au-dessus` utilise `ViewportCommand::WindowLevel`. Son effet réel avec le focus, Wayland et les jeux plein écran reste à observer, sans garantie préalable.
+- L’option `Toujours au-dessus` n’est pas persistée entre deux lancements dans cette implémentation.
 - Le focus initial ne peut pas être garanti par `with_active(false)` sur Linux : comportement à mesurer.
 - Multi-écrans et comportement en plein écran non validés.
 - Dimensions et marge sont exprimées en points logiques egui : leur conversion en pixels physiques avec la mise à l’échelle Plasma reste à mesurer.
@@ -170,4 +181,4 @@ src/main.rs               configuration et assemblage
 
 ## 6. Prochaine étape
 
-Télécharger les artefacts de la candidate `0.1.0-test.1` depuis le run de la pull request de release, vérifier leurs empreintes puis exécuter les protocoles interactifs Linux et Windows. La pull request reste en draft pendant ces validations. Aucun exécutable n’est stocké dans le dépôt.
+Faire vérifier les checks de la PR `feature/compact-window-options`, puis l’intégrer dans `develop` avec un commit de fusion. Ce n’est qu’ensuite qu’une branche `release/*` pourra être créée depuis cette base pour préparer une candidate et ses artefacts. Aucun développement de fonctionnalité ne doit être commité sur `release/*`.

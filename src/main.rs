@@ -195,13 +195,14 @@ fn default_data_dir() -> PathBuf {
 
 fn print_help() {
     println!(
-        "iWD Clicker Counter 0.1.0-test.1 : candidate de test Linux et Windows\n\n\
+        "iWD Clicker Counter 0.1.0-test.1 : base de développement IHM Linux et Windows\n\n\
          Options :\n\
            --data-dir CHEMIN          Dossier de sauvegarde de test\n\
            --save-interval-secs N     Sauvegarde groupée, de 1 à 3600 s (défaut : 300, 5 min)\n\
            --no-capture               Interface sans capture native\n\
            -h, --help                 Affiche cette aide\n\n\
-         La capture native et le positionnement restent à valider sur chaque système."
+         Glisser « iWD » pour déplacer la fenêtre. La roue dentée ouvre les options.\n\
+         La capture native, le déplacement et le toujours-au-dessus restent à valider sur chaque système."
     );
 }
 
