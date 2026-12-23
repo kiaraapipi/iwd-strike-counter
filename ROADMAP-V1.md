@@ -21,25 +21,38 @@ Ces demandes proviennent directement des essais de `0.1.0-test.1` :
 7. Réduire la place consacrée au visuel et le placer sous le compteur.
 8. Permettre de déplacer la fenêtre au lieu de la laisser coincée au centre de l’écran.
 
-## Implémentation sur `feature/compact-window-options`
+## Arbitrage IHM validé dans la maquette
 
-Cette branche contient uniquement le développement et sa documentation. Elle ne versionne ni ne package une release. Les éléments ci-dessous restent à valider interactivement après leur intégration dans `develop` et la création d’une branche `release/*`.
+Les demandes ci-dessus sont conservées comme historique. La maquette interactive validée précise ensuite leur rendu :
 
-- [ ] Fenêtre principale limitée à **168 × 72 points logiques**.
-- [ ] Visuel provisoire réduit et placé **sous le compteur**.
-- [ ] Déplacement de la fenêtre en glissant la zone **iWD** de la barre supérieure.
-- [ ] Bouton **⚙** dans la barre supérieure.
-- [ ] Fenêtre d’options secondaire, alignée sur le bord droit de la fenêtre principale et placée au-dessus lorsque l’espace le permet, avec repli compact intégré si les fenêtres secondaires natives sont indisponibles.
-- [ ] Repli du panneau sous la fenêtre principale lorsqu’il n’y a pas assez de place au-dessus.
-- [ ] Option **Toujours au-dessus**, appliquée à la fenêtre principale et à ses options pendant la session, avec une case cochée au lancement dont l’effet reste à confronter au comportement réel.
-- [ ] Réinitialisation compacte conservée dans la fenêtre principale.
-- [ ] Compteur, capture, formats de données, trousseau et sauvegarde à 300 secondes inchangés.
+- la hauteur de 72 points est augmentée de **33 %**, soit 95,76 points arrondis à **96 points** pour réserver la place du futur graphisme ;
+- la fenêtre fermée mesure **168 × 96 points logiques** ;
+- le panneau mesure **168 × 112 points**, avec la même largeur, sans écart et au-dessus de la fenêtre principale ;
+- l’ensemble ouvert mesure **168 × 208 points** dans **une seule viewport native**, sans fenêtre d’options secondaire ;
+- les coins sont arrondis, la roue dentée devient rose et s’incline de **35°**, et le panneau se déploie vers le haut en **180 ms** ;
+- le bouton Reset utilise des couleurs d’arrêt d’urgence, sans imposer sa forme ;
+- le défaut **Toujours au-dessus** reste ouvert : les autres fenêtres peuvent encore passer devant le compteur.
+
+## Implémentation sur `feature/attached-ihm`
+
+Cette branche contient uniquement le développement et sa documentation. Elle ne versionne ni ne package une release. Les éléments ci-dessous sont écrits dans le code mais restent à valider interactivement après leur intégration dans `develop` et la création d’une nouvelle branche `release/*`.
+
+- [ ] Fenêtre principale de **168 × 96 points logiques**, avec coins arrondis et transparence native.
+- [ ] Visuel provisoire réduit et placé **sous le compteur**, avec total formaté en français.
+- [ ] Déplacement du bloc entier en glissant **iWD** ou la barre **Options**, hors transition animée.
+- [ ] Roue dentée vectorielle rose et rotation de **35°** pendant l’ouverture.
+- [ ] Panneau attaché de **168 × 112 points** au-dessus, déploiement et fermeture en **180 ms**, sans déplacer le compteur une fois la transition terminée.
+- [ ] Reset rouge `#C8283C`, survol `#E8374E` et bord `#FF7E92`, avec confirmation compacte conservée.
+- [ ] Option **Toujours au-dessus** limitée à la session, avec le défaut signalé explicitement conservé comme non résolu tant que les essais réels ne sont pas concluants.
+- [ ] Compteur, capture, formats de données, trousseau, Reset logique et sauvegarde à 300 secondes inchangés.
 
 ## Limites à tester avant de cocher ces éléments
 
 - Le déplacement et le positionnement initial dépendent du gestionnaire de fenêtres. Leur comportement réel doit être consigné sous KDE Wayland, X11 et Windows.
-- L’option « Toujours au-dessus » envoie une demande au système. Elle ne garantit pas le résultat sous Wayland, dans tous les gestes de focus ou face à un jeu plein écran. Chaque configuration doit être observée.
-- Le panneau d’options utilise une fenêtre native secondaire lorsque la plateforme le permet, avec un repli intégré sinon. L’attachement réel à la fenêtre principale doit être vérifié après déplacement.
+- Les commandes natives `InnerSize` et `OuterPosition` peuvent être appliquées avec un décalage. L’ancrage mémorisé doit être observé pendant toute l’animation, y compris lors d’ouvertures et fermetures répétées.
+- La transparence des coins arrondis, le rendu vectoriel, les couleurs et la fidélité à la maquette doivent être contrôlés sur les deux systèmes. Une compilation CI ne prouve pas ce rendu.
+- Le comportement près du bord supérieur, sur plusieurs écrans et pendant un déplacement doit être consigné ; aucun repli automatique sous la fenêtre n’est implémenté.
+- **L’option « Toujours au-dessus » n’est pas corrigée dans cette branche.** Elle envoie toujours la même demande `ViewportCommand::WindowLevel`. Le défaut doit être reproduit puis corrigé séparément, avec des essais sous Wayland, X11 et Windows, dans les gestes de focus et face à un jeu plein écran.
 - L’option « Toujours au-dessus » est limitée à la session en cours dans cette implémentation. Sa persistance entre deux lancements reste une évolution possible.
 - Les dimensions sont exprimées en points logiques. Leur conversion en pixels physiques avec la mise à l’échelle de l’écran doit être mesurée.
 

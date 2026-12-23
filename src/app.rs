@@ -305,9 +305,8 @@ impl ClickerApp {
         if self.panel_anchor_top.is_some() {
             return;
         }
-        self.panel_anchor_top = viewport_rect(ctx).map(|rect| {
-            main_top_from_viewport(rect.min.y, self.applied_panel_height)
-        });
+        self.panel_anchor_top = viewport_rect(ctx)
+            .map(|rect| main_top_from_viewport(rect.min.y, self.applied_panel_height));
     }
 
     fn sync_viewport_to_panel(&mut self, ctx: &egui::Context, panel_height: f32) {
@@ -319,9 +318,9 @@ impl ClickerApp {
         let Some(viewport_rect) = viewport_rect(ctx) else {
             return;
         };
-        let main_top = self.panel_anchor_top.unwrap_or_else(|| {
-            main_top_from_viewport(viewport_rect.min.y, previous_height)
-        });
+        let main_top = self
+            .panel_anchor_top
+            .unwrap_or_else(|| main_top_from_viewport(viewport_rect.min.y, previous_height));
         let viewport_top = viewport_top_for_main(main_top, panel_height);
         ctx.send_viewport_cmd(ViewportCommand::InnerSize(egui::vec2(
             WIDGET_WIDTH,
@@ -441,10 +440,7 @@ fn show_main_ui(ui: &mut egui::Ui, main_rect: Rect, view: &MainView<'_>) -> Main
         content_rect.min,
         egui::vec2(content_rect.width(), HEADER_HEIGHT),
     );
-    let drag_rect = Rect::from_min_size(
-        header_rect.min,
-        egui::vec2(DRAG_WIDTH, HEADER_HEIGHT),
-    );
+    let drag_rect = Rect::from_min_size(header_rect.min, egui::vec2(DRAG_WIDTH, HEADER_HEIGHT));
     let reset_rect = Rect::from_min_size(
         egui::pos2(header_rect.right() - 29.5, header_rect.top() + 1.0),
         egui::vec2(29.5, 14.0),
@@ -474,12 +470,8 @@ fn show_main_ui(ui: &mut egui::Ui, main_rect: Rect, view: &MainView<'_>) -> Main
     } else {
         Color32::TRANSPARENT
     };
-    ui.painter().rect(
-        drag_rect,
-        Rounding::same(3.0),
-        drag_fill,
-        Stroke::NONE,
-    );
+    ui.painter()
+        .rect(drag_rect, Rounding::same(3.0), drag_fill, Stroke::NONE);
     ui.painter().text(
         drag_rect.left_center() + egui::vec2(2.0, 0.0),
         egui::Align2::LEFT_CENTER,
@@ -500,7 +492,11 @@ fn show_main_ui(ui: &mut egui::Ui, main_rect: Rect, view: &MainView<'_>) -> Main
     paint_gear_button(ui, gear_rect, &gear_response, view.panel_animation);
 
     let reset_response = ui
-        .interact(reset_rect, Id::new("reset_emergency_button"), Sense::click())
+        .interact(
+            reset_rect,
+            Id::new("reset_emergency_button"),
+            Sense::click(),
+        )
         .on_hover_text("Réinitialiser le compteur");
     actions.request_reset = reset_response.clicked();
     paint_text_button(ui, reset_rect, &reset_response, "Reset", RESET_BUTTON_STYLE);
@@ -665,7 +661,10 @@ fn show_options_ui(
     );
     let drag_rect = Rect::from_min_size(
         header_rect.min + egui::vec2(4.0, 0.0),
-        egui::vec2((close_rect.left() - header_rect.left() - 6.0).max(0.0), 17.0),
+        egui::vec2(
+            (close_rect.left() - header_rect.left() - 6.0).max(0.0),
+            17.0,
+        ),
     );
 
     let can_drag = !panel_is_animating(panel_animation);
@@ -704,27 +703,35 @@ fn show_options_ui(
     );
 
     let close_response = ui
-        .interact(close_rect, Id::new("close_attached_options"), Sense::click())
+        .interact(
+            close_rect,
+            Id::new("close_attached_options"),
+            Sense::click(),
+        )
         .on_hover_text("Fermer le panneau");
     actions.close = close_response.clicked();
-    let close_color = if close_response.hovered() { HAIR } else { MUTED };
+    let close_color = if close_response.hovered() {
+        HAIR
+    } else {
+        MUTED
+    };
     ui.painter().line_segment(
         [
             close_rect.min + egui::vec2(3.0, 3.0),
             close_rect.max - egui::vec2(3.0, 3.0),
         ],
-        Stroke::new(1.0, close_color),
+        Stroke::new(1.0_f32, close_color),
     );
     ui.painter().line_segment(
         [
             egui::pos2(close_rect.right() - 3.0, close_rect.top() + 3.0),
             egui::pos2(close_rect.left() + 3.0, close_rect.bottom() - 3.0),
         ],
-        Stroke::new(1.0, close_color),
+        Stroke::new(1.0_f32, close_color),
     );
     ui.painter().line_segment(
         [header_rect.left_bottom(), header_rect.right_bottom()],
-        Stroke::new(0.6, BORDER),
+        Stroke::new(0.6_f32, BORDER),
     );
 
     let body_x = panel_rect.left() + 6.0;
@@ -751,11 +758,7 @@ fn show_options_ui(
         egui::pos2(row_rect.right() - 19.0, row_rect.center().y - 5.5),
         egui::vec2(19.0, 11.0),
     );
-    let switch_response = ui.interact(
-        switch_rect,
-        Id::new("always_on_top_switch"),
-        Sense::click(),
-    );
+    let switch_response = ui.interact(switch_rect, Id::new("always_on_top_switch"), Sense::click());
     if switch_response.clicked() {
         *always_on_top = !*always_on_top;
     }
@@ -774,7 +777,7 @@ fn show_options_ui(
         note_rect,
         Rounding::same(3.5),
         AMBER_DARK,
-        Stroke::new(0.6, AMBER),
+        Stroke::new(0.6_f32, AMBER),
     );
     ui.painter().text(
         note_rect.min + egui::vec2(3.5, 4.0),
@@ -797,7 +800,7 @@ fn show_options_ui(
             egui::pos2(body_x, separator_y),
             egui::pos2(body_x + body_width, separator_y),
         ],
-        Stroke::new(0.6, BORDER),
+        Stroke::new(0.6_f32, BORDER),
     );
     let drag_note_y = separator_y + 5.0;
     paint_drag_dots(
@@ -840,7 +843,7 @@ fn paint_interface_background(
         full_rect,
         Rounding::same(CORNER_RADIUS),
         NAVY,
-        Stroke::new(1.0, PINK),
+        Stroke::new(1.0_f32, PINK),
     );
     if panel_height <= 1.0 {
         return;
@@ -868,7 +871,7 @@ fn paint_interface_background(
             egui::pos2(main_rect.left() + 1.0, main_rect.top()),
             egui::pos2(main_rect.right() - 1.0, main_rect.top()),
         ],
-        Stroke::new(1.0, SEAM),
+        Stroke::new(1.0_f32, SEAM),
     );
 }
 
@@ -888,7 +891,7 @@ fn paint_text_button(
         rect,
         Rounding::same(3.0),
         fill,
-        Stroke::new(1.0, style.border),
+        Stroke::new(1.0_f32, style.border),
     );
     ui.painter().text(
         rect.center(),
@@ -913,12 +916,8 @@ fn paint_gear_button(
     };
     let foreground = if active { PINK } else { HAIR };
     let border = if active { PINK } else { BORDER };
-    ui.painter().rect(
-        rect,
-        Rounding::same(3.0),
-        fill,
-        Stroke::new(1.0, border),
-    );
+    ui.painter()
+        .rect(rect, Rounding::same(3.0), fill, Stroke::new(1.0_f32, border));
     paint_gear(
         ui.painter(),
         rect.center(),
@@ -959,7 +958,7 @@ fn paint_switch(ui: &mut egui::Ui, rect: Rect, checked: bool, animation: f32) {
         rect,
         Rounding::same(rect.height() / 2.0),
         fill,
-        Stroke::new(1.0, border),
+        Stroke::new(1.0_f32, border),
     );
     let radius = (rect.height() - 4.0) / 2.0;
     let left_x = rect.left() + 2.0 + radius;
@@ -983,13 +982,8 @@ fn paint_drag_dots(painter: &egui::Painter, center: Pos2, color: Color32) {
 fn paint_dashed_rounded_rect(ui: &mut egui::Ui, rect: Rect) {
     let painter = ui.painter();
     let radius = 3.5;
-    painter.rect(
-        rect,
-        Rounding::same(radius),
-        SEAMS,
-        Stroke::new(0.4, SEAM),
-    );
-    let stroke = Stroke::new(0.7, PINK);
+    painter.rect(rect, Rounding::same(radius), SEAMS, Stroke::new(0.4_f32, SEAM));
+    let stroke = Stroke::new(0.7_f32, PINK);
     let mut shapes = Vec::new();
     egui::Shape::dashed_line_many(
         &[
@@ -1063,7 +1057,7 @@ fn viewport_top_for_main(main_top: f32, panel_height: f32) -> f32 {
 }
 
 fn panel_is_animating(value: f32) -> bool {
-    (0.0..1.0).contains(&value)
+    value > 0.0 && value < 1.0
 }
 
 fn panel_drag_sense(value: f32) -> Sense {

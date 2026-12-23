@@ -38,16 +38,18 @@ L’outil d’injection, le compte de test et le protocole seront approuvés sé
 
 ## D. Interface compacte, déplacement et options
 
-- [ ] La fenêtre principale mesure au maximum **168 × 72 points logiques**, avec la conversion physique consignée.
+- [ ] La fenêtre fermée mesure **168 × 96 points logiques**, le panneau **168 × 112 points** et la vue ouverte **168 × 208 points**, avec la conversion physique consignée.
 - [ ] Le total, `CLICS`, `iWD`, Reset et la roue dentée restent visibles et utilisables.
-- [ ] Le visuel provisoire réduit est placé sous le compteur.
-- [ ] Glisser la zone `iWD` déplace la fenêtre lors de plusieurs essais successifs.
-- [ ] La roue dentée ouvre et ferme les options.
-- [ ] Si les fenêtres secondaires natives sont indisponibles, le repli compact reste lisible et utilisable.
-- [ ] Les options restent accolées au-dessus de la fenêtre principale lorsqu’elle est déplacée.
-- [ ] Près du bord supérieur, le repli des options sous la fenêtre principale est observé.
-- [ ] La case `Toujours au-dessus`, cochée au lancement, est décochée puis recochée, avec un clic dans une autre application à chaque étape. L’effet réel est consigné séparément de l’état de la case.
+- [ ] Le visuel provisoire réduit est placé sous le compteur et les messages d’erreur restent lisibles ou accessibles par survol.
+- [ ] Les coins arrondis sont transparents autour de la viewport, sans rectangle noir ou blanc résiduel.
+- [ ] Glisser la zone `iWD` déplace la fenêtre fermée, puis le bloc complet lorsque le panneau est ouvert, lors de plusieurs essais successifs.
+- [ ] Un clic sur la roue dentée la fait devenir rose et tourner de **35°**, sans ouvrir de fenêtre native secondaire.
+- [ ] Le panneau se déploie vers le haut en **180 ms**, avec la même largeur, aucun écart et le compteur maintenu à sa position ; la fermeture suit le mouvement inverse.
+- [ ] Plusieurs ouvertures et fermetures rapides ne font pas dériver le compteur et ne provoquent pas de scintillement ou de retard visible.
+- [ ] Le glissement est indisponible pendant la transition, puis fonctionne depuis `iWD` et depuis la barre `Options` une fois le panneau ouvert.
+- [ ] Près du bord supérieur et sur un second écran, la position réelle du panneau est consignée sans supposer de repli automatique sous la fenêtre.
+- [ ] Le bouton Reset est rouge `#C8283C`, avec bord `#FF7E92` et survol `#E8374E`, tout en conservant la forme de la maquette et la confirmation intégrée.
+- [ ] **Défaut à reproduire :** avec `Toujours au-dessus` coché, cliquer dans une autre application et vérifier si elle passe devant le compteur. Décocher puis recocher la case et consigner séparément l’état visuel et l’effet réel. Ce critère ne valide pas une correction tant que le défaut persiste.
 - [ ] Le comportement avec un jeu fenêtré, borderless et plein écran est consigné sans garantie préalable.
-- [ ] Les messages d’erreur restent lisibles ou accessibles par survol.
 
 **Tant que ce protocole n’est pas exécuté, le backend Windows reste compilé et testé automatiquement, mais pas validé interactivement.**
