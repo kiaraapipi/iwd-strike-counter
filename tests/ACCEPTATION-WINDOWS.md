@@ -11,6 +11,8 @@
 - [ ] Un double-clic droit ajoute exactement 2, jamais 1 ni 3.
 - [ ] Les relâchements, mouvements, la molette et le bouton central n’ajoutent rien.
 - [ ] La séquence réellement observée par le hook confirme deux notifications `DOWN` comptées, sans ajout d’un message `DBLCLK`.
+- [ ] Après dix ouvertures et fermetures des Options, sans Reset, les clics physiques suivants augmentent encore exactement le total.
+- [ ] Des clics pendant le panneau ouvert et pendant sa transition sont enregistrés ; le total affiché rattrape l’état partagé sans action sur Reset.
 
 ## B. Clics injectés
 
@@ -36,10 +38,13 @@ L’outil d’injection, le compte de test et le protocole seront approuvés sé
 - [ ] Fermer l’application arrête le comptage et le thread de capture.
 - [ ] La performance du hook et le positionnement de la fenêtre sont consignés.
 
-## D. Interface compacte, déplacement et options
+## D. Interface normale, déplacement et options
 
-- [ ] La fenêtre fermée mesure **168 × 96 points logiques**, le panneau **168 × 112 points** et la vue ouverte **168 × 208 points**, avec la conversion physique consignée.
+- [ ] La fenêtre fermée mesure **210 × 120 pixels à l’échelle 1**, le panneau **210 × 140 pixels** et la vue ouverte **210 × 260 pixels**, avec les bases logiques **168 × 96**, **168 × 112** et **168 × 208** et la conversion à la mise à l’échelle Windows consignée.
+- [ ] Toute l’interface, textes et commandes compris, est agrandie de **25 %** sans second multiplicateur appliqué aux commandes natives.
 - [ ] Le total, `CLICS`, `iWD`, Reset et la roue dentée restent visibles et utilisables.
+- [ ] **Bug à rejouer :** les Options ne masquent ni le compteur ni la roue ; la croix et la roue restent accessibles et ferment chacune le panneau.
+- [ ] Après fermeture des Options, les clics physiques continuent d’augmenter le total sans Reset ni redémarrage.
 - [ ] Le visuel provisoire réduit est placé sous le compteur et les messages d’erreur restent lisibles ou accessibles par survol.
 - [ ] Les coins arrondis sont transparents autour de la viewport, sans rectangle noir ou blanc résiduel.
 - [ ] Glisser la zone `iWD` déplace la fenêtre fermée, puis le bloc complet lorsque le panneau est ouvert, lors de plusieurs essais successifs.
@@ -49,7 +54,7 @@ L’outil d’injection, le compte de test et le protocole seront approuvés sé
 - [ ] Le glissement est indisponible pendant la transition, puis fonctionne depuis `iWD` et depuis la barre `Options` une fois le panneau ouvert.
 - [ ] Près du bord supérieur et sur un second écran, la position réelle du panneau est consignée sans supposer de repli automatique sous la fenêtre.
 - [ ] Le bouton Reset est rouge `#C8283C`, avec bord `#FF7E92` et survol `#E8374E`, tout en conservant la forme de la maquette et la confirmation intégrée.
-- [ ] **Défaut à reproduire :** avec `Toujours au-dessus` coché, cliquer dans une autre application et vérifier si elle passe devant le compteur. Décocher puis recocher la case et consigner séparément l’état visuel et l’effet réel. Ce critère ne valide pas une correction tant que le défaut persiste.
+- [ ] **Défaut à rejouer :** avec `Toujours au-dessus` coché, cliquer dans une autre application et vérifier si elle passe devant le compteur. Décocher puis recocher la case et consigner séparément l’état visuel et l’effet réel. Ne cocher une correction que si le défaut ne se reproduit plus.
 - [ ] Le comportement avec un jeu fenêtré, borderless et plein écran est consigné sans garantie préalable.
 
 **Tant que ce protocole n’est pas exécuté, le backend Windows reste compilé et testé automatiquement, mais pas validé interactivement.**
