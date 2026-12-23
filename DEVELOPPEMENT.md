@@ -5,7 +5,7 @@
 - `main` contient toujours la candidate `0.1.0-test.1` au commit `c3c40ff54e87f481cbe2fca0c63f0b8afb035eb3`.
 - `develop` est au commit de fusion `0a517aadcac057bf40f464ae26296e03c8e346b5`, qui intègre la PR #11 et la tête de feature `9a1e251ce63cb466082012449fa0b54006190ef7`.
 - `release/0.1.0-test.3` est créée depuis ce `develop`. Elle contient le versionnement, l’aide, les notes, la documentation, le packaging et les correctifs de release portés par des branches `bugfix/*`. `src/app.rs` évolue donc par rapport à la base intégrée initiale.
-- Linux et Windows sont requis. Les checks de la feature et ceux de la release sont distingués dans `tests/VALIDATION-IHM-ATTACHED.md` et `tests/VALIDATION-RELEASE-0.1.0-test.3.md`. Ils ne valident ni la capture interactive, ni le déplacement, ni la transparence, ni l’animation, ni le toujours-au-dessus.
+- Linux et Windows sont requis. Les checks de la feature, de la release et des bugfix sont distingués dans `tests/VALIDATION-IHM-ATTACHED.md`, `tests/VALIDATION-RELEASE-0.1.0-test.3.md` et `tests/VALIDATION-BUGFIX-RELEASE.md`. Ils ne valident ni la capture interactive, ni le déplacement, ni la transparence, ni l’animation, ni le toujours-au-dessus.
 
 ## Politique de capture
 

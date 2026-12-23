@@ -39,6 +39,8 @@ La fonctionnalité initiale a été développée sur `feature/attached-ihm`, pui
 
 ### Correctifs de la release, tous à valider interactivement
 
+Les preuves automatiques et leurs limites sont consignées dans [tests/VALIDATION-BUGFIX-RELEASE.md](tests/VALIDATION-BUGFIX-RELEASE.md).
+
 - [ ] Interface normale agrandie de **25 %** : **210 × 120 pixels** fermée, panneau **210 × 140** et ensemble ouvert **210 × 260** à l’échelle 1, avec coins arrondis et transparence native.
 - [ ] Compteur incrémenté dans les threads de capture, indépendamment de la boucle graphique ; les clics continuent après les ouvertures et fermetures des Options.
 - [ ] Options sans masquage du total, de Reset ou de la roue ; croix et roue accessibles pour fermer.

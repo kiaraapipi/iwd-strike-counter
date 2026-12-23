@@ -172,7 +172,7 @@ Références : [systemd, règles uaccess](https://cgit.freedesktop.org/systemd/s
 
 ## 4. Tests et mesures
 
-Les protocoles détaillés sont dans `tests/ACCEPTATION-LINUX.md` et `tests/ACCEPTATION-WINDOWS.md`. Les contrôles locaux initiaux sont consignés dans `tests/VALIDATION-STATIQUE.md` et les résultats CI historiques dans `tests/VALIDATION-CI.md`. Les preuves propres à la feature sont dans `tests/VALIDATION-IHM-ATTACHED.md`, celles de cette release dans `tests/VALIDATION-RELEASE-0.1.0-test.3.md`.
+Les protocoles détaillés sont dans `tests/ACCEPTATION-LINUX.md` et `tests/ACCEPTATION-WINDOWS.md`. Les contrôles locaux initiaux sont consignés dans `tests/VALIDATION-STATIQUE.md` et les résultats CI historiques dans `tests/VALIDATION-CI.md`. Les preuves propres à la feature sont dans `tests/VALIDATION-IHM-ATTACHED.md`, celles de cette release dans `tests/VALIDATION-RELEASE-0.1.0-test.3.md` et celles des correctifs dans `tests/VALIDATION-BUGFIX-RELEASE.md`.
 
 Mesure du processus pendant une session :
 
