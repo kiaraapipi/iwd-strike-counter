@@ -128,7 +128,12 @@ fn run() -> Result<(), Box<dyn Error>> {
                 save_interval,
             );
             let capture = if capture_enabled {
-                Some(spawn_capture(ctx, event_tx, Arc::clone(&capture_ignore)))
+                Some(spawn_capture(
+                    ctx,
+                    event_tx,
+                    Arc::clone(&shared),
+                    Arc::clone(&capture_ignore),
+                ))
             } else {
                 None
             };

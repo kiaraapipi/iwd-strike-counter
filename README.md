@@ -4,7 +4,7 @@
 
 Cette branche `release/0.1.0-test.3` part du `develop` intégré au commit `0a517aadcac057bf40f464ae26296e03c8e346b5`, issu de la [PR #11](https://github.com/kiaraapipi/iwd-strike-counter/pull/11). Elle porte la maquette validée : fenêtre principale de **168 × 96 points logiques**, panneau attaché de **168 × 112 points** au-dessus, vue ouverte de **168 × 208 points**, coins arrondis, roue dentée rose inclinée de **35°**, transition de **180 ms** et Reset aux couleurs d’arrêt d’urgence.
 
-La fonctionnalité a été développée séparément sur `feature/attached-ihm`, puis intégrée dans `develop` avec un commit de fusion. Ses checks finaux sont verts sur le run [51282697643](https://github.com/kiaraapipi/iwd-strike-counter/actions/runs/51282697643). Ces preuves appartiennent à la feature et ne sont pas réutilisées comme checks de la présente release. `src/app.rs` est identique à celui du `develop` intégré : cette branche ne contient que du versionnement, de l’aide, de la documentation et du packaging.
+La fonctionnalité initiale a été développée séparément sur `feature/attached-ihm`, puis intégrée dans `develop` avec un commit de fusion. Ses checks finaux sont verts sur le run [51282697643](https://github.com/kiaraapipi/iwd-strike-counter/actions/runs/51282697643). Ces preuves appartiennent à la feature et ne sont pas réutilisées comme checks de la présente release. À l’origine, `src/app.rs` était identique à celui du `develop` intégré. À la demande explicite de l’utilisateur, les défauts trouvés pendant les essais sont maintenant corrigés sur des branches `bugfix/*` créées depuis cette release, puis fusionnés dans la release. Elles ne sont pas fusionnées dans `main` ou `develop` sans une nouvelle validation interactive explicite.
 
 L’environnement local de rédaction ne contient ni compilateur Rust, ni session graphique, ni périphériques d’entrée exposés. **La copie locale n’a donc pas été compilée ni exécutée.** La release doit obtenir ses propres checks Format, Linux et Windows. Les preuves de la feature sont dans `tests/VALIDATION-IHM-ATTACHED.md` et celles de cette candidate dans `tests/VALIDATION-RELEASE-0.1.0-test.3.md`.
 
@@ -18,6 +18,7 @@ Ce jalon écrit un backend Linux `evdev` et un backend Windows `WH_MOUSE_LL`. Ce
 
 - Capture Linux `evdev` en lecture passive, sans `grab` exclusif.
 - Capture Windows `WH_MOUSE_LL` écrite dans un thread dédié, avec boucle de messages et arrêt par `WM_QUIT`.
+- Incrément du total dans les threads de capture, sous le mutex de `SharedState`, avant toute notification à egui. La boucle graphique lit ce total et joue les jalons, mais ne conditionne plus le comptage.
 - Filtrage Linux sur `BTN_LEFT` et `BTN_RIGHT`, uniquement avec la valeur d’appui `1`.
 - Filtrage Windows sur `WM_LBUTTONDOWN` et `WM_RBUTTONDOWN`, avec rejet des indicateurs `LLMHF_INJECTED` et `LLMHF_LOWER_IL_INJECTED`. Une donnée de hook absente entraîne aussi le rejet du clic. Les deux appuis d’un double-clic sont comptés séparément, sans ajouter les messages `DBLCLK`.
 - Un seul total cumulé, sans compteur gauche/droit séparé.

@@ -11,6 +11,8 @@
 - [ ] Un double-clic droit ajoute exactement 2, jamais 1 ni 3.
 - [ ] Les relâchements, mouvements, la molette et le bouton central n’ajoutent rien.
 - [ ] La séquence réellement observée par le hook confirme deux notifications `DOWN` comptées, sans ajout d’un message `DBLCLK`.
+- [ ] Après dix ouvertures et fermetures des Options, sans Reset, les clics physiques suivants augmentent encore exactement le total.
+- [ ] Des clics pendant le panneau ouvert et pendant sa transition sont enregistrés ; le total affiché rattrape l’état partagé sans action sur Reset.
 
 ## B. Clics injectés
 
