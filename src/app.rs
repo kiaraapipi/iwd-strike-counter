@@ -19,9 +19,11 @@ pub const WIDGET_WIDTH: f32 = 168.0;
 pub const WIDGET_HEIGHT: f32 = 96.0;
 pub const OPTIONS_HEIGHT: f32 = 112.0;
 pub const OPEN_HEIGHT: f32 = WIDGET_HEIGHT + OPTIONS_HEIGHT;
+pub const UI_ZOOM: f32 = 1.25;
 pub const SCREEN_MARGIN: f32 = 16.0;
 
 const HEADER_HEIGHT: f32 = 16.0;
+const MIN_MAIN_HEIGHT: f32 = 54.0;
 const DRAG_WIDTH: f32 = 82.0;
 const CORNER_RADIUS: f32 = 6.5;
 const PANEL_ANIMATION_SECONDS: f32 = 0.18;
@@ -105,6 +107,7 @@ struct MainView<'a> {
     confirm_reset: bool,
     reset_in_flight: bool,
     panel_animation: f32,
+    native_wayland: bool,
 }
 
 pub struct ClickerApp {
@@ -123,6 +126,8 @@ pub struct ClickerApp {
     confirm_reset: bool,
     reset_in_flight: bool,
     positioned: bool,
+    viewport_configured: bool,
+    native_wayland: bool,
     show_options: bool,
     always_on_top: bool,
     applied_panel_height: f32,
@@ -140,6 +145,7 @@ impl ClickerApp {
         capture: Option<CaptureHandle>,
         capture_ignore: Arc<AtomicBool>,
         startup_warning: Option<String>,
+        native_wayland: bool,
     ) -> Self {
         let command_tx = saver.sender();
         let total = lock_shared(&shared).counter.total();
@@ -172,8 +178,10 @@ impl ClickerApp {
             confirm_reset: false,
             reset_in_flight: false,
             positioned: false,
+            viewport_configured: false,
+            native_wayland,
             show_options: false,
-            always_on_top: true,
+            always_on_top: !native_wayland,
             applied_panel_height: 0.0,
             panel_anchor_top: None,
             last_options_target: false,
@@ -214,34 +222,27 @@ impl ClickerApp {
         self.capture_ignore.store(true, Ordering::SeqCst);
     }
 
+    fn sync_total_from_shared(&mut self) {
+        let total = lock_shared(&self.shared).counter.total();
+        self.total = total;
+        self.visual_index = visual_index(total);
+    }
+
     fn handle_event(&mut self, event: AppEvent) {
         match event {
-            AppEvent::Click => {
+            AppEvent::ClickRecorded { epoch, outcome } => {
                 if self.ignore_clicks {
                     return;
                 }
-                let mut outcome = None;
-                let mut counter_error = None;
-                {
-                    let mut state = lock_shared(&self.shared);
-                    match state.counter.register_click() {
-                        Ok(click) => {
-                            state.dirty = true;
-                            outcome = Some(click);
-                        }
-                        Err(error) => counter_error = Some(error.to_string()),
-                    }
-                }
-                if let Some(click) = outcome {
-                    self.total = click.total;
-                    self.visual_index = click.visual_index;
-                    if let Some(milestone) = click.milestone {
+                let current_epoch = lock_shared(&self.shared).epoch;
+                if current_epoch == epoch {
+                    if let Some(milestone) = outcome.milestone {
                         self.audio.play(milestone);
                     }
                 }
-                if let Some(error) = counter_error {
-                    self.status = Some(error);
-                }
+            }
+            AppEvent::CounterFailed(error) => {
+                self.status = Some(error);
             }
             AppEvent::CaptureStopped(error) => {
                 self.capture_error = Some(error);
@@ -255,8 +256,7 @@ impl ClickerApp {
                 self.unsuspend_after_drain = true;
                 match result {
                     Ok(warning) => {
-                        self.total = 0;
-                        self.visual_index = 0;
+                        self.sync_total_from_shared();
                         self.status = Some("Compteur réinitialisé.".into());
                         self.warning = warning;
                     }
@@ -286,8 +286,33 @@ impl ClickerApp {
         }
     }
 
+    fn configure_viewport_once(&mut self, ctx: &egui::Context) {
+        if self.viewport_configured || (ctx.zoom_factor() - UI_ZOOM).abs() > 0.001 {
+            return;
+        }
+        if !self.native_wayland {
+            ctx.send_viewport_cmd(ViewportCommand::MaxInnerSize(egui::vec2(
+                WIDGET_WIDTH,
+                OPEN_HEIGHT,
+            )));
+            ctx.send_viewport_cmd(ViewportCommand::MinInnerSize(egui::vec2(
+                WIDGET_WIDTH,
+                WIDGET_HEIGHT,
+            )));
+            ctx.send_viewport_cmd(ViewportCommand::InnerSize(egui::vec2(
+                WIDGET_WIDTH,
+                WIDGET_HEIGHT,
+            )));
+        }
+        self.viewport_configured = true;
+    }
+
     fn position_once(&mut self, ctx: &egui::Context) {
-        if self.positioned {
+        if self.positioned || !self.viewport_configured {
+            return;
+        }
+        if self.native_wayland {
+            self.positioned = true;
             return;
         }
         let screen = ctx.input(|input| input.screen_rect);
@@ -302,7 +327,7 @@ impl ClickerApp {
     }
 
     fn capture_panel_anchor(&mut self, ctx: &egui::Context) {
-        if self.panel_anchor_top.is_some() {
+        if self.native_wayland || self.panel_anchor_top.is_some() {
             return;
         }
         self.panel_anchor_top = viewport_rect(ctx)
@@ -311,6 +336,10 @@ impl ClickerApp {
 
     fn sync_viewport_to_panel(&mut self, ctx: &egui::Context, panel_height: f32) {
         let panel_height = panel_height.clamp(0.0, OPTIONS_HEIGHT);
+        if self.native_wayland {
+            self.applied_panel_height = panel_height;
+            return;
+        }
         let previous_height = self.applied_panel_height;
         if panel_height == previous_height {
             return;
@@ -346,27 +375,42 @@ impl ClickerApp {
             confirm_reset: self.confirm_reset,
             reset_in_flight: self.reset_in_flight,
             panel_animation,
+            native_wayland: self.native_wayland,
         };
         let mut main_actions = MainActions::default();
         let mut options_actions = OptionsActions::default();
         let mut always_on_top = self.always_on_top;
-        let panel_height = OPTIONS_HEIGHT * panel_animation;
 
         egui::CentralPanel::default()
             .frame(egui::Frame::none())
             .show(ctx, |ui| {
-                let (full_rect, panel_rect, main_rect) =
-                    interface_rects(ui.max_rect().min, panel_height);
+                let available_height = ui.max_rect().height();
+                let requested_panel_height = panel_height_for_viewport(
+                    available_height,
+                    panel_animation,
+                    self.native_wayland,
+                );
+                let (full_rect, panel_rect, main_rect) = interface_rects_within(
+                    ui.max_rect().min,
+                    requested_panel_height,
+                    available_height,
+                );
+                let visible_panel_height = panel_rect.height();
                 ui.set_clip_rect(full_rect);
-                paint_interface_background(ui, full_rect, main_rect, panel_height);
+                paint_interface_background(ui, full_rect, main_rect, visible_panel_height);
                 main_actions = show_main_ui(ui, main_rect, &view);
-                if panel_height > 2.0 {
-                    options_actions =
-                        show_options_ui(ui, panel_rect, panel_animation, &mut always_on_top);
+                if visible_panel_height > 2.0 {
+                    options_actions = show_options_ui(
+                        ui,
+                        panel_rect,
+                        panel_animation,
+                        self.native_wayland,
+                        &mut always_on_top,
+                    );
                 }
             });
 
-        if main_actions.start_drag || options_actions.start_drag {
+        if !self.native_wayland && (main_actions.start_drag || options_actions.start_drag) {
             ctx.send_viewport_cmd(ViewportCommand::StartDrag);
         }
         if main_actions.toggle_options && !self.confirm_reset {
@@ -386,7 +430,9 @@ impl ClickerApp {
         }
         if always_on_top != self.always_on_top {
             self.always_on_top = always_on_top;
-            ctx.send_viewport_cmd(ViewportCommand::WindowLevel(window_level(always_on_top)));
+            if !self.native_wayland {
+                ctx.send_viewport_cmd(ViewportCommand::WindowLevel(window_level(always_on_top)));
+            }
         }
     }
 }
@@ -398,6 +444,13 @@ impl eframe::App for ClickerApp {
 
     fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
         self.drain_events();
+        if !self.ignore_clicks {
+            self.sync_total_from_shared();
+        }
+        if (ctx.zoom_factor() - UI_ZOOM).abs() > 0.001 {
+            ctx.set_zoom_factor(UI_ZOOM);
+        }
+        self.configure_viewport_once(ctx);
         self.position_once(ctx);
         let options_target = self.show_options && !self.confirm_reset;
         if options_target != self.last_options_target {
@@ -450,21 +503,26 @@ fn show_main_ui(ui: &mut egui::Ui, main_rect: Rect, view: &MainView<'_>) -> Main
         egui::vec2(15.5, 14.0),
     );
 
-    let can_drag = !panel_is_animating(view.panel_animation);
+    let can_drag = !view.native_wayland && !panel_is_animating(view.panel_animation);
+    let drag_sense = if view.native_wayland {
+        Sense::hover()
+    } else {
+        panel_drag_sense(view.panel_animation)
+    };
     let drag_response = ui
-        .interact(
-            drag_rect,
-            Id::new("main_drag_zone"),
-            panel_drag_sense(view.panel_animation),
-        )
-        .on_hover_text("Glisser pour déplacer la fenêtre et son panneau");
+        .interact(drag_rect, Id::new("main_drag_zone"), drag_sense)
+        .on_hover_text(if view.native_wayland {
+            "Déplacement non garanti en Wayland natif · utiliser le backend X11"
+        } else {
+            "Glisser pour déplacer la fenêtre et son panneau"
+        });
     if can_drag && drag_response.hovered() {
         ui.output_mut(|output| output.cursor_icon = CursorIcon::Grab);
     }
     if can_drag && drag_response.is_pointer_button_down_on() {
         ui.output_mut(|output| output.cursor_icon = CursorIcon::Grabbing);
     }
-    actions.start_drag = drag_response.drag_started();
+    actions.start_drag = can_drag && drag_response.drag_started();
     let drag_fill = if drag_response.is_pointer_button_down_on() {
         PINK_DARK
     } else {
@@ -517,7 +575,10 @@ fn show_main_ui(ui: &mut egui::Ui, main_rect: Rect, view: &MainView<'_>) -> Main
 }
 
 fn show_counter(ui: &mut egui::Ui, body_rect: Rect, view: &MainView<'_>) {
-    let counter_rect = Rect::from_min_size(body_rect.min, egui::vec2(body_rect.width(), 28.0));
+    let counter_rect = Rect::from_min_size(
+        body_rect.min,
+        egui::vec2(body_rect.width(), body_rect.height().min(28.0)),
+    );
     ui.painter().text(
         egui::pos2(counter_rect.left(), counter_rect.top() + 8.0),
         egui::Align2::LEFT_CENTER,
@@ -540,6 +601,13 @@ fn show_counter(ui: &mut egui::Ui, body_rect: Rect, view: &MainView<'_>) {
             (body_rect.bottom() - counter_rect.bottom() - 2.0).max(0.0),
         ),
     );
+    if graphic_rect.height() < 12.0 {
+        if let Some(message) = view.status.or(view.warning) {
+            ui.interact(counter_rect, Id::new("status_message"), Sense::hover())
+                .on_hover_text(message);
+        }
+        return;
+    }
     if let Some(message) = view.status.or(view.warning) {
         let color = if view.status.is_some() { ERROR } else { HAIR };
         ui.painter().text(
@@ -645,10 +713,11 @@ fn show_options_ui(
     ui: &mut egui::Ui,
     panel_rect: Rect,
     panel_animation: f32,
+    native_wayland: bool,
     always_on_top: &mut bool,
 ) -> OptionsActions {
     let mut actions = OptionsActions::default();
-    if panel_rect.height() < 24.0 {
+    if panel_rect.height() < 17.0 {
         return actions;
     }
     ui.set_clip_rect(panel_rect);
@@ -667,21 +736,26 @@ fn show_options_ui(
         ),
     );
 
-    let can_drag = !panel_is_animating(panel_animation);
+    let can_drag = !native_wayland && !panel_is_animating(panel_animation);
+    let drag_sense = if native_wayland {
+        Sense::hover()
+    } else {
+        panel_drag_sense(panel_animation)
+    };
     let drag_response = ui
-        .interact(
-            drag_rect,
-            Id::new("options_drag_zone"),
-            panel_drag_sense(panel_animation),
-        )
-        .on_hover_text("Glisser pour déplacer tout le bloc");
+        .interact(drag_rect, Id::new("options_drag_zone"), drag_sense)
+        .on_hover_text(if native_wayland {
+            "Déplacement non garanti en Wayland natif · utiliser le backend X11"
+        } else {
+            "Glisser pour déplacer tout le bloc"
+        });
     if can_drag && drag_response.hovered() {
         ui.output_mut(|output| output.cursor_icon = CursorIcon::Grab);
     }
     if can_drag && drag_response.is_pointer_button_down_on() {
         ui.output_mut(|output| output.cursor_icon = CursorIcon::Grabbing);
     }
-    actions.start_drag = drag_response.drag_started();
+    actions.start_drag = can_drag && drag_response.drag_started();
     paint_drag_dots(
         ui.painter(),
         egui::pos2(drag_rect.left() + 2.0, drag_rect.center().y),
@@ -697,9 +771,13 @@ fn show_options_ui(
     ui.painter().text(
         egui::pos2(drag_rect.right() - 2.0, drag_rect.center().y),
         egui::Align2::RIGHT_CENTER,
-        "ATTACHÉ",
+        if native_wayland {
+            "INTÉGRÉ"
+        } else {
+            "ATTACHÉ"
+        },
         egui::FontId::proportional(4.0),
-        GREEN,
+        if native_wayland { AMBER } else { GREEN },
     );
 
     let close_response = ui
@@ -747,10 +825,15 @@ fn show_options_ui(
         egui::FontId::proportional(6.0),
         WHITE,
     );
+    let always_on_top_detail = if native_wayland {
+        "Wayland natif · règle KWin requise"
+    } else {
+        "Commande native envoyée · à valider"
+    };
     ui.painter().text(
         egui::pos2(row_rect.left(), row_rect.top() + 12.0),
         egui::Align2::LEFT_CENTER,
-        "Défaut signalé · à corriger",
+        always_on_top_detail,
         egui::FontId::proportional(4.5),
         AMBER,
     );
@@ -758,17 +841,39 @@ fn show_options_ui(
         egui::pos2(row_rect.right() - 19.0, row_rect.center().y - 5.5),
         egui::vec2(19.0, 11.0),
     );
-    let switch_response = ui.interact(switch_rect, Id::new("always_on_top_switch"), Sense::click());
-    if switch_response.clicked() {
+    let switch_sense = if native_wayland {
+        Sense::hover()
+    } else {
+        Sense::click()
+    };
+    let switch_response = ui
+        .interact(switch_rect, Id::new("always_on_top_switch"), switch_sense)
+        .on_hover_text(if native_wayland {
+            "Inactif : règle KWin keepAbove ou backend X11 requis"
+        } else {
+            "Envoyer la commande native de superposition"
+        });
+    if !native_wayland && switch_response.clicked() {
         *always_on_top = !*always_on_top;
     }
+    let switch_checked = *always_on_top && !native_wayland;
     let switch_animation = ui.ctx().animate_bool_with_time(
         Id::new("always_on_top_switch_animation"),
-        *always_on_top,
+        switch_checked,
         0.16,
     );
-    paint_switch(ui, switch_rect, *always_on_top, switch_animation);
+    paint_switch(ui, switch_rect, switch_checked, switch_animation);
 
+    let note_line_one = if native_wayland {
+        "Wayland ne garantit pas keepAbove."
+    } else {
+        "Commande native envoyée."
+    };
+    let note_line_two = if native_wayland {
+        "Règle KWin ou backend X11 requis."
+    } else {
+        "Effet réel à valider sur ce système."
+    };
     let note_rect = Rect::from_min_size(
         egui::pos2(body_x, row_rect.bottom() + 3.5),
         egui::vec2(body_width, 18.0),
@@ -782,14 +887,14 @@ fn show_options_ui(
     ui.painter().text(
         note_rect.min + egui::vec2(3.5, 4.0),
         egui::Align2::LEFT_CENTER,
-        "Commande système inchangée.",
+        note_line_one,
         egui::FontId::proportional(4.5),
         SKIN,
     );
     ui.painter().text(
         note_rect.min + egui::vec2(3.5, 11.5),
         egui::Align2::LEFT_CENTER,
-        "Défaut à corriger et tester.",
+        note_line_two,
         egui::FontId::proportional(4.5),
         AMBER,
     );
@@ -803,6 +908,16 @@ fn show_options_ui(
         Stroke::new(0.6_f32, BORDER),
     );
     let drag_note_y = separator_y + 5.0;
+    let drag_note_line_one = if native_wayland {
+        "Wayland natif : glissement indisponible"
+    } else {
+        "Glisser iWD ou cette barre"
+    };
+    let drag_note_line_two = if native_wayland {
+        "Utiliser le backend X11."
+    } else {
+        "déplace tout le bloc."
+    };
     paint_drag_dots(
         ui.painter(),
         egui::pos2(body_x + 2.0, drag_note_y + 3.0),
@@ -811,24 +926,31 @@ fn show_options_ui(
     ui.painter().text(
         egui::pos2(body_x + 8.0, drag_note_y),
         egui::Align2::LEFT_TOP,
-        "Glisser iWD ou cette barre",
+        drag_note_line_one,
         egui::FontId::proportional(5.0),
         SKIN,
     );
     ui.painter().text(
         egui::pos2(body_x + 8.0, drag_note_y + 7.0),
         egui::Align2::LEFT_TOP,
-        "déplace tout le bloc.",
+        drag_note_line_two,
         egui::FontId::proportional(5.0),
         WHITE,
     );
-    ui.painter().text(
-        egui::pos2(body_x, panel_rect.bottom() - 4.0),
-        egui::Align2::LEFT_BOTTOM,
-        "Extension · 168 × 112 points",
-        egui::FontId::proportional(4.0),
-        MUTED,
-    );
+    if panel_rect.height() >= 96.0 {
+        let footer = if native_wayland {
+            "Intégré · compteur toujours visible"
+        } else {
+            "Normal · 210 × 140 px à échelle 1"
+        };
+        ui.painter().text(
+            egui::pos2(body_x, panel_rect.bottom() - 4.0),
+            egui::Align2::LEFT_BOTTOM,
+            footer,
+            egui::FontId::proportional(4.0),
+            MUTED,
+        );
+    }
     actions
 }
 
@@ -1043,16 +1165,45 @@ fn viewport_rect(ctx: &egui::Context) -> Option<Rect> {
     ctx.input(|input| input.viewport().outer_rect.or(input.viewport().inner_rect))
 }
 
+fn panel_height_for_viewport(
+    available_height: f32,
+    panel_animation: f32,
+    native_wayland: bool,
+) -> f32 {
+    let panel_animation = panel_animation.clamp(0.0, 1.0);
+    if native_wayland {
+        (available_height.max(0.0) - MIN_MAIN_HEIGHT).clamp(0.0, OPTIONS_HEIGHT) * panel_animation
+    } else {
+        OPTIONS_HEIGHT * panel_animation
+    }
+}
+
+#[cfg(test)]
 fn interface_rects(origin: Pos2, panel_height: f32) -> (Rect, Rect, Rect) {
     let panel_height = panel_height.clamp(0.0, OPTIONS_HEIGHT);
-    let full_rect = Rect::from_min_size(
-        origin,
-        egui::vec2(WIDGET_WIDTH, WIDGET_HEIGHT + panel_height),
+    interface_rects_within(origin, panel_height, WIDGET_HEIGHT + panel_height)
+}
+
+fn interface_rects_within(
+    origin: Pos2,
+    requested_panel_height: f32,
+    available_height: f32,
+) -> (Rect, Rect, Rect) {
+    let available_height = available_height.max(0.0);
+    let requested_panel_height = requested_panel_height.clamp(0.0, OPTIONS_HEIGHT);
+    let maximum_panel_height = (available_height - MIN_MAIN_HEIGHT).clamp(0.0, OPTIONS_HEIGHT);
+    let panel_height = requested_panel_height.min(maximum_panel_height);
+    let main_height = (available_height - panel_height).clamp(0.0, WIDGET_HEIGHT);
+    let full_height = panel_height + main_height;
+    let full_origin = egui::pos2(
+        origin.x,
+        origin.y + (available_height - full_height).max(0.0),
     );
-    let panel_rect = Rect::from_min_size(origin, egui::vec2(WIDGET_WIDTH, panel_height));
+    let full_rect = Rect::from_min_size(full_origin, egui::vec2(WIDGET_WIDTH, full_height));
+    let panel_rect = Rect::from_min_size(full_origin, egui::vec2(WIDGET_WIDTH, panel_height));
     let main_rect = Rect::from_min_size(
-        origin + egui::vec2(0.0, panel_height),
-        egui::vec2(WIDGET_WIDTH, WIDGET_HEIGHT),
+        full_origin + egui::vec2(0.0, panel_height),
+        egui::vec2(WIDGET_WIDTH, main_height),
     );
     (full_rect, panel_rect, main_rect)
 }
@@ -1141,6 +1292,15 @@ mod tests {
     }
 
     #[test]
+    fn normal_mode_scales_every_dimension_by_25_percent() {
+        assert_eq!(UI_ZOOM, 1.25);
+        assert_eq!(WIDGET_WIDTH * UI_ZOOM, 210.0);
+        assert_eq!(WIDGET_HEIGHT * UI_ZOOM, 120.0);
+        assert_eq!(OPTIONS_HEIGHT * UI_ZOOM, 140.0);
+        assert_eq!(OPEN_HEIGHT * UI_ZOOM, 260.0);
+    }
+
+    #[test]
     fn closed_layout_contains_only_the_main_window() {
         let (full, panel, main) = interface_rects(egui::pos2(500.0, 400.0), 0.0);
         assert_eq!(full, main);
@@ -1157,6 +1317,56 @@ mod tests {
         assert_eq!(panel.bottom(), main.top());
         assert_eq!(main.height(), WIDGET_HEIGHT);
         assert_eq!(full.bottom(), main.bottom());
+    }
+
+    #[test]
+    fn reduced_layout_preserves_the_counter_and_options_header() {
+        let (full, panel, main) =
+            interface_rects_within(egui::pos2(500.0, 304.0), OPTIONS_HEIGHT, 96.0);
+        assert_eq!(full.height(), 96.0);
+        assert_eq!(panel.height(), 42.0);
+        assert_eq!(main.height(), MIN_MAIN_HEIGHT);
+        assert_eq!(main.height(), 54.0);
+        assert!(panel.height() >= 17.0);
+        assert_eq!(panel.bottom(), main.top());
+        assert_eq!(full.bottom(), 400.0);
+        assert_eq!(main.bottom(), full.bottom());
+    }
+
+    #[test]
+    fn native_wayland_panel_uses_the_full_animation_range() {
+        assert_eq!(panel_height_for_viewport(96.0, 0.0, true), 0.0);
+        assert_eq!(panel_height_for_viewport(96.0, 0.5, true), 21.0);
+        assert_eq!(panel_height_for_viewport(96.0, 1.0, true), 42.0);
+        assert_eq!(panel_height_for_viewport(40.0, 1.0, true), 0.0);
+        assert_eq!(panel_height_for_viewport(96.0, 0.5, false), 56.0);
+
+        let (_, panel, main) = interface_rects_within(
+            egui::pos2(500.0, 304.0),
+            panel_height_for_viewport(96.0, 0.5, true),
+            96.0,
+        );
+        assert_eq!(panel.height(), 21.0);
+        assert_eq!(main.height(), 75.0);
+    }
+
+    #[test]
+    fn adaptive_layout_never_exceeds_the_real_viewport() {
+        for available_height in [0.0, 20.0, 53.0, 54.0, 80.0, 96.0, 150.0, 208.0, 260.0] {
+            for requested_panel in [0.0, 56.0, OPTIONS_HEIGHT] {
+                let origin = egui::pos2(500.0, 300.0);
+                let (full, panel, main) =
+                    interface_rects_within(origin, requested_panel, available_height);
+                assert!(full.height() <= available_height + 0.001);
+                assert!(panel.height() <= requested_panel + 0.001);
+                assert!(main.height() <= WIDGET_HEIGHT);
+                assert!((full.bottom() - (origin.y + available_height)).abs() < 0.001);
+                assert_eq!(main.bottom(), full.bottom());
+                if available_height >= MIN_MAIN_HEIGHT {
+                    assert!(main.height() >= MIN_MAIN_HEIGHT - 0.001);
+                }
+            }
+        }
     }
 
     #[test]

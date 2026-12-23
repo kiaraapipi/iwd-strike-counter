@@ -2,15 +2,15 @@
 // le lint `unsafe_code = "deny"` défini dans Cargo.toml.
 #![allow(unsafe_code)]
 
-use super::{CaptureHandle, CaptureStatus};
-use crate::message::AppEvent;
+use super::{notify_click, CaptureHandle, CaptureStatus};
+use crate::{core::SharedState, message::AppEvent};
 use egui::Context;
 use std::{
     ptr,
     sync::{
         atomic::{AtomicBool, Ordering},
         mpsc::{self, Sender},
-        Arc, RwLock,
+        Arc, Mutex, RwLock,
     },
     thread::{self, JoinHandle},
 };
@@ -28,6 +28,7 @@ use windows_sys::Win32::{
 struct HookContext {
     events: Sender<AppEvent>,
     ctx: Context,
+    shared: Arc<Mutex<SharedState>>,
     ignore_clicks: Arc<AtomicBool>,
 }
 
@@ -37,15 +38,25 @@ const HC_ACTION_CODE: i32 = HC_ACTION as i32;
 pub fn spawn_capture(
     ctx: Context,
     events: Sender<AppEvent>,
+    shared: Arc<Mutex<SharedState>>,
     ignore_clicks: Arc<AtomicBool>,
 ) -> CaptureHandle {
     let (startup_tx, startup_rx) = mpsc::channel();
     let thread_events = events.clone();
     let thread_ctx = ctx.clone();
+    let thread_shared = Arc::clone(&shared);
     let thread_ignore_clicks = Arc::clone(&ignore_clicks);
     let spawned = thread::Builder::new()
         .name("capture-windows".into())
-        .spawn(move || run_hook(thread_events, thread_ctx, thread_ignore_clicks, startup_tx));
+        .spawn(move || {
+            run_hook(
+                thread_events,
+                thread_ctx,
+                thread_shared,
+                thread_ignore_clicks,
+                startup_tx,
+            )
+        });
 
     let mut status = CaptureStatus::default();
     let thread = match spawned {
@@ -85,6 +96,7 @@ pub fn spawn_capture(
 fn run_hook(
     events: Sender<AppEvent>,
     ctx: Context,
+    shared: Arc<Mutex<SharedState>>,
     ignore_clicks: Arc<AtomicBool>,
     startup: Sender<Result<u32, String>>,
 ) {
@@ -100,7 +112,7 @@ fn run_hook(
         PeekMessageW(&mut message, ptr::null_mut(), WM_USER, WM_USER, PM_NOREMOVE);
     }
 
-    if let Err(error) = install_context(events.clone(), ctx.clone(), ignore_clicks) {
+    if let Err(error) = install_context(events.clone(), ctx.clone(), shared, ignore_clicks) {
         let _ = startup.send(Err(error));
         return;
     }
@@ -186,6 +198,7 @@ fn stop_hook_thread(thread_id: u32, thread: JoinHandle<()>) {
 fn install_context(
     events: Sender<AppEvent>,
     ctx: Context,
+    shared: Arc<Mutex<SharedState>>,
     ignore_clicks: Arc<AtomicBool>,
 ) -> Result<(), String> {
     let mut slot = HOOK_CONTEXT
@@ -197,6 +210,7 @@ fn install_context(
     *slot = Some(Arc::new(HookContext {
         events,
         ctx,
+        shared,
         ignore_clicks,
     }));
     Ok(())
@@ -222,10 +236,13 @@ unsafe extern "system" fn mouse_hook(code: i32, message: usize, data: isize) -> 
         if let Some(context) = active_context() {
             let ignored = context.ignore_clicks.load(Ordering::SeqCst);
             let flags = mouse_flags(code, data);
-            if should_count_click(code, message, ignored, flags)
-                && context.events.send(AppEvent::Click).is_ok()
-            {
-                context.ctx.request_repaint();
+            if should_count_click(code, message, ignored, flags) {
+                notify_click(
+                    &context.ctx,
+                    &context.events,
+                    &context.shared,
+                    &context.ignore_clicks,
+                );
             }
         }
     }));

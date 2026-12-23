@@ -21,7 +21,9 @@ bash scripts/build-bazzite.sh
 
 ## B. Démarrage sans capture
 
-- [ ] `--no-capture` ouvre un widget fermé de **168 × 96 points logiques**, puis une vue de **168 × 208 points** lorsque le panneau est ouvert.
+- [ ] `--no-capture` ouvre un widget fermé de **210 × 120 pixels à l’échelle 1** (base de **168 × 96 points logiques**), puis une vue ouverte de **210 × 260 pixels** lorsque le backend permet le panneau attaché.
+- [ ] Le panneau normal mesure **210 × 140 pixels à l’échelle 1** (base de **168 × 112 points logiques**) et toute l’interface, textes et commandes compris, est agrandie de **25 %**.
+- [ ] Le backend réellement utilisé est consigné pour `--window-backend auto`, `x11` et `wayland`, sans déduire ce backend de la seule apparence.
 - [ ] Le widget contient un total unique, le label `CLICS`, la marque iWD, Reset et la roue dentée.
 - [ ] Les coins arrondis sont réellement transparents autour de la viewport, sans rectangle noir ou blanc résiduel.
 - [ ] Le visuel provisoire réduit est placé sous le compteur.
@@ -46,6 +48,8 @@ bash scripts/build-bazzite.sh
 - [ ] Les mouvements, la molette, le bouton central et le clavier n’ajoutent rien.
 - [ ] La limite acceptée est consignée : les clics injectés Linux peuvent être comptés, aucun filtrage fiable n’est déclaré avec `evdev`.
 - [ ] Les clics sur le widget suivent la même règle, hors confirmation de Reset.
+- [ ] Après dix ouvertures et fermetures des Options, sans Reset, les clics physiques suivants augmentent encore exactement le total.
+- [ ] Des clics pendant le panneau ouvert et pendant sa transition sont enregistrés ; le total affiché rattrape l’état partagé sans action sur Reset.
 - [ ] Fermer l’application arrête le comptage.
 
 ```bash
@@ -77,21 +81,28 @@ bash scripts/install-input-access.sh
 - [ ] Le test automatique vérifie la nouvelle époque et la suppression de l’ancienne clé.
 - [ ] Une ancienne sauvegarde ne peut plus être rechargée après suppression de sa clé.
 
-## F. Déplacement, options, position et focus
+## F. Backend, déplacement, options, position et focus
 
-- [ ] Sous X11, le positionnement initial à 16 points du bord droit et du bord inférieur est consigné sans le présumer acquis.
-- [ ] Sous KDE Wayland, le positionnement initial réel est consigné sans supposer qu’il est supporté.
-- [ ] Glisser la zone `iWD` déplace la fenêtre fermée, puis le bloc complet lorsque le panneau est ouvert, lors de plusieurs essais successifs.
+- [ ] Avec `DISPLAY` disponible, le mode `auto` et le mode explicite `x11` sont essayés ; le backend réel et la présence de XWayland sont consignés.
+- [ ] Sans `DISPLAY` utilisable, le mode `auto` puis le mode explicite `wayland` sont essayés ; toute erreur de connexion est conservée au lieu d’être masquée.
+- [ ] Une demande `x11` sans `DISPLAY`, une demande `wayland` sans variables Wayland et une valeur invalide produisent une erreur explicite avant l’ouverture de l’interface.
+- [ ] Sous X11, le positionnement initial à **16 points logiques**, soit **20 pixels à l’échelle 1**, du bord droit et du bord inférieur est mesuré sans le présumer acquis.
+- [ ] Sous Wayland natif, la position réelle est consignée sans supposer qu’un positionnement natif a été demandé ou obtenu.
+- [ ] Sous X11, glisser `iWD` déplace la fenêtre fermée puis le bloc complet ouvert, lors de plusieurs essais successifs.
+- [ ] Sous Wayland natif, le glissement est bien désactivé et le libellé `INTÉGRÉ` est visible ; aucune commande de déplacement n’est présentée comme garantie.
 - [ ] Un clic sur la roue dentée la fait devenir rose et tourner de **35°**, sans ouvrir de fenêtre native secondaire.
-- [ ] Le panneau de **168 × 112 points** se déploie vers le haut en **180 ms**, avec la même largeur que la fenêtre principale, aucun écart et le compteur maintenu à sa position.
-- [ ] La fermeture suit le mouvement inverse et la roue revient à **0°**. Plusieurs ouvertures et fermetures rapides ne font pas dériver le compteur.
-- [ ] Le glissement est indisponible pendant la transition de 180 ms, puis fonctionne depuis `iWD` et depuis la barre `Options` une fois le panneau ouvert.
-- [ ] Près du bord supérieur et sur un second écran, la position réelle du panneau est consignée sans supposer de repli automatique sous la fenêtre.
-- [ ] Les coins arrondis, les couleurs, les textes et l’absence de scintillement ou de retard visible de redimensionnement sont comparés à la maquette.
-- [ ] **Défaut à reproduire :** avec `Toujours au-dessus` coché, cliquer dans une autre application et vérifier si elle passe devant le compteur. Décocher puis recocher la case et consigner séparément l’état visuel et l’effet réel. Ce critère ne valide pas une correction tant que le défaut persiste.
-- [ ] Le comportement est consigné avec un jeu fenêtré, borderless et plein écran lorsque ces modes sont disponibles, sans garantir le résultat à l’avance.
+- [ ] **Bug à rejouer :** les Options ne masquent ni le total, ni `CLICS`, ni Reset, ni la roue. La croix et la roue restent accessibles et ferment chacune le panneau.
+- [ ] Sous X11, le panneau de **210 × 140 pixels à l’échelle 1** se déploie au-dessus en **180 ms**, avec la même largeur, aucun écart et le compteur maintenu à sa position.
+- [ ] Sous Wayland natif, le repli intégré conserve le total, Reset, la roue et la fermeture dans la hauteur réelle ; les textes secondaires peuvent être clippés sans masquer ces commandes.
+- [ ] La fermeture suit le mouvement inverse et la roue revient à **0°**. Plusieurs ouvertures et fermetures rapides ne font ni dériver ni bloquer le compteur.
+- [ ] Le glissement est indisponible pendant la transition de 180 ms lorsqu’il est supporté, puis fonctionne depuis `iWD` et depuis la barre `Options` une fois le panneau ouvert.
+- [ ] Près du bord supérieur et sur un second écran, la position réelle et le clipping sont consignés sans supposer de repli automatique.
+- [ ] Les coins arrondis, les couleurs, les textes et l’absence de scintillement ou de retard visible sont comparés à la maquette agrandie.
+- [ ] **Défaut à rejouer sous X11 :** avec `Toujours au-dessus` coché, cliquer dans une autre application et vérifier si elle passe devant. Décocher puis recocher et consigner séparément l’état visuel et l’effet réel. Ne cocher une correction que si le défaut ne se reproduit plus.
+- [ ] Sous Wayland natif, l’interrupteur est inactif et mentionne la règle KWin `keepAbove` ou le backend X11. Si une règle KWin est configurée, son effet réel est testé séparément.
+- [ ] Le comportement est consigné avec un jeu fenêtré, borderless et plein écran lorsque ces modes sont disponibles, sans garantie préalable.
 - [ ] Le démarrage ne vole pas le focus : résultat observé et consigné.
-- [ ] La conversion des dimensions fermée **168 × 96**, panneau **168 × 112** et ouverte **168 × 208** en pixels physiques est relevée avec la mise à l’échelle Plasma.
+- [ ] Les dimensions physiques fermée **210 × 120**, panneau **210 × 140** et ouverte **210 × 260** sont relevées à l’échelle 1, puis avec la mise à l’échelle Plasma réellement configurée.
 
 ## G. Ressources du processus
 
