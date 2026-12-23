@@ -380,24 +380,24 @@ impl ClickerApp {
         let mut main_actions = MainActions::default();
         let mut options_actions = OptionsActions::default();
         let mut always_on_top = self.always_on_top;
-        let panel_height = OPTIONS_HEIGHT * panel_animation;
 
         egui::CentralPanel::default()
             .frame(egui::Frame::none())
             .show(ctx, |ui| {
+                let available_height = ui.max_rect().height();
+                let requested_panel_height = panel_height_for_viewport(
+                    available_height,
+                    panel_animation,
+                    self.native_wayland,
+                );
                 let (full_rect, panel_rect, main_rect) = interface_rects_within(
                     ui.max_rect().min,
-                    panel_height,
-                    ui.max_rect().height(),
+                    requested_panel_height,
+                    available_height,
                 );
                 let visible_panel_height = panel_rect.height();
                 ui.set_clip_rect(full_rect);
-                paint_interface_background(
-                    ui,
-                    full_rect,
-                    main_rect,
-                    visible_panel_height,
-                );
+                paint_interface_background(ui, full_rect, main_rect, visible_panel_height);
                 main_actions = show_main_ui(ui, main_rect, &view);
                 if visible_panel_height > 2.0 {
                     options_actions = show_options_ui(
@@ -771,7 +771,11 @@ fn show_options_ui(
     ui.painter().text(
         egui::pos2(drag_rect.right() - 2.0, drag_rect.center().y),
         egui::Align2::RIGHT_CENTER,
-        if native_wayland { "INTÉGRÉ" } else { "ATTACHÉ" },
+        if native_wayland {
+            "INTÉGRÉ"
+        } else {
+            "ATTACHÉ"
+        },
         egui::FontId::proportional(4.0),
         if native_wayland { AMBER } else { GREEN },
     );
@@ -1161,6 +1165,20 @@ fn viewport_rect(ctx: &egui::Context) -> Option<Rect> {
     ctx.input(|input| input.viewport().outer_rect.or(input.viewport().inner_rect))
 }
 
+fn panel_height_for_viewport(
+    available_height: f32,
+    panel_animation: f32,
+    native_wayland: bool,
+) -> f32 {
+    let panel_animation = panel_animation.clamp(0.0, 1.0);
+    if native_wayland {
+        (available_height.max(0.0) - MIN_MAIN_HEIGHT).clamp(0.0, OPTIONS_HEIGHT)
+            * panel_animation
+    } else {
+        OPTIONS_HEIGHT * panel_animation
+    }
+}
+
 #[cfg(test)]
 fn interface_rects(origin: Pos2, panel_height: f32) -> (Rect, Rect, Rect) {
     let panel_height = panel_height.clamp(0.0, OPTIONS_HEIGHT);
@@ -1174,8 +1192,7 @@ fn interface_rects_within(
 ) -> (Rect, Rect, Rect) {
     let available_height = available_height.max(0.0);
     let requested_panel_height = requested_panel_height.clamp(0.0, OPTIONS_HEIGHT);
-    let maximum_panel_height =
-        (available_height - MIN_MAIN_HEIGHT).clamp(0.0, OPTIONS_HEIGHT);
+    let maximum_panel_height = (available_height - MIN_MAIN_HEIGHT).clamp(0.0, OPTIONS_HEIGHT);
     let panel_height = requested_panel_height.min(maximum_panel_height);
     let main_height = (available_height - panel_height).clamp(0.0, WIDGET_HEIGHT);
     let full_height = panel_height + main_height;
@@ -1183,10 +1200,7 @@ fn interface_rects_within(
         origin.x,
         origin.y + (available_height - full_height).max(0.0),
     );
-    let full_rect = Rect::from_min_size(
-        full_origin,
-        egui::vec2(WIDGET_WIDTH, full_height),
-    );
+    let full_rect = Rect::from_min_size(full_origin, egui::vec2(WIDGET_WIDTH, full_height));
     let panel_rect = Rect::from_min_size(full_origin, egui::vec2(WIDGET_WIDTH, panel_height));
     let main_rect = Rect::from_min_size(
         full_origin + egui::vec2(0.0, panel_height),
@@ -1318,6 +1332,23 @@ mod tests {
         assert_eq!(panel.bottom(), main.top());
         assert_eq!(full.bottom(), 400.0);
         assert_eq!(main.bottom(), full.bottom());
+    }
+
+    #[test]
+    fn native_wayland_panel_uses_the_full_animation_range() {
+        assert_eq!(panel_height_for_viewport(96.0, 0.0, true), 0.0);
+        assert_eq!(panel_height_for_viewport(96.0, 0.5, true), 21.0);
+        assert_eq!(panel_height_for_viewport(96.0, 1.0, true), 42.0);
+        assert_eq!(panel_height_for_viewport(40.0, 1.0, true), 0.0);
+        assert_eq!(panel_height_for_viewport(96.0, 0.5, false), 56.0);
+
+        let (_, panel, main) = interface_rects_within(
+            egui::pos2(500.0, 304.0),
+            panel_height_for_viewport(96.0, 0.5, true),
+            96.0,
+        );
+        assert_eq!(panel.height(), 21.0);
+        assert_eq!(main.height(), 75.0);
     }
 
     #[test]

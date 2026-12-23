@@ -9,8 +9,8 @@ mod storage;
 
 use app::{ClickerApp, OPEN_HEIGHT, UI_ZOOM, WIDGET_HEIGHT, WIDGET_WIDTH};
 use capture::spawn_capture;
-use eframe::egui::viewport::WindowLevel;
 use core::SharedState;
+use eframe::egui::viewport::WindowLevel;
 use keystore::SystemKeyStore;
 use saver::spawn_saver;
 use std::{
@@ -55,9 +55,9 @@ impl Config {
                 "-h" | "--help" => return Ok(None),
                 #[cfg(target_os = "linux")]
                 "--window-backend" => {
-                    let value = args
-                        .next()
-                        .ok_or_else(|| "--window-backend attend auto, x11 ou wayland".to_string())?;
+                    let value = args.next().ok_or_else(|| {
+                        "--window-backend attend auto, x11 ou wayland".to_string()
+                    })?;
                     config.window_backend = WindowBackend::parse(&value)?;
                 }
                 "--no-capture" => config.capture_enabled = false,
@@ -141,9 +141,7 @@ fn select_window_backend(
 }
 
 #[cfg(target_os = "linux")]
-fn configure_window_backend(
-    requested: WindowBackend,
-) -> Result<(bool, Option<String>), String> {
+fn configure_window_backend(requested: WindowBackend) -> Result<(bool, Option<String>), String> {
     let x11_available = env::var_os("DISPLAY").is_some_and(|value| !value.is_empty());
     let wayland_available = env::var_os("WAYLAND_DISPLAY").is_some_and(|value| !value.is_empty())
         || env::var_os("WAYLAND_SOCKET").is_some_and(|value| !value.is_empty());
@@ -172,10 +170,7 @@ fn configure_window_backend(
     }
 }
 
-fn combine_warnings(
-    primary: Option<String>,
-    secondary: Option<String>,
-) -> Option<String> {
+fn combine_warnings(primary: Option<String>, secondary: Option<String>) -> Option<String> {
     match (primary, secondary) {
         (Some(primary), Some(secondary)) => Some(format!("{primary} · {secondary}")),
         (Some(primary), None) => Some(primary),
