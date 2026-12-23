@@ -54,7 +54,7 @@ La candidate `0.1.0-test.1` a été validée par l’utilisateur pour une premi�
 
 La candidate `0.2` a été intégrée dans `develop` par la PR #18. Sa PR #17 vers `main` reste ouverte en draft pendant les validations interactives. L’ancienne PR `0.1.0-test.2` demeure distincte et ses preuves ne sont pas reprises.
 
-La v0.3 est en développement sur `feature/v0.3-ui`. Après la fin de la liste convenue, les arbitrages visuels requis et des checks verts sur la tête exacte, l’utilisateur a autorisé la fusion de la PR #19 dans `develop`, puis la création de `release/0.3` depuis ce nouveau `develop`. Les protocoles visuels et les mesures sur Bazzite et Windows restent obligatoires avant de déclarer la candidate validée. Toute fusion vers `main` demande une validation interactive séparée.
+La v0.3 est en développement sur `feature/v0.3-ui`. La préparation de `release/0.3` est **suspendue** tant que les corrections demandées ne sont pas terminées. Il faut d’abord pousser ces corrections, obtenir les cinq checks verts sur la tête exacte et exécuter la validation visuelle prioritaire sur Bazzite avec X11/XWayland. Aucune fusion de la PR #19, création de `release/0.3` ou fusion vers `main` n’est effectuée dans l’état actuel ; une nouvelle décision explicite de l’utilisateur sera demandée après ces étapes. Les protocoles Windows et les mesures RSS/CPU resteront obligatoires avant de déclarer une candidate validée.
 
 Pour les prochaines versions, la règle utilisateur est **0.1, 0.2, etc.** : premier chiffre pour le majeur, second pour le mineur incrémenté à chaque test. **1.0** sera créée uniquement sur demande explicite après de nombreux essais. Les anciennes candidates ne sont pas renumérotées.
 

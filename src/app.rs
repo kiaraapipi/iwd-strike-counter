@@ -22,7 +22,15 @@ use std::time::Duration;
 pub const NORMAL_SIZE: Vec2 = Vec2::new(360.0, 202.0);
 pub const COMPACT_SIZE: Vec2 = Vec2::new(250.0, 80.0);
 pub const SETTINGS_SIZE: Vec2 = Vec2::new(360.0, 560.0);
+// La maquette déborde au maximum de 42 px latéralement, 56 px vers le haut
+// et 60 px vers le bas. Une marge uniforme de 64 px couvre ces trois cas.
+pub const SHADOW_MARGIN: f32 = 64.0;
 pub const SCREEN_MARGIN: f32 = 16.0;
+
+pub fn with_shadow_margins(size: Vec2) -> Vec2 {
+    size + Vec2::splat(SHADOW_MARGIN * 2.0)
+}
+
 pub const GEAR_SIZE: f32 = 38.0;
 const OPEN_HERE_SIZE: Vec2 = Vec2::new(104.0, 32.0);
 const HINGE_SCREW_OFFSETS: [f32; 2] = [9.5, 32.5];
@@ -91,7 +99,7 @@ impl Layout {
             lerp(COMPACT_SIZE.y, NORMAL_SIZE.y, mode_animation),
         );
         let panel_height = if panel_present { SETTINGS_SIZE.y } else { 0.0 };
-        let viewport_size = Vec2::new(
+        let content_size = Vec2::new(
             if panel_present {
                 SETTINGS_SIZE.x.max(main_size.x)
             } else {
@@ -99,8 +107,15 @@ impl Layout {
             },
             main_size.y + panel_height,
         );
-        let main_offset = Vec2::new((viewport_size.x - main_size.x) * 0.5, panel_height);
-        let panel_offset = Vec2::new((viewport_size.x - SETTINGS_SIZE.x) * 0.5, 0.0);
+        let viewport_size = with_shadow_margins(content_size);
+        let main_offset = Vec2::new(
+            SHADOW_MARGIN + (content_size.x - main_size.x) * 0.5,
+            SHADOW_MARGIN + panel_height,
+        );
+        let panel_offset = Vec2::new(
+            SHADOW_MARGIN + (content_size.x - SETTINGS_SIZE.x) * 0.5,
+            SHADOW_MARGIN,
+        );
         Self {
             viewport_size,
             main_size,
@@ -375,10 +390,9 @@ impl ClickerApp {
         if self.viewport_configured {
             return;
         }
-        ctx.send_viewport_cmd(ViewportCommand::MinInnerSize(COMPACT_SIZE));
-        ctx.send_viewport_cmd(ViewportCommand::MaxInnerSize(Vec2::new(
-            NORMAL_SIZE.x,
-            NORMAL_SIZE.y + SETTINGS_SIZE.y,
+        ctx.send_viewport_cmd(ViewportCommand::MinInnerSize(with_shadow_margins(COMPACT_SIZE)));
+        ctx.send_viewport_cmd(ViewportCommand::MaxInnerSize(with_shadow_margins(
+            Vec2::new(NORMAL_SIZE.x, NORMAL_SIZE.y + SETTINGS_SIZE.y),
         )));
         self.viewport_configured = true;
     }
@@ -389,10 +403,10 @@ impl ClickerApp {
         }
         let monitor_size = ctx.input(|input| input.viewport().monitor_size);
         if let Some(monitor_size) = monitor_size {
-            let position = Pos2::new(
-                (monitor_size.x - NORMAL_SIZE.x - SCREEN_MARGIN).max(0.0),
-                (monitor_size.y - NORMAL_SIZE.y - SCREEN_MARGIN).max(0.0),
-            );
+            let initial = Layout::compute(1.0, false);
+            // Conserver les 16 px entre le compteur visible et les bords de
+            // l'écran. La marge transparente peut dépasser de l'écran.
+            let position = initial_viewport_origin(monitor_size, initial);
             ctx.send_viewport_cmd(ViewportCommand::OuterPosition(position));
             self.positioned = true;
         }
@@ -402,9 +416,16 @@ impl ClickerApp {
         if self.native_wayland {
             return;
         }
-        self.main_anchor = viewport_rect(ctx).map(|rect| MainAnchor {
-            center_x: rect.center().x,
-            bottom_y: rect.bottom(),
+        let Some(layout) = self.applied_layout else {
+            return;
+        };
+        let Some(rect) = viewport_rect(ctx) else {
+            return;
+        };
+        let main = main_rect_at(rect.min, layout);
+        self.main_anchor = Some(MainAnchor {
+            center_x: main.center().x,
+            bottom_y: main.bottom(),
         });
     }
 
@@ -668,6 +689,22 @@ fn show_main_ui(ui: &mut egui::Ui, main_rect: Rect, view: MainView<'_>) -> Inter
     } else {
         PINK
     };
+    paint_control_shadow(
+        ui,
+        main_rect,
+        rounding,
+        alpha(Color32::BLACK, 0x77),
+        42.0,
+        Vec2::new(0.0, 18.0),
+    );
+    paint_control_shadow(
+        ui,
+        main_rect,
+        rounding,
+        alpha(PINK, 0x18),
+        24.0,
+        Vec2::ZERO,
+    );
     paint_gradient_rect(
         ui,
         main_rect,
@@ -2380,10 +2417,17 @@ fn panel_rect_at(origin: Pos2, layout: Layout, options_animation: f32) -> Rect {
     )
 }
 
+fn initial_viewport_origin(monitor_size: Vec2, layout: Layout) -> Pos2 {
+    Pos2::new(
+        (monitor_size.x - SCREEN_MARGIN - layout.main_offset.x - layout.main_size.x).max(0.0),
+        (monitor_size.y - SCREEN_MARGIN - layout.main_offset.y - layout.main_size.y).max(0.0),
+    )
+}
+
 fn viewport_origin(anchor: MainAnchor, layout: Layout) -> Pos2 {
     Pos2::new(
-        anchor.center_x - layout.viewport_size.x * 0.5,
-        anchor.bottom_y - layout.viewport_size.y,
+        anchor.center_x - layout.main_offset.x - layout.main_size.x * 0.5,
+        anchor.bottom_y - layout.main_offset.y - layout.main_size.y,
     )
 }
 
@@ -2694,14 +2738,12 @@ fn paint_control_shadow(
         let opacity = 0.025 + 0.12 * (1.0 - amount);
         ui.painter().rect(
             rect.expand(expansion).translate(offset),
-            Rounding::same(
-                rounding
-                    .nw
-                    .max(rounding.ne)
-                    .max(rounding.sw)
-                    .max(rounding.se)
-                    + expansion,
-            ),
+            Rounding {
+                nw: rounding.nw + expansion,
+                ne: rounding.ne + expansion,
+                sw: rounding.sw + expansion,
+                se: rounding.se + expansion,
+            },
             color.gamma_multiply(opacity),
             Stroke::NONE,
         );
@@ -2756,6 +2798,13 @@ mod tests {
         assert_eq!(NORMAL_SIZE, Vec2::new(360.0, 202.0));
         assert_eq!(COMPACT_SIZE, Vec2::new(250.0, 80.0));
         assert_eq!(SETTINGS_SIZE, Vec2::new(360.0, 560.0));
+        assert_eq!(SHADOW_MARGIN, 64.0);
+        assert_eq!(with_shadow_margins(NORMAL_SIZE), Vec2::new(488.0, 330.0));
+        assert_eq!(with_shadow_margins(COMPACT_SIZE), Vec2::new(378.0, 208.0));
+        assert_eq!(
+            with_shadow_margins(Vec2::new(360.0, 762.0)),
+            Vec2::new(488.0, 890.0)
+        );
         assert_eq!(GEAR_SIZE, 38.0);
         assert_eq!(OPEN_HERE_SIZE, Vec2::new(104.0, 32.0));
         assert_eq!(HINGE_SCREW_OFFSETS, [9.5, 32.5]);
@@ -2767,12 +2816,32 @@ mod tests {
     #[test]
     fn closed_layouts_match_the_mockup() {
         let normal = Layout::compute(1.0, false);
-        assert_eq!(normal.viewport_size, NORMAL_SIZE);
+        assert_eq!(normal.viewport_size, Vec2::new(488.0, 330.0));
         assert_eq!(normal.main_size, NORMAL_SIZE);
-        assert_eq!(normal.main_offset, Vec2::ZERO);
+        assert_eq!(normal.main_offset, Vec2::splat(SHADOW_MARGIN));
         let compact = Layout::compute(0.0, false);
-        assert_eq!(compact.viewport_size, COMPACT_SIZE);
+        assert_eq!(compact.viewport_size, Vec2::new(378.0, 208.0));
         assert_eq!(compact.main_size, COMPACT_SIZE);
+        assert_eq!(compact.main_offset, Vec2::splat(SHADOW_MARGIN));
+    }
+
+    #[test]
+    fn initial_position_preserves_the_visible_screen_margin() {
+        let layout = Layout::compute(1.0, false);
+        let monitor_size = Vec2::new(1920.0, 1080.0);
+        let origin = initial_viewport_origin(monitor_size, layout);
+        let main = main_rect_at(origin, layout);
+        assert_eq!(origin, Pos2::new(1480.0, 798.0));
+        assert_eq!(main.right(), monitor_size.x - SCREEN_MARGIN);
+        assert_eq!(main.bottom(), monitor_size.y - SCREEN_MARGIN);
+        assert_eq!(
+            origin.x + layout.viewport_size.x - monitor_size.x,
+            SHADOW_MARGIN - SCREEN_MARGIN
+        );
+        assert_eq!(
+            origin.y + layout.viewport_size.y - monitor_size.y,
+            SHADOW_MARGIN - SCREEN_MARGIN
+        );
     }
 
     #[test]
@@ -2789,20 +2858,27 @@ mod tests {
             let opened_origin = viewport_origin(anchor, opened);
             let opened_main = main_rect_at(opened_origin, opened);
             assert_eq!(opened_main, closed_main);
-            assert_eq!(opened.viewport_size.x, 360.0);
-            assert_eq!(opened.viewport_size.y, closed.main_size.y + 560.0);
+            assert_eq!(opened.viewport_size.x, NORMAL_SIZE.x + 2.0 * SHADOW_MARGIN);
+            assert_eq!(
+                opened.viewport_size.y,
+                closed.main_size.y + SETTINGS_SIZE.y + 2.0 * SHADOW_MARGIN
+            );
         }
+        let normal = Layout::compute(1.0, true);
+        assert_eq!(normal.viewport_size, Vec2::new(488.0, 890.0));
+        assert_eq!(normal.main_offset, Vec2::new(64.0, 624.0));
+        assert_eq!(normal.panel_offset, Vec2::new(64.0, 64.0));
     }
 
     #[test]
     fn compact_panel_overflows_fifty_five_pixels_on_each_side() {
         let layout = Layout::compute(0.0, true);
-        assert_eq!(layout.viewport_size, Vec2::new(360.0, 640.0));
-        assert_eq!(layout.main_offset, Vec2::new(55.0, 560.0));
-        assert_eq!(layout.panel_offset, Vec2::ZERO);
-        assert_eq!(layout.main_offset.x, 55.0);
+        assert_eq!(layout.viewport_size, Vec2::new(488.0, 768.0));
+        assert_eq!(layout.main_offset, Vec2::new(119.0, 624.0));
+        assert_eq!(layout.panel_offset, Vec2::splat(SHADOW_MARGIN));
+        assert_eq!(layout.main_offset.x - SHADOW_MARGIN, 55.0);
         assert_eq!(
-            layout.viewport_size.x - layout.main_offset.x - layout.main_size.x,
+            layout.viewport_size.x - layout.main_offset.x - layout.main_size.x - SHADOW_MARGIN,
             55.0
         );
     }

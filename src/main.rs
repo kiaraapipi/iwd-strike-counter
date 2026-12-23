@@ -9,10 +9,10 @@ mod rendering;
 mod saver;
 mod storage;
 
-use app::{ClickerApp, COMPACT_SIZE, NORMAL_SIZE, SETTINGS_SIZE};
+use app::{with_shadow_margins, ClickerApp, COMPACT_SIZE, NORMAL_SIZE, SETTINGS_SIZE};
 use capture::spawn_capture;
 use core::SharedState;
-use eframe::egui::viewport::WindowLevel;
+use eframe::egui::{viewport::WindowLevel, Vec2};
 use keystore::SystemKeyStore;
 use rendering::{GlassRenderer, GraphicsErrorApp};
 use saver::spawn_saver;
@@ -206,12 +206,18 @@ fn run() -> Result<(), Box<dyn Error>> {
     let capture_enabled = config.capture_enabled;
     let capture_ignore = Arc::new(AtomicBool::new(false));
 
+    let initial_viewport_size = with_shadow_margins(NORMAL_SIZE);
+    let minimum_viewport_size = with_shadow_margins(COMPACT_SIZE);
+    let maximum_viewport_size = with_shadow_margins(Vec2::new(
+        NORMAL_SIZE.x,
+        NORMAL_SIZE.y + SETTINGS_SIZE.y,
+    ));
     let viewport = eframe::egui::viewport::ViewportBuilder::default()
         .with_app_id("fr.iwd.clicker-counter")
         .with_title("iWD Strike Counter")
-        .with_inner_size([NORMAL_SIZE.x, NORMAL_SIZE.y])
-        .with_min_inner_size([COMPACT_SIZE.x, COMPACT_SIZE.y])
-        .with_max_inner_size([NORMAL_SIZE.x, NORMAL_SIZE.y + SETTINGS_SIZE.y])
+        .with_inner_size([initial_viewport_size.x, initial_viewport_size.y])
+        .with_min_inner_size([minimum_viewport_size.x, minimum_viewport_size.y])
+        .with_max_inner_size([maximum_viewport_size.x, maximum_viewport_size.y])
         .with_decorations(false)
         .with_resizable(false)
         .with_transparent(true)
@@ -343,8 +349,11 @@ fn print_help() {
            --save-interval-secs N     Sauvegarde groupée, de 1 à 3600 s (défaut : 300, 5 min)\n\
            --no-capture               Interface sans capture native\n\
            -h, --help                 Affiche cette aide\n\n\
-         Normal : 360 × 202 ; Compact : 250 × 80 ; Paramètres : 360 × 560.\n\
-         Ensemble Normal ouvert : 360 × 762, dans la même viewport native.\n\
+         Zones utiles : Normal 360 × 202 ; Compact 250 × 80 ; Paramètres 360 × 560.\n\
+         Marges transparentes : 64 px par côté pour les ombres externes.\n\
+         Viewports natives : Normal 488 × 330 ; Compact 378 × 208.\n\
+         Ensemble Normal ouvert : zone utile 360 × 762, viewport 488 × 890.\n\
+         Ensemble Compact ouvert : zone utile 360 × 640, viewport 488 × 768.\n\
          Cible graphique : OpenGL desktop 3.3 et GLSL 3.30 ou plus récents.\n\
          La transparence, le positionnement et le toujours-au-dessus restent à valider sur machine.",
         env!("CARGO_PKG_VERSION")

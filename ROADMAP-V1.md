@@ -11,7 +11,9 @@
 
 - Normal : **360 × 202 px**, avec total lisible, libellé `CLICS`, signature **iWD!**, roue dentée et graphisme sous le compteur.
 - Compact : **250 × 80 px**, avec uniquement le total en très grand et la roue de **38 px**, alignés horizontalement et centrés verticalement.
-- Paramètres : **360 × 560 px**, attachés au-dessus dans la même viewport native, sans déplacer le compteur. En Compact, le panneau déborde de **55 px** de chaque côté.
+- Paramètres : **360 × 560 px**, attachés au-dessus dans la même viewport native, sans déplacer le compteur. En Compact, le panneau déborde de **55 px** de chaque côté dans la zone utile.
+- Les zones utiles sont complétées par **64 px transparents par côté** pour les ombres. Les viewports natives attendues sont **488 × 330** en Normal fermé, **378 × 208** en Compact fermé, **488 × 890** en Normal ouvert et **488 × 768** en Compact ouvert.
+- La position initiale conserve **16 px entre le compteur visible et les bords droit et inférieur de l’écran**. Les marges transparentes peuvent dépasser de l’écran.
 - Seule la roue ouvre les paramètres. Le sélecteur **Compact / Normal** se trouve dans les paramètres, et le Reset y reste protégé.
 - Dix représentations abstraites en Normal uniquement, avec un cycle de **2 000 clics**. Les images définitives ne sont pas attendues pour cette version.
 - Reset couvert par un couvercle en verre épais, deux charnières apparentes et un bouton **open here** de **104 × 32 px**. Rotation 3D de **0 à 105°** en **700 ms**, perspective **900**, puis confirmation par saisie de la valeur courante exacte.
@@ -22,7 +24,8 @@
 
 Ces points décrivent le code présent, pas leur validation sur machine :
 
-- layouts Compact, Normal et Paramètres, ancrage du compteur et débord Compact de 55 px ;
+- layouts Compact, Normal et Paramètres, marges transparentes de 64 px, ancrage du compteur visible et débord Compact utile de 55 px ;
+- position initiale calculée sur le compteur visible pour conserver 16 px avec les bords de l’écran, les marges transparentes pouvant dépasser ;
 - sélecteur de mode, roue seule pour ouvrir les Options et transitions demandées ;
 - quatre graisses **Lato 400/700/800/900**, replis de graisses et chiffres tabulaires ;
 - roue, Power et coche vectoriels originaux, sans reprise des assets **nucleo-sharp** ;
@@ -33,25 +36,36 @@ Ces points décrivent le code présent, pas leur validation sur machine :
 - nom visible, toujours-au-dessus demandé au lancement et diagnostic OpenGL 3.3 / GLSL 3.30 ;
 - conservation de la capture, du stockage chiffré, des sauvegardes à 300 secondes et des paliers logiques 1 000/10 000.
 
-## Arbitrages visuels avant de pouvoir déclarer la maquette reproduite
+## Arbitrages utilisateur enregistrés
+
+- Corriger les écarts avant toute release, sans fusion de la PR #19 ni création de `release/0.3` dans l’état actuel.
+- Ajouter des marges transparentes plutôt que recadrer les ombres. L’implémentation retient **64 px par côté**, au-delà des débordements mesurés de 42 px latéralement, 56 px vers le haut et 60 px vers le bas.
+- Privilégier **X11/XWayland** pour les tests Bazzite, puis tester Wayland natif séparément.
+- Figer les dix graphismes abstraits actuels pour la v0.3.
+- Jouer toutes les animations même lorsque le système demande leur réduction.
+
+## Corrections écrites et validations visuelles restantes
 
 La reproduction n'est pas déclarée pixel-identique. Les limites sont détaillées dans [docs/v0.3-rendering-spike.md](docs/v0.3-rendering-spike.md) :
 
-- la copie du framebuffer peut ne pas capturer le bureau derrière les zones transparentes, contrairement au `backdrop-filter` CSS ;
-- les ombres externes DWM/KWin ne sont pas explicitement supprimées et les ombres CSS peuvent dépasser la viewport validée ;
+- le couvercle et la confirmation sont prévus dans un panneau opaque et copient le framebuffer applicatif déjà dessiné. Une capture du bureau n’est pas a priori nécessaire, mais cet invariant et le flou restent à comparer visuellement ;
+- les marges transparentes de 64 px sont écrites pour les ombres externes. Leur rendu et l’absence de clipping restent à valider, ainsi que le comportement natif DWM/KWin ;
 - le flou à 17 échantillons et le tri par profondeur moyenne approchent le flou CSS et `preserve-3d`, sans équivalence pixel par pixel démontrée ;
 - les vignettes, dégradés, ombres internes et compositions alpha restent à comparer visuellement ;
 - le positionnement, le glissement et le toujours-au-dessus ne sont pas garantis sous Wayland natif.
 
-Chaque point doit être corrigé puis comparé sur machine, ou faire l’objet d’une dérogation explicite. Les ombres externes nécessitent en plus un arbitrage sur les marges transparentes ou les effets du gestionnaire de fenêtres.
+Chaque point doit être corrigé puis comparé sur machine, ou faire l’objet d’une dérogation explicite.
 
-## Validations restant à exécuter
+## Portes automatisées avant intégration
 
-- [ ] Checks Format, Linux et Windows verts sur la tête exacte de la PR #19.
-- [ ] `Cargo.lock` compatible commité et builds **Rust 1.75.0 --locked** verts sous Linux et Windows.
-- [ ] Arbitrages visuels réglés et comparaison interactive à la maquette sur Bazzite.
+La tête exacte de la PR #19 doit obtenir les checks **Format**, **Linux stable**, **Windows stable**, **Linux Rust 1.75** et **Windows Rust 1.75**, tous avec le `Cargo.lock` commité et `--locked` pour les builds. Les résultats datés restent dans les checks de la PR plutôt que dans ce document, pour ne pas les rendre obsolètes à chaque commit.
+
+## Validations interactives restant à exécuter
+
+- [ ] Corrections comparées interactivement à la maquette sur Bazzite avec X11/XWayland, puis nouvelle décision de release demandée.
 - [ ] Diagnostic OpenGL, GPU, pilote, compositeur, DPI et backend réel consignés.
-- [ ] Dimensions physiques, transparence, ancrage, glissement et écrans multiples validés.
+- [ ] Dimensions utiles et natives, marges de 64 px, transparence, absence de clipping, ancrage, glissement et écrans multiples validés.
+- [ ] Comportement de clic des marges transparentes consigné, sans interception invisible non arbitrée.
 - [ ] Capture physique, double-clics, clics pendant les Options et reprise après confirmation validés.
 - [ ] Cycle des dix visuels aux limites 2 000 clics validé, sans graphisme en Compact.
 - [ ] Couvercle, charnières, gyrophare, Reset incorrect, annulation et Reset réussi validés.
@@ -64,15 +78,17 @@ Chaque point doit être corrigé puis comparé sur machine, ou faire l’objet d
 
 Les protocoles détaillés sont [tests/ACCEPTATION-LINUX.md](tests/ACCEPTATION-LINUX.md) et [tests/ACCEPTATION-WINDOWS.md](tests/ACCEPTATION-WINDOWS.md).
 
-## Porte de préparation de `release/0.3`
+## Porte de préparation de `release/0.3`, actuellement fermée
 
-Après la fin de la liste convenue, les arbitrages requis et des checks verts sur la tête exacte, l’intégration de la PR #19 puis la préparation d’une candidate sont autorisées. Le chemin GitFlow est :
+Les corrections demandées doivent d’abord être terminées, les cinq checks verts obtenus sur la nouvelle tête exacte et la validation visuelle prioritaire exécutée sur Bazzite avec X11/XWayland. **Aucune fusion de la PR #19, création de `release/0.3` ou fusion vers `main` n’est effectuée dans l’état actuel.** Une nouvelle décision explicite de l’utilisateur sera demandée après ces étapes.
 
-1. checks verts, y compris Rust 1.75 avec `--locked`, et revue de `feature/v0.3-ui` ;
+Si une release est ensuite autorisée, le chemin GitFlow sera :
+
+1. nouvelle autorisation, checks verts avec Rust 1.75 et `--locked`, et revue de `feature/v0.3-ui` ;
 2. fusion de la PR #19 dans `develop` ;
 3. création de `release/0.3` depuis le nouveau `develop` ;
 4. sur cette release uniquement : **0.3.0**, `PACKAGE_VERSION` **0.3**, notes de version, packaging et correctifs de release ;
-5. ZIP versionnés et SHA-256 produits par la CI, puis essais interactifs et mesures avant de déclarer la candidate validée.
+5. ZIP versionnés et SHA-256 produits par la CI, puis essais interactifs restants et mesures avant de déclarer la candidate validée.
 
 Aucune fonctionnalité ne doit être déplacée sur `release/*`, et aucun ZIP de test ne doit être présenté comme validé depuis la seule branche de fonctionnalité. Toute fusion vers `main` demande une validation interactive séparée.
 

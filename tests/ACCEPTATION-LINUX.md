@@ -1,6 +1,7 @@
 # Acceptation Linux de iWD Strike Counter v0.3
 
 **Machine cible :** Bazzite, KDE Plasma, portable ASUS ROG/TUF ou PC de bureau disponible.  
+**Backend prioritaire :** X11/XWayland. Wayland natif fait l’objet de contrôles séparés, sans reprendre les garanties de X11.  
 **Statut :** protocole à exécuter. Aucune case n’est cochée dans l’environnement de rédaction.  
 **Règle :** une compilation ou un test unitaire ne coche pas un contrôle visuel, matériel ou interactif.
 
@@ -27,11 +28,12 @@ bash scripts/build-bazzite.sh
 ## B. Dimensions, modes et fidélité à la maquette
 
 - [ ] Le titre visible est **iWD Strike Counter** et la signature dans le widget est **iWD!**.
-- [ ] Le mode Normal fermé mesure **360 × 202 px à l’échelle 1**.
-- [ ] Le mode Compact fermé mesure **250 × 80 px à l’échelle 1**.
-- [ ] Les paramètres mesurent **360 × 560 px**, dans la même viewport native et au-dessus du compteur.
-- [ ] L’ensemble Normal ouvert mesure **360 × 762 px** et l’ensemble Compact ouvert **360 × 640 px**, hors éventuelles marges arbitrées pour les ombres.
-- [ ] En Compact ouvert, le compteur conserve sa position et le panneau déborde de **55 px** de chaque côté.
+- [ ] Le mode Normal fermé mesure **360 × 202 px de zone utile** et **488 × 330 px de viewport native** à l’échelle 1.
+- [ ] Le mode Compact fermé mesure **250 × 80 px de zone utile** et **378 × 208 px de viewport native** à l’échelle 1.
+- [ ] Les paramètres mesurent **360 × 560 px de zone utile**, dans la même viewport native et au-dessus du compteur.
+- [ ] Une marge transparente de **64 px par côté** entoure les zones utiles. L’ensemble Normal ouvert mesure **360 × 762 px utile / 488 × 890 px natif** et l’ensemble Compact ouvert **360 × 640 px utile / 488 × 768 px natif**.
+- [ ] En Compact ouvert, le compteur conserve sa position et le panneau déborde de **55 px** de chaque côté dans la zone utile, hors marges transparentes.
+- [ ] Les ombres externes ne sont pas clippées par la viewport et les marges restent transparentes, sans rectangle noir ou blanc résiduel.
 - [ ] Seule la roue dentée ouvre les paramètres. Aucun bouton `OPTIONS` additionnel n’apparaît.
 - [ ] Le sélecteur **Compact / Normal** fonctionne dans les paramètres et le Reset reste dans les paramètres.
 - [ ] En Compact, le total et la roue de **38 px** sont alignés horizontalement et centrés verticalement, sans `CLICS` ni graphisme.
@@ -39,7 +41,8 @@ bash scripts/build-bazzite.sh
 - [ ] Seuls les quatre fichiers **Lato 400/700/800/900** sont embarqués. Les replis **650→700, 750→800, 850→900, 950→900** et les chiffres tabulaires sont contrôlés visuellement.
 - [ ] Les espacements, dégradés, coins arrondis, bordures et compositions alpha sont comparés à la maquette de référence.
 - [ ] La roue et l’icône Power sont bien les créations vectorielles originales du projet, sans reprise des contours ou assets **nucleo-sharp**. La coche reste vectorielle car **✓ U+2713 est absent de Lato**.
-- [ ] Les ombres internes, externes et `drop-shadow` sont comparées. Tout écart avec les marges de viewport est consigné et arbitré, sans être masqué par un recadrage.
+- [ ] Les ombres internes, externes et `drop-shadow` sont comparées. Tout écart malgré les marges de 64 px est consigné et corrigé ou arbitré, sans être masqué par un recadrage.
+- [ ] Les marges transparentes ne masquent pas le bureau et leur comportement de clic est consigné : aucune zone invisible ne doit intercepter les clics sans arbitrage explicite.
 - [ ] Les dix vignettes abstraites sont comparées une par une à la maquette. Leurs dégradés et ombres ne sont pas déclarés identiques sur la seule foi du code.
 - [ ] Les messages d’erreur restent lisibles ou accessibles par survol sans introduire de cadre jaune de debug ou d’aide technique parasite.
 - [ ] Les conversions physiques sont relevées à l’échelle 1 puis avec la mise à l’échelle Plasma réellement configurée.
@@ -89,7 +92,7 @@ Pour éviter des milliers de clics manuels, utiliser un jeu de données de test 
 - [ ] Le bouton **open here** mesure **104 × 32 px**, reste relié au couvercle et commande son ouverture et sa fermeture.
 - [ ] L’ouverture est une véritable rotation autour de l’axe des charnières, de **0 à 105°**, avec perspective **900**, épaisseur visible et durée **700 ms**.
 - [ ] La courbe `cubic-bezier(.2,.8,.2,1)` et le flou candidat de **3 px** sont comparés visuellement à la maquette.
-- [ ] La limite du backdrop est testée devant un fond de bureau contrasté : la copie du framebuffer Rust peut ne pas capturer le bureau derrière les zones transparentes. Tout écart avec `backdrop-filter` CSS est consigné et arbitré.
+- [ ] Le couvercle et la confirmation restent dans le panneau opaque. Le flou est comparé à la maquette en vérifiant que le callback copie le framebuffer de l’application après le contenu sous-jacent et avant le verre ou le formulaire. Toute nécessité de capturer le bureau doit être démontrée par un écart, sans ajout aveugle de capture desktop.
 - [ ] Le couvercle ouvert illumine le Reset en rouge et déclenche le gyrophare de **1,15 s**.
 - [ ] Un clic sur Reset ouvre la confirmation dans la même fenêtre, avec le voile et le flou candidat de **7 px**.
 - [ ] Le formulaire conserve une largeur maximale de **300 px** et sa hauteur est comparée à la hauteur automatique CSS de la maquette.
@@ -131,14 +134,14 @@ Pour éviter des milliers de clics manuels, utiliser un jeu de données de test 
 
 - [ ] Le backend réel est consigné pour `--window-backend auto`, `x11` et `wayland`, sans le déduire de la seule apparence.
 - [ ] Une demande de backend impossible ou une valeur invalide produit une erreur explicite avant l’ouverture de l’interface.
-- [ ] Sous X11, la position initiale à **16 px à l’échelle 1** du bord droit et du bord inférieur est mesurée sans la présumer acquise.
+- [ ] Sous X11/XWayland, la position initiale conserve **16 px à l’échelle 1 entre le compteur visible et les bords droit et inférieur**. Elle est mesurée sans la présumer acquise ; la viewport native et ses marges transparentes peuvent dépasser de l’écran.
 - [ ] Sous Wayland natif, la position réelle est consignée sans supposer qu’un positionnement natif a été demandé ou obtenu.
-- [ ] Sous X11, glisser `iWD!` déplace la fenêtre fermée puis le bloc complet ouvert lors de plusieurs essais.
+- [ ] Sous X11/XWayland, glisser `iWD!` déplace la fenêtre fermée puis le bloc complet ouvert lors de plusieurs essais.
 - [ ] Le glissement depuis la barre Paramètres est testé lorsque le panneau est ouvert.
 - [ ] Sous Wayland natif, le glissement est désactivé et aucune commande de déplacement n’est présentée comme garantie.
 - [ ] Le panneau se déploie au-dessus sans écart et sans déplacer le compteur. La fermeture suit le mouvement inverse.
 - [ ] Plusieurs ouvertures, fermetures et changements de mode rapides ne font ni dériver ni bloquer le compteur.
-- [ ] Près du bord supérieur et sur un second écran, la position réelle et le clipping sont consignés.
+- [ ] Près du bord supérieur et sur un second écran, la position réelle, les marges hors écran et le clipping sont consignés.
 - [ ] Les coins arrondis et la transparence sont contrôlés sans rectangle noir ou blanc résiduel.
 - [ ] **Toujours-au-dessus est testé dès le lancement**, sans désactiver puis réactiver l’option.
 - [ ] Après décochage puis recochage, l’état visuel et l’effet natif réel sont consignés séparément.

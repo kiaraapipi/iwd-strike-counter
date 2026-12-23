@@ -45,11 +45,12 @@ L’outil d’injection, le compte de test et le protocole seront approuvés sé
 ## D. Interface, dimensions et fidélité visuelle
 
 - [ ] Le titre visible est **iWD Strike Counter** et la signature est **iWD!**.
-- [ ] Normal fermé : **360 × 202 px à l’échelle 1**.
-- [ ] Compact fermé : **250 × 80 px à l’échelle 1**.
-- [ ] Paramètres : **360 × 560 px**, dans la même viewport native et au-dessus du compteur.
-- [ ] Ensemble Normal ouvert : **360 × 762 px**. Ensemble Compact ouvert : **360 × 640 px**, hors marges d’ombres arbitrées.
-- [ ] En Compact ouvert, le compteur reste ancré et le panneau déborde de **55 px** de chaque côté.
+- [ ] Normal fermé : zone utile **360 × 202 px**, viewport native **488 × 330 px** à l’échelle 1.
+- [ ] Compact fermé : zone utile **250 × 80 px**, viewport native **378 × 208 px** à l’échelle 1.
+- [ ] Paramètres : zone utile **360 × 560 px**, dans la même viewport native et au-dessus du compteur.
+- [ ] Une marge transparente de **64 px par côté** entoure les zones utiles. Normal ouvert : zone utile **360 × 762 px**, viewport **488 × 890 px**. Compact ouvert : zone utile **360 × 640 px**, viewport **488 × 768 px**.
+- [ ] En Compact ouvert, le compteur reste ancré et le panneau déborde de **55 px** de chaque côté dans la zone utile, hors marges transparentes.
+- [ ] Les ombres externes ne sont pas clippées par la viewport et les marges restent transparentes, sans rectangle noir ou blanc résiduel.
 - [ ] La conversion avec la mise à l’échelle Windows réelle est consignée.
 - [ ] Seule la roue ouvre les paramètres. Le sélecteur Compact/Normal fonctionne et aucun bouton `OPTIONS` additionnel n’apparaît.
 - [ ] En Compact, total et roue de **38 px** sont alignés horizontalement et centrés verticalement, sans `CLICS` ni graphisme.
@@ -59,7 +60,7 @@ L’outil d’injection, le compte de test et le protocole seront approuvés sé
 - [ ] La roue et l’icône Power sont bien les créations vectorielles originales du projet, sans reprise des contours ou assets **nucleo-sharp**. La coche reste vectorielle car **✓ U+2713 est absent de Lato**.
 - [ ] Les dix vignettes, le flou, l’épaisseur du couvercle et la composition alpha sont comparés visuellement.
 - [ ] Le formulaire de confirmation conserve une largeur maximale de **300 px** et sa hauteur est comparée au CSS auto de la maquette.
-- [ ] Les coins arrondis sont transparents, sans rectangle noir ou blanc résiduel.
+- [ ] Les coins arrondis et les marges de 64 px sont transparents, sans rectangle noir ou blanc résiduel.
 - [ ] Tout écart connu est corrigé ou explicitement arbitré avant de cocher la fidélité.
 
 ## E. Graphismes, animations et Reset
@@ -71,7 +72,7 @@ L’outil d’injection, le compte de test et le protocole seront approuvés sé
 - [ ] Ces animations jouent également lorsque le réglage Windows de réduction des animations est activé, puis le réglage initial est restauré.
 - [ ] Le couvercle fermé bloque Reset. Les deux charnières et le bouton **open here** de **104 × 32 px** sont visibles.
 - [ ] La rotation de **0 à 105°**, la perspective **900**, l’épaisseur, la courbe et le flou de **3 px** sont comparés à la maquette.
-- [ ] Le backdrop est testé devant un bureau contrasté. La copie du framebuffer Rust peut ne pas capturer le bureau derrière les zones transparentes ; tout écart avec CSS est consigné et arbitré.
+- [ ] Le couvercle et la confirmation restent dans le panneau opaque. Le flou est comparé à la maquette en vérifiant que le callback copie le framebuffer de l’application après le contenu sous-jacent et avant le verre ou le formulaire. Toute nécessité de capturer le bureau doit être démontrée par un écart, sans ajout aveugle de capture desktop.
 - [ ] L’ouverture illumine Reset et déclenche le gyrophare de **1,15 s**.
 - [ ] Reset ouvre la confirmation dans la même fenêtre, avec le flou candidat de **7 px**.
 - [ ] Une valeur vide ou incorrecte ne change rien. Seule la valeur courante exacte permet le Reset.
@@ -92,12 +93,13 @@ L’outil d’injection, le compte de test et le protocole seront approuvés sé
 
 ## G. Déplacement, position et toujours-au-dessus
 
-- [ ] La position initiale à **16 px à l’échelle 1** du bord droit et du bord inférieur est mesurée.
+- [ ] La position initiale conserve **16 px à l’échelle 1 entre le compteur visible et les bords droit et inférieur**. La viewport native et ses marges transparentes peuvent dépasser de l’écran.
+- [ ] Les marges transparentes ne masquent pas le bureau et leur comportement de clic est consigné : aucune zone invisible ne doit intercepter les clics sans arbitrage explicite.
 - [ ] Glisser `iWD!` déplace la fenêtre fermée, puis le bloc complet lorsque les paramètres sont ouverts.
 - [ ] Le glissement depuis la barre Paramètres est testé.
 - [ ] Le panneau reste attaché au-dessus, sans écart et sans déplacer le compteur pendant les transitions.
 - [ ] Plusieurs ouvertures, fermetures et changements de mode rapides ne provoquent ni dérive, ni scintillement, ni blocage.
-- [ ] Près du bord supérieur et sur un second écran, la position réelle et le clipping sont consignés.
+- [ ] Près du bord supérieur et sur un second écran, la position réelle, les marges hors écran et le clipping sont consignés.
 - [ ] **Toujours-au-dessus est testé dès le lancement**, sans cycle préalable de l’option.
 - [ ] Après décochage puis recochage, l’état visuel et l’effet réel sont consignés séparément.
 - [ ] Le comportement avec une autre application et avec un jeu fenêtré, borderless et plein écran est consigné sans garantie préalable.

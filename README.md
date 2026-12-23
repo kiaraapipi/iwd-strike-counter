@@ -4,19 +4,19 @@
 
 Cette branche part du `develop` intégré au commit `cc59805265e27a7ae419842c365ca90ee69d70fd`, après la fusion de `release/0.2` par la [PR #18](https://github.com/kiaraapipi/iwd-strike-counter/pull/18). Elle porte le développement v0.3 dans la [PR #19](https://github.com/kiaraapipi/iwd-strike-counter/pull/19), qui reste en **draft** tant que les arbitrages et validations ne sont pas terminés.
 
-Le choix de rendu est **Rust + OpenGL**, avec `eframe`, `egui`, `glow` et des callbacks de peinture. La cible est **OpenGL desktop 3.3 / GLSL 3.30 ou plus récent**, sur des PC de 2020 ou plus récents sous Linux et Windows. Ce n’est pas une promesse de compatibilité avec toutes les cartes graphiques : le contexte et les versions exposées dépendent du GPU, du pilote et du système. Le diagnostic de démarrage affiche les versions, le vendeur et le renderer, puis refuse explicitement un contexte insuffisant avant de démarrer la capture et la sauvegarde. Références : [registre Khronos OpenGL](https://registry.khronos.org/OpenGL/index_gl.php), [implémentation OpenGL documentée par Microsoft](https://learn.microsoft.com/en-us/windows/win32/opengl/opengl), [pilotes et rendu Mesa](https://docs.mesa3d.org/).
+Le choix de rendu est **Rust + OpenGL**, avec `eframe`, `egui`, `glow` et des callbacks de peinture. La cible est **OpenGL desktop 3.3 / GLSL 3.30 ou plus récent**, sur des PC de 2020 ou plus récents sous Linux et Windows. Ce n’est pas une promesse de compatibilité avec toutes les cartes graphiques : le contexte et les versions exposées dépendent du GPU, du pilote et du système. Le diagnostic de démarrage affiche les versions, le vendeur et le renderer, puis refuse explicitement un contexte insuffisant avant de démarrer la capture et la sauvegarde. Références : [registre Khronos OpenGL](https://registry.khronos.org/OpenGL/index_gl.php), [implémentations OpenGL documentées par Microsoft](https://learn.microsoft.com/en-us/windows/win32/opengl/generic-implementation-and-hardware-implementations), [pilotes et rendu Mesa](https://docs.mesa3d.org/).
 
 L’environnement local de rédaction ne contient ni compilateur Rust, ni session graphique, ni périphériques d’entrée exposés. **La copie locale n’a donc pas été compilée ni exécutée.** Les checks GitHub de la PR attestent uniquement des contrôles automatisés de leur tête exacte. Ils ne valident ni les shaders sur un GPU physique, ni les pixels, ni la capture réelle, ni le positionnement, ni le toujours-au-dessus, ni les ressources.
 
-La validation visuelle immédiate doit avoir lieu sur **Bazzite**. Windows sera testé interactivement plus tard. Une compilation Windows réussie ne permet pas de déclarer Windows validé.
+La validation visuelle prioritaire doit avoir lieu sur **Bazzite avec X11/XWayland**. Wayland natif et Windows seront testés interactivement séparément. Une compilation Windows réussie ne permet pas de déclarer Windows validé.
 
 ## Versionnement, Rust 1.75 et GitFlow
 
 Sur cette branche de fonctionnalité, `Cargo.toml` conserve **0.2.0** et `PACKAGE_VERSION` conserve **0.2**. Ces valeurs ne doivent pas être changées pour simuler une release.
 
-La cible de compilation reste **Rust 1.75**. Un `Cargo.lock` compatible doit être commité et les checks Linux/Windows doivent utiliser Rust **1.75.0** avec `--locked`. Tant que ces runs ne sont pas verts sur la tête exacte, la compatibilité Rust 1.75 n'est pas confirmée.
+La cible de compilation reste **Rust 1.75**. Le `Cargo.lock` de l’application est commité et les checks Linux/Windows utilisent `--locked`, avec des jobs dédiés à Rust **1.75.0** en plus des jobs stables. La compatibilité Rust 1.75 n’est déclarée que lorsque ces jobs sont verts sur la tête exacte ; leurs résultats sont consignés dans la PR #19 plutôt que recopiés ici, où ils deviendraient obsolètes à chaque commit.
 
-Après la fin de la liste convenue, les arbitrages requis et des checks verts sur la tête exacte, l'intégration de la PR #19 dans `develop` puis la préparation d'une candidate `release/0.3` sont autorisées. La release partira du nouveau `develop` et portera **0.3.0**, **0.3**, `RELEASE-NOTES-0.3.md`, le packaging et uniquement les correctifs de release. Les essais visuels et les mesures sur Bazzite et Windows restent obligatoires avant de déclarer la candidate validée. Toute fusion vers `main` demande une validation interactive séparée. La CI ne produit des ZIP que pour une PR dont la branche source commence par `release/`.
+La préparation de `release/0.3` est **suspendue** tant que les corrections demandées ne sont pas terminées. Il faut d’abord obtenir les cinq checks verts sur la nouvelle tête exacte et exécuter la validation visuelle prioritaire sur Bazzite avec X11/XWayland, puis demander une nouvelle décision explicite. Aucune fusion de la PR #19, création de `release/0.3` ou fusion vers `main` n’est effectuée dans l’état actuel. Si une release est ensuite autorisée, elle partira du nouveau `develop` et portera **0.3.0**, **0.3**, `RELEASE-NOTES-0.3.md`, le packaging et uniquement les correctifs de release. Les essais Windows et les mesures restent obligatoires avant de déclarer la candidate validée. La CI ne produit des ZIP que pour une PR dont la branche source commence par `release/`.
 
 ## Fonctionnalités écrites dans la branche
 
@@ -27,8 +27,10 @@ Les éléments suivants sont implémentés et couverts par des tests unitaires l
 - Double-clic compté comme deux appuis. Les clics injectés Windows sont filtrés par les indicateurs du hook. Sous Linux, la limite `evdev` reste documentée : aucun filtrage fiable des clics injectés n’est déclaré.
 - Nom visible **iWD Strike Counter** et signature **iWD!**, sans renommer les identifiants techniques, chemins, clés, binaires ou sauvegardes.
 - Quatre fichiers **Lato 400/700/800/900** embarqués, chiffres tabulaires et replis **650→700, 750→800, 850→900, 950→900**. Roue, Power et coche sont des créations vectorielles originales, sans reprise des assets **nucleo-sharp** ; la coche vectorielle évite le glyphe **✓ U+2713**, absent de Lato.
-- Mode Normal **360 × 202 px**, mode Compact **250 × 80 px**, paramètres **360 × 560 px**, dans la même viewport native.
-- En Compact, total et roue de **38 px** alignés horizontalement, sans libellé `CLICS` ni graphisme. Le panneau centré déborde de **55 px** de chaque côté et le compteur reste ancré.
+- Zones utiles : mode Normal **360 × 202 px**, mode Compact **250 × 80 px**, paramètres **360 × 560 px**, dans la même viewport native.
+- Marges transparentes de **64 px par côté** pour les ombres : viewports natives **488 × 330** en Normal fermé, **378 × 208** en Compact fermé, **488 × 890** en Normal ouvert et **488 × 768** en Compact ouvert.
+- En Compact, total et roue de **38 px** alignés horizontalement, sans libellé `CLICS` ni graphisme. Le panneau centré déborde de **55 px** de chaque côté dans la zone utile et le compteur visible reste ancré.
+- Position initiale calculée pour conserver **16 px entre le compteur visible et les bords droit et inférieur de l’écran**. Les marges transparentes peuvent dépasser de l’écran.
 - Ouverture des paramètres uniquement par la roue dentée, sélecteur **Compact / Normal**, Reset dans les paramètres et aucun bouton `OPTIONS` additionnel.
 - Transitions écrites de **180 ms** pour le panneau et le mode, **160 ms** pour l’interrupteur et **360 ms** pour l’entrée du graphisme. Toutes les animations sont jouées même si le système demande une réduction des animations, conformément à l’arbitrage utilisateur.
 - Dix représentations abstraites sous le compteur en Normal uniquement : Béret, Counter Spell, Pince de defuse, Stubba, Épée, FAMAS, Logo I Will Deny, Patch iWD, San Paro et Delicia. Le cycle change toutes les **2 000 clics** et revient au premier après le dixième.
@@ -42,7 +44,7 @@ Les éléments suivants sont implémentés et couverts par des tests unitaires l
 
 ## Fidélité visuelle et limites connues
 
-La reproduction **n’est pas encore déclarée exacte**. Les limites principales sont la copie du framebuffer, qui peut ne pas capturer le bureau derrière les zones transparentes, les ombres externes DWM/KWin non explicitement supprimées, le clipping des ombres CSS hors viewport, et l’approximation du flou CSS et du tri `preserve-3d` par un flou à 17 échantillons et un tri par profondeur moyenne. Les vignettes, dégradés et compositions alpha restent à comparer visuellement. Le formulaire utilise désormais une hauteur calculée à partir des textes Lato, et non une hauteur fixe.
+La reproduction **n’est pas encore déclarée exacte**. Le couvercle et la confirmation sont prévus dans un panneau opaque : leurs callbacks copient le framebuffer applicatif après le contenu sous-jacent et avant le verre ou le formulaire. Une capture du bureau n’est donc pas a priori nécessaire pour cette maquette, mais l’invariant et le flou restent à comparer visuellement. Les marges transparentes de 64 px sont écrites pour éviter le clipping des ombres externes ; leur rendu et le comportement natif DWM/KWin restent à valider. Le flou à 17 échantillons et le tri par profondeur moyenne approchent le CSS sans équivalence pixel par pixel démontrée. Les vignettes, dégradés et compositions alpha restent à comparer visuellement. Le formulaire utilise une hauteur calculée à partir des textes Lato, et non une hauteur fixe.
 
 Le détail et les arbitrages requis sont consignés dans [docs/v0.3-rendering-spike.md](docs/v0.3-rendering-spike.md). Aucun écart ne doit être silencieusement présenté comme fidèle. Les vérifications visuelles et les mesures sur machine restent obligatoires.
 
@@ -50,7 +52,7 @@ Autres limites conservées :
 
 - pas de branchement à chaud des souris sous Linux : les périphériques sont énumérés au démarrage ;
 - sous Wayland natif, le glissement et le positionnement natif ne sont pas garantis, et le toujours-au-dessus peut dépendre d’une règle KWin `keepAbove` ;
-- la position initiale, le DPI, les écrans multiples, la transparence et le comportement près des bords restent à mesurer ;
+- la position initiale du compteur visible, le DPI, les écrans multiples, la transparence des marges, leur comportement de clic et le comportement près des bords restent à mesurer ;
 - aucun son n’est joué à ce jalon ;
 - les cibles **RSS ≤ 40 Mo** et **CPU ≤ 0,5 %** ne sont pas déclarées atteintes sans mesures sur les machines cibles ;
 - un crash ou un arrêt forcé peut perdre jusqu’à l’intervalle de sauvegarde configuré, plus l’écriture en cours.
@@ -64,15 +66,20 @@ distrobox create --name clicker-counter --image registry.fedoraproject.org/fedor
 distrobox enter clicker-counter
 
 sudo dnf install -y \
-  rust cargo rustfmt clippy gcc python3 glslang-tools pkgconf-pkg-config dbus-devel \
+  gcc python3 glslang-tools pkgconf-pkg-config dbus-devel \
   libX11-devel libXcursor-devel libXrandr-devel libXi-devel libXinerama-devel \
   libwayland-devel libxkbcommon-devel libxkbcommon-x11-devel
+
+# Installer Rust avec rustup (https://rustup.rs/), puis :
+rustup toolchain install stable --profile minimal
+rustup component add rustfmt clippy --toolchain stable
+rustup toolchain install 1.75.0 --profile minimal --component rustfmt
 
 cd /chemin/vers/clicker-counter
 bash scripts/build-bazzite.sh
 ```
 
-Le script vérifie le format sans modifier les sources, exécute `cargo test --all-targets --locked`, valide les quatre shaders avec `glslangValidator` lorsqu’il est disponible, puis lance `cargo build --release --locked`. Clippy avec `-D warnings` reste exécuté séparément dans la CI et dans le protocole d’acceptation. **S’il échoue, conserver le message complet.**
+Le script utilise explicitement Rust **1.75.0** : il vérifie le format sans modifier les sources, exécute `cargo +1.75.0 test --all-targets --locked`, valide les quatre shaders avec `glslangValidator` lorsqu’il est disponible, puis lance `cargo +1.75.0 build --release --locked`. Clippy stable avec `-D warnings` reste exécuté séparément dans la CI et dans le protocole d’acceptation. **S’il échoue, conserver le message complet.**
 
 Environnement : [Distrobox](https://distrobox.it/), [Fedora Toolbox](https://docs.fedoraproject.org/en-US/toolbox/), [Bazzite](https://www.bazzite.gg/). Pour les lancements et la règle udev, revenir dans un terminal de **l’hôte Bazzite** avec `exit`.
 
@@ -182,6 +189,6 @@ src/main.rs               configuration, viewport et assemblage
 
 ## 6. Prochaine étape
 
-Terminer les arbitrages visuels et obtenir des checks verts, y compris Rust 1.75 avec `--locked`, sur la tête exacte. L’intégration dans `develop` et la préparation de `release/0.3` sont alors autorisées. Exécuter ensuite les protocoles Bazzite et Windows et mesurer les ressources avant de déclarer la candidate validée. Toute fusion vers `main` reste soumise à une validation interactive séparée.
+Terminer les corrections demandées, obtenir les cinq checks verts, y compris Rust 1.75 avec `--locked`, sur la nouvelle tête exacte, puis exécuter la validation visuelle prioritaire sur Bazzite avec X11/XWayland. Demander ensuite une nouvelle décision explicite avant toute intégration dans `develop` ou préparation de `release/0.3`. Exécuter les protocoles restants et mesurer les ressources avant de déclarer une candidate validée. Toute fusion vers `main` reste soumise à une validation interactive séparée.
 
 La règle de version reste **0.1, 0.2, 0.3, etc.** La version **1.0** ne sera créée que sur demande explicite après de nombreux essais.
