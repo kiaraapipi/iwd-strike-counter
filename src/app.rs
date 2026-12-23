@@ -1,7 +1,7 @@
 use crate::{
     audio::{AudioPlayer, DisabledAudio},
     capture::CaptureHandle,
-    core::{visual_index, SharedState, VISUAL_INTERVAL, VISUAL_NAMES},
+    core::{visual_index, visual_name, SharedState, VISUAL_NAMES},
     message::{AppEvent, SaveCommand},
     rendering::{self, GlassRenderer},
     saver::SaverHandle,
@@ -23,6 +23,9 @@ pub const COMPACT_SIZE: Vec2 = Vec2::new(250.0, 80.0);
 pub const SETTINGS_SIZE: Vec2 = Vec2::new(360.0, 560.0);
 pub const SCREEN_MARGIN: f32 = 16.0;
 pub const GEAR_SIZE: f32 = 38.0;
+const OPEN_HERE_SIZE: Vec2 = Vec2::new(104.0, 32.0);
+const HINGE_SCREW_OFFSETS: [f32; 2] = [9.5, 32.5];
+const HINGE_SCREW_CENTER_Y: f32 = 8.5;
 
 const PANEL_ANIMATION_SECONDS: f32 = 0.18;
 const MODE_ANIMATION_SECONDS: f32 = 0.18;
@@ -143,7 +146,6 @@ impl InterfaceActions {
 struct MainView<'a> {
     total: u64,
     status: Option<&'a str>,
-    visual_index: usize,
     compact: bool,
     options_animation: f32,
     graphic_animation: f32,
@@ -488,7 +490,6 @@ impl ClickerApp {
         let main_view = MainView {
             total: self.total,
             status: status.as_deref(),
-            visual_index: self.visual_index,
             compact: self.mode == DisplayMode::Compact,
             options_animation,
             graphic_animation,
@@ -802,7 +803,7 @@ fn show_normal_counter(
             .on_hover_text(message);
         return;
     }
-    paint_graphic(ui, graphic_rect, view.visual_index, view.graphic_animation);
+    paint_graphic(ui, graphic_rect, view.total, view.graphic_animation);
 }
 
 fn show_gear(ui: &mut egui::Ui, rect: Rect, options_animation: f32, toggle_options: &mut bool) {
@@ -816,8 +817,12 @@ fn show_gear(ui: &mut egui::Ui, rect: Rect, options_animation: f32, toggle_optio
     };
     let foreground = if open { PINK_LIGHT } else { HAIR };
     let border = if open { PINK_LIGHT } else { alpha(HAIR, 85) };
-    ui.painter()
-        .rect(rect, Rounding::same(11.0), fill, Stroke::new(1.0_f32, border));
+    ui.painter().rect(
+        rect,
+        Rounding::same(11.0),
+        fill,
+        Stroke::new(1.0_f32, border),
+    );
     paint_gear(
         ui.painter(),
         rect.center(),
@@ -1126,8 +1131,11 @@ fn show_reset_assembly(
     );
     ui.painter().rect_filled(stem_rect, 0.0, METAL);
     let button_rect = Rect::from_min_size(
-        Pos2::new(stage_rect.center().x - 66.0, stem_rect.bottom()),
-        Vec2::new(132.0, 46.0),
+        Pos2::new(
+            stage_rect.center().x - OPEN_HERE_SIZE.x * 0.5,
+            stem_rect.bottom(),
+        ),
+        OPEN_HERE_SIZE,
     );
     let button_sense = if view.confirming {
         Sense::hover()
@@ -1296,8 +1304,12 @@ fn paint_action_button(
     border: Color32,
     text: Color32,
 ) {
-    ui.painter()
-        .rect(rect, Rounding::same(10.0), fill, Stroke::new(1.0_f32, border));
+    ui.painter().rect(
+        rect,
+        Rounding::same(10.0),
+        fill,
+        Stroke::new(1.0_f32, border),
+    );
     ui.painter().text(
         rect.center(),
         egui::Align2::CENTER_CENTER,
@@ -1361,9 +1373,9 @@ fn paint_hinge(ui: &mut egui::Ui, stage_rect: Rect, left: bool) {
         Color32::from_rgb(71, 85, 105),
         Stroke::new(1.0_f32, alpha(WHITE, 102)),
     );
-    for offset in [12.0, 30.0] {
+    for offset in HINGE_SCREW_OFFSETS {
         ui.painter().circle_filled(
-            Pos2::new(rect.left() + offset, bottom.top() + 6.0),
+            Pos2::new(rect.left() + offset, bottom.top() + HINGE_SCREW_CENTER_Y),
             2.5,
             Color32::from_rgb(30, 41, 59),
         );
@@ -1454,7 +1466,8 @@ fn graphic_style(index: usize) -> GraphicStyle {
     }
 }
 
-fn paint_graphic(ui: &mut egui::Ui, rect: Rect, index: usize, animation: f32) {
+fn paint_graphic(ui: &mut egui::Ui, rect: Rect, total: u64, animation: f32) {
+    let index = visual_index(total);
     let style = graphic_style(index);
     let opacity = animation.clamp(0.0, 1.0);
     let eased = 1.0 - (1.0 - opacity).powi(3);
@@ -1475,7 +1488,7 @@ fn paint_graphic(ui: &mut egui::Ui, rect: Rect, index: usize, animation: f32) {
     ui.painter().text(
         Pos2::new(text_x, animated_rect.top() + 17.0),
         egui::Align2::LEFT_CENTER,
-        VISUAL_NAMES[index % VISUAL_NAMES.len()],
+        visual_name(total),
         egui::FontId::proportional(14.0),
         WHITE.gamma_multiply(eased),
     );
@@ -1804,8 +1817,11 @@ mod tests {
         assert_eq!(COMPACT_SIZE, Vec2::new(250.0, 80.0));
         assert_eq!(SETTINGS_SIZE, Vec2::new(360.0, 560.0));
         assert_eq!(GEAR_SIZE, 38.0);
+        assert_eq!(OPEN_HERE_SIZE, Vec2::new(104.0, 32.0));
+        assert_eq!(HINGE_SCREW_OFFSETS, [9.5, 32.5]);
+        assert_eq!(HINGE_SCREW_CENTER_Y, 8.5);
         assert_eq!(COMPACT_TEXT_WIDTH, 172.0);
-        assert_eq!(VISUAL_INTERVAL, 2_000);
+        assert_eq!(crate::core::VISUAL_INTERVAL, 2_000);
     }
 
     #[test]
@@ -1879,10 +1895,10 @@ mod tests {
 
     #[test]
     fn all_ten_abstract_graphics_have_styles() {
-        for index in 0..VISUAL_NAMES.len() {
+        for (index, name) in VISUAL_NAMES.iter().enumerate() {
             let style = graphic_style(index);
             assert!(!style.symbol.is_empty());
-            assert!(!VISUAL_NAMES[index].is_empty());
+            assert!(!name.is_empty());
         }
         assert_eq!(graphic_style(10).symbol, graphic_style(0).symbol);
     }

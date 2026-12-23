@@ -1,6 +1,6 @@
 #![allow(unsafe_code)]
 
-use eframe::egui::{self, Color32, Pos2, Rect, Vec2};
+use eframe::egui::{self, Color32, Rect, Vec2};
 use eframe::egui_glow::glow;
 use glow::HasContext as _;
 use std::sync::{Arc, Mutex, MutexGuard};
@@ -601,6 +601,7 @@ impl eframe::App for GraphicsErrorApp {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use eframe::egui::Pos2;
 
     #[test]
     fn numeric_versions_are_parsed_from_driver_strings() {
