@@ -916,8 +916,12 @@ fn paint_gear_button(
     };
     let foreground = if active { PINK } else { HAIR };
     let border = if active { PINK } else { BORDER };
-    ui.painter()
-        .rect(rect, Rounding::same(3.0), fill, Stroke::new(1.0_f32, border));
+    ui.painter().rect(
+        rect,
+        Rounding::same(3.0),
+        fill,
+        Stroke::new(1.0_f32, border),
+    );
     paint_gear(
         ui.painter(),
         rect.center(),
@@ -982,7 +986,12 @@ fn paint_drag_dots(painter: &egui::Painter, center: Pos2, color: Color32) {
 fn paint_dashed_rounded_rect(ui: &mut egui::Ui, rect: Rect) {
     let painter = ui.painter();
     let radius = 3.5;
-    painter.rect(rect, Rounding::same(radius), SEAMS, Stroke::new(0.4_f32, SEAM));
+    painter.rect(
+        rect,
+        Rounding::same(radius),
+        SEAMS,
+        Stroke::new(0.4_f32, SEAM),
+    );
     let stroke = Stroke::new(0.7_f32, PINK);
     let mut shapes = Vec::new();
     egui::Shape::dashed_line_many(
