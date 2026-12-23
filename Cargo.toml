@@ -1,6 +1,6 @@
 [package]
 name = "iwd-clicker-counter"
-version = "0.1.0-test.1"
+version = "0.1.0-test.2"
 edition = "2021"
 rust-version = "1.75"
 description = "Prototype du compteur global de clics iWD en portage Linux et Windows"

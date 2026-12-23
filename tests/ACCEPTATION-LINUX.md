@@ -8,7 +8,7 @@
 - [ ] Le conteneur Fedora est créé et les dépendances sont installées.
 - [ ] Le script applique `cargo fmt`, puis `cargo fmt --check` réussit.
 - [ ] `cargo clippy --all-targets -- -D warnings` réussit.
-- [ ] `cargo test` réussit pour les 21 tests écrits.
+- [ ] `cargo test` réussit pour tous les tests écrits.
 - [ ] `cargo build --release` réussit.
 - [ ] Le message complet de toute erreur est conservé pour correction.
 
@@ -21,9 +21,11 @@ bash scripts/build-bazzite.sh
 
 ## B. Démarrage sans capture
 
-- [ ] `--no-capture` ouvre un widget de 252 × 144 px.
-- [ ] Le widget contient un total unique, le label `CLICS`, la marque iWD et Reset.
+- [ ] `--no-capture` ouvre un widget de **168 × 72 points logiques maximum**.
+- [ ] Le widget contient un total unique, le label `CLICS`, la marque iWD, Reset et la roue dentée.
+- [ ] Le visuel provisoire réduit est placé sous le compteur.
 - [ ] Aucun compteur gauche/droit, niveau, badge, jauge ou barre de progression n’apparaît.
+- [ ] Les messages d’erreur restent lisibles ou accessibles par survol dans la hauteur réduite.
 - [ ] Le premier lancement crée `counter.v1` sans total en clair.
 - [ ] Une indisponibilité du trousseau produit une erreur explicite, jamais un fichier en clair.
 
@@ -73,13 +75,19 @@ bash scripts/install-input-access.sh
 - [ ] Le test automatique vérifie la nouvelle époque et la suppression de l’ancienne clé.
 - [ ] Une ancienne sauvegarde ne peut plus être rechargée après suppression de sa clé.
 
-## F. Position et focus
+## F. Déplacement, options, position et focus
 
-- [ ] Sous X11, le widget est positionné à 16 px du bord droit et du bord inférieur.
-- [ ] Sous KDE Wayland, le comportement réel est consigné sans supposer que la position est supportée.
-- [ ] Le toujours-au-dessus est vérifié dans chaque session supportée.
+- [ ] Sous X11, le positionnement initial à 16 px du bord droit et du bord inférieur est consigné sans le présumer acquis.
+- [ ] Sous KDE Wayland, le positionnement initial réel est consigné sans supposer qu’il est supporté.
+- [ ] Glisser la zone `iWD` déplace la fenêtre, y compris lors de plusieurs déplacements successifs.
+- [ ] La roue dentée ouvre et ferme la fenêtre d’options.
+- [ ] Si les fenêtres secondaires natives sont indisponibles, le repli compact reste lisible et utilisable dans la petite fenêtre principale.
+- [ ] Les options sont accolées au-dessus de la fenêtre principale lorsque l’espace le permet et suivent ses déplacements.
+- [ ] Près du bord supérieur, le repli des options sous la fenêtre principale est observé.
+- [ ] La case `Toujours au-dessus`, cochée au lancement, est décochée puis recochée, avec un clic dans une autre application à chaque étape. L’effet réel est consigné séparément de l’état de la case.
+- [ ] Le comportement est consigné avec un jeu fenêtré, borderless et plein écran lorsque ces modes sont disponibles, sans garantir le résultat à l’avance.
 - [ ] Le démarrage ne vole pas le focus : résultat observé et consigné.
-- [ ] Le comportement en borderless et plein écran est consigné.
+- [ ] La conversion des 168 × 72 points logiques en pixels physiques est relevée avec la mise à l’échelle Plasma.
 
 ## G. Ressources du processus
 

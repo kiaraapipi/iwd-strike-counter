@@ -51,6 +51,7 @@ def main() -> None:
     sources = [
         (binary, Path(binary_name)),
         (root / "README.md", Path("README.md")),
+        (root / "ROADMAP-V1.md", Path("ROADMAP-V1.md")),
         (root / release_notes_name, Path(release_notes_name)),
         (root / "tests" / acceptance_name, Path("tests") / acceptance_name),
     ]

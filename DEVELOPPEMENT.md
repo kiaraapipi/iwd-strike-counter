@@ -2,10 +2,10 @@
 
 ## Référence actuelle
 
-- `main` conserve la base historique du prototype Linux `0.1.0` et recevra les versions validées.
-- `develop` contient la copie de travail de référence, incluant le backend Windows issu de la PR #2.
-- Linux et Windows sont requis. Sur le commit `83cee55745a1ae569dfd374952d11127ce3f0536`, la CI a réussi les tests, Clippy et les compilations en mode release sur les deux systèmes.
-- Ces résultats automatisés ne valident pas la capture interactive Windows. Les preuves et les limites sont consignées dans `tests/VALIDATION-CI.md`.
+- `main` contient la candidate `0.1.0-test.1`, validée pour une première version de test puis fusionnée par la PR #6 avec le commit `c3c40ff54e87f481cbe2fca0c63f0b8afb035eb3`.
+- `develop` contient le report GitFlow de cette candidate, fusionné par la PR #7 avec le commit `2fb2e0e94a9312d0dfaf3099085c162f6f0f3d6d`. C’est la base de `0.1.0-test.2`.
+- Linux et Windows sont requis. Les résultats automatisés ne valident ni la capture interactive, ni le déplacement, ni le toujours-au-dessus. Les preuves et les limites sont consignées dans `tests/VALIDATION-CI.md`.
+- La copie locale de `0.1.0-test.2` n’a pas été compilée dans l’environnement de rédaction. Seuls les checks GitHub de sa tête pourront confirmer le typage, le formatage, Clippy, les tests et les compilations.
 
 ## Politique de capture
 
@@ -33,4 +33,6 @@
 
 Chaque version confiée à l’utilisateur est fournie sous forme d’archive ZIP versionnée, accompagnée de ses notes de version et de son empreinte SHA-256. Les clés, secrets, trousseaux et sauvegardes réelles ne sont jamais inclus.
 
-La candidate `0.1.0-test.1` est préparée sur `release/0.1.0-test.1`. Ses ZIP Linux et Windows sont générés comme artefacts GitHub Actions avec leurs empreintes. Ils ne sont ni signés ni validés interactivement. La pull request de release reste en draft et `main` reste inchangé pendant les tests.
+La candidate `0.1.0-test.1` a été validée interactivement pour une première version de test, puis fusionnée dans `main` et reportée dans `develop`. Ses essais non réalisés restent des limites, pas des succès.
+
+La candidate `0.1.0-test.2` est préparée sur `release/0.1.0-test.2` depuis le `develop` reporté. Ses ZIP Linux et Windows doivent être générés comme artefacts GitHub Actions avec leurs empreintes. Ils ne sont ni signés ni validés interactivement. La pull request de release reste en draft et `main` reste inchangé pendant ces nouveaux tests.

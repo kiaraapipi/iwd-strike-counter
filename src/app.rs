@@ -5,16 +5,25 @@ use crate::{
     message::{AppEvent, SaveCommand},
     saver::SaverHandle,
 };
-use eframe::egui::{self, Color32, RichText};
+use eframe::egui::{
+    self, Color32, CursorIcon, RichText, Sense, ViewportBuilder, ViewportClass,
+    ViewportCommand, ViewportId,
+};
+use eframe::egui::viewport::WindowLevel;
 use std::sync::{
     atomic::{AtomicBool, Ordering},
     mpsc::{Receiver, Sender, TryRecvError},
     Arc, Mutex, MutexGuard,
 };
 
-pub const WIDGET_WIDTH: f32 = 252.0;
-pub const WIDGET_HEIGHT: f32 = 144.0;
+pub const WIDGET_WIDTH: f32 = 168.0;
+pub const WIDGET_HEIGHT: f32 = 72.0;
 pub const SCREEN_MARGIN: f32 = 16.0;
+
+const OPTIONS_WIDTH: f32 = 220.0;
+const OPTIONS_HEIGHT: f32 = 140.0;
+const HEADER_HEIGHT: f32 = 16.0;
+const DRAG_WIDTH: f32 = 82.0;
 
 const PINK: Color32 = Color32::from_rgb(240, 46, 145);
 const NAVY: Color32 = Color32::from_rgb(17, 28, 56);
@@ -40,6 +49,8 @@ pub struct ClickerApp {
     confirm_reset: bool,
     reset_in_flight: bool,
     positioned: bool,
+    show_options: bool,
+    always_on_top: bool,
     status: Option<String>,
     warning: Option<String>,
 }
@@ -84,6 +95,8 @@ impl ClickerApp {
             confirm_reset: false,
             reset_in_flight: false,
             positioned: false,
+            show_options: false,
+            always_on_top: true,
             status: None,
             warning: startup_warning,
         }
@@ -92,6 +105,7 @@ impl ClickerApp {
     fn request_reset(&mut self) {
         self.confirm_reset = true;
         self.reset_in_flight = false;
+        self.show_options = false;
         self.suspend_capture();
     }
 
@@ -213,86 +227,186 @@ impl ClickerApp {
         let visual = visual_name(total);
 
         egui::CentralPanel::default()
-            .frame(egui::Frame::none().fill(NAVY).inner_margin(10.0))
+            .frame(egui::Frame::none().fill(NAVY).inner_margin(4.0))
             .show(ctx, |ui| {
+                ui.spacing_mut().item_spacing.x = 2.0;
+                ui.spacing_mut().item_spacing.y = 1.0;
                 ui.horizontal(|ui| {
-                    ui.label(RichText::new("iWD").size(21.0).strong().color(PINK));
-                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        if ui.small_button("Reset").clicked() {
-                            self.request_reset();
-                        }
-                    });
+                    let (drag_rect, drag_response) = ui.allocate_exact_size(
+                        egui::vec2(DRAG_WIDTH, HEADER_HEIGHT),
+                        Sense::drag(),
+                    );
+                    ui.painter().text(
+                        drag_rect.left_center() + egui::vec2(2.0, 0.0),
+                        egui::Align2::LEFT_CENTER,
+                        "iWD",
+                        egui::FontId::proportional(12.0),
+                        PINK,
+                    );
+                    let drag_response =
+                        drag_response.on_hover_text("Glisser pour déplacer la fenêtre");
+                    if drag_response.hovered() {
+                        ui.output_mut(|output| output.cursor_icon = CursorIcon::Grab);
+                    }
+                    if drag_response.drag_started() {
+                        ui.ctx().send_viewport_cmd(ViewportCommand::StartDrag);
+                    }
+                    if drag_response.is_pointer_button_down_on() {
+                        ui.output_mut(|output| output.cursor_icon = CursorIcon::Grabbing);
+                    }
+                    if ui
+                        .small_button("⚙")
+                        .on_hover_text("Options")
+                        .clicked()
+                    {
+                        self.show_options = !self.show_options;
+                    }
+                    if ui.small_button("Reset").clicked() {
+                        self.request_reset();
+                    }
                 });
-                ui.add_space(2.0);
                 ui.horizontal(|ui| {
-                    ui.vertical(|ui| {
-                        ui.label(RichText::new("CLICS").size(11.0).color(LIPS));
-                        ui.label(
-                            RichText::new(total.to_string())
-                                .size(32.0)
-                                .strong()
-                                .monospace()
-                                .color(WHITE),
-                        );
-                    });
-                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        egui::Frame::none()
-                            .fill(SEAMS)
-                            .stroke(egui::Stroke::new(1.0_f32, PINK))
-                            .rounding(8.0)
-                            .inner_margin(8.0)
-                            .show(ui, |ui| {
-                                ui.vertical_centered(|ui| {
-                                    ui.label(RichText::new("iWD").size(18.0).strong().color(PINK));
-                                    ui.label(RichText::new("PROVISOIRE").size(8.0).color(HAIR));
-                                });
-                            })
-                            .response
-                            .on_hover_text(format!("Graphisme actif : {visual}"));
-                    });
+                    ui.label(RichText::new("CLICS").size(8.0).color(LIPS));
+                    ui.label(
+                        RichText::new(total.to_string())
+                            .size(22.0)
+                            .strong()
+                            .monospace()
+                            .color(WHITE),
+                    );
                 });
                 if let Some(message) = status {
-                    ui.label(RichText::new(shorten(&message, 40)).size(8.0).color(ERROR));
+                    ui.label(
+                        RichText::new(shorten(&message, 30))
+                            .size(7.0)
+                            .color(ERROR),
+                    )
+                    .on_hover_text(message);
                 } else if let Some(message) = warning {
-                    ui.label(RichText::new(shorten(&message, 40)).size(8.0).color(HAIR));
+                    ui.label(
+                        RichText::new(shorten(&message, 30))
+                            .size(7.0)
+                            .color(HAIR),
+                    )
+                    .on_hover_text(message);
+                } else {
+                    egui::Frame::none()
+                        .fill(SEAMS)
+                        .stroke(egui::Stroke::new(1.0_f32, PINK))
+                        .rounding(3.0)
+                        .inner_margin(2.0)
+                        .show(ui, |ui| {
+                            ui.vertical_centered(|ui| {
+                                ui.label(
+                                    RichText::new("iWD PROVISOIRE")
+                                        .size(7.0)
+                                        .strong()
+                                        .color(PINK),
+                                );
+                            });
+                        })
+                        .response
+                        .on_hover_text(format!("Graphisme actif : {visual}"));
                 }
             });
     }
 
     fn show_reset(&mut self, ctx: &egui::Context) {
         egui::CentralPanel::default()
-            .frame(egui::Frame::none().fill(NAVY).inner_margin(12.0))
+            .frame(egui::Frame::none().fill(NAVY).inner_margin(6.0))
             .show(ctx, |ui| {
                 ui.vertical_centered(|ui| {
-                    ui.add_space(8.0);
                     ui.label(
                         RichText::new("Réinitialiser ?")
-                            .size(18.0)
+                            .size(12.0)
                             .strong()
                             .color(WHITE),
                     );
-                    ui.label(
-                        RichText::new("Le total sera remis à zéro.")
-                            .size(11.0)
-                            .color(HAIR),
-                    );
-                    ui.add_space(10.0);
                     ui.horizontal(|ui| {
-                        if ui.button("Annuler").clicked() {
+                        if ui.small_button("Annuler").clicked() {
                             self.cancel_reset();
                         }
                         if ui
-                            .add_enabled(!self.reset_in_flight, egui::Button::new("Confirmer"))
+                            .add_enabled(
+                                !self.reset_in_flight,
+                                egui::Button::new("Confirmer").small(),
+                            )
                             .clicked()
                         {
                             self.confirm_reset();
                         }
                     });
                     if self.reset_in_flight {
-                        ui.label(RichText::new("Réinitialisation…").size(9.0).color(LIPS));
+                        ui.label(RichText::new("…").size(8.0).color(LIPS));
                     }
                 });
             });
+    }
+
+    fn show_options(&mut self, ctx: &egui::Context) {
+        if !self.show_options {
+            return;
+        }
+
+        let options_id = ViewportId::from_hash_of("iwd-options");
+        let main_rect = ctx.input(|input| {
+            input
+                .viewport()
+                .outer_rect
+                .or(input.viewport().inner_rect)
+        });
+        let mut builder = ViewportBuilder::default()
+            .with_title("Options iWD")
+            .with_inner_size([OPTIONS_WIDTH, OPTIONS_HEIGHT])
+            .with_min_inner_size([OPTIONS_WIDTH, OPTIONS_HEIGHT])
+            .with_max_inner_size([OPTIONS_WIDTH, OPTIONS_HEIGHT])
+            .with_resizable(false)
+            .with_decorations(false)
+            .with_window_level(window_level(self.always_on_top));
+        if let Some(main_rect) = main_rect {
+            builder = builder.with_position(options_position(main_rect));
+        }
+
+        let mut always_on_top = self.always_on_top;
+        let mut close = false;
+        let native = ctx.show_viewport_immediate(
+            options_id,
+            builder,
+            |options_ctx, class| {
+                let native = class != ViewportClass::Embedded;
+                if native && options_ctx.input(|input| input.viewport().close_requested()) {
+                    close = true;
+                }
+                if class == ViewportClass::Embedded {
+                    egui::Window::new("Options")
+                        .collapsible(false)
+                        .resizable(false)
+                        .default_size([160.0, 64.0])
+                        .show(options_ctx, |ui| {
+                            embedded_options_content(ui, &mut always_on_top, &mut close);
+                        });
+                } else {
+                    egui::CentralPanel::default()
+                        .frame(egui::Frame::none().fill(NAVY).inner_margin(8.0))
+                        .show(options_ctx, |ui| {
+                            options_content(ui, &mut always_on_top, &mut close);
+                        });
+                }
+                native
+            },
+        );
+
+        if always_on_top != self.always_on_top {
+            self.always_on_top = always_on_top;
+            let command = ViewportCommand::WindowLevel(window_level(always_on_top));
+            ctx.send_viewport_cmd_to(ViewportId::ROOT, command.clone());
+            if native {
+                ctx.send_viewport_cmd_to(options_id, command);
+            }
+        }
+        if close {
+            self.show_options = false;
+        }
     }
 }
 
@@ -304,6 +418,7 @@ impl eframe::App for ClickerApp {
             self.show_reset(ctx);
         } else {
             self.show_main(ctx);
+            self.show_options(ctx);
         }
     }
 }
@@ -314,6 +429,55 @@ impl Drop for ClickerApp {
         if let Some(capture) = self.capture.as_mut() {
             capture.shutdown();
         }
+    }
+}
+
+fn embedded_options_content(ui: &mut egui::Ui, always_on_top: &mut bool, close: &mut bool) {
+    ui.horizontal(|ui| {
+        ui.checkbox(always_on_top, RichText::new("Au-dessus").color(WHITE));
+        if ui.small_button("Fermer").clicked() {
+            *close = true;
+        }
+    });
+}
+
+fn options_content(ui: &mut egui::Ui, always_on_top: &mut bool, close: &mut bool) {
+    ui.vertical_centered(|ui| {
+        ui.label(RichText::new("Options").size(14.0).strong().color(WHITE));
+        ui.checkbox(
+            always_on_top,
+            RichText::new("Toujours au-dessus").color(WHITE),
+        );
+        ui.label(
+            RichText::new("Session en cours. Effet dépendant du système et du jeu.")
+                .size(8.0)
+                .color(LIPS),
+        );
+        ui.label(
+            RichText::new("Glisser « iWD » pour déplacer.")
+                .size(8.0)
+                .color(HAIR),
+        );
+        if ui.small_button("Fermer").clicked() {
+            *close = true;
+        }
+    });
+}
+
+fn options_position(main: egui::Rect) -> egui::Pos2 {
+    let y = if main.top() >= OPTIONS_HEIGHT {
+        main.top() - OPTIONS_HEIGHT
+    } else {
+        main.bottom()
+    };
+    egui::pos2(main.right() - OPTIONS_WIDTH, y)
+}
+
+fn window_level(always_on_top: bool) -> WindowLevel {
+    if always_on_top {
+        WindowLevel::AlwaysOnTop
+    } else {
+        WindowLevel::Normal
     }
 }
 
@@ -330,5 +494,45 @@ fn shorten(text: &str, maximum: usize) -> String {
         format!("{shortened}…")
     } else {
         shortened
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn compact_dimensions_match_the_review() {
+        assert_eq!(WIDGET_WIDTH, 168.0);
+        assert_eq!(WIDGET_HEIGHT, 72.0);
+        assert_eq!(WIDGET_WIDTH, 252.0 * 2.0 / 3.0);
+        assert_eq!(WIDGET_HEIGHT, 144.0 / 2.0);
+    }
+
+    #[test]
+    fn options_are_attached_above_when_space_allows() {
+        let main = egui::Rect::from_min_size(
+            egui::pos2(500.0, 400.0),
+            egui::vec2(WIDGET_WIDTH, WIDGET_HEIGHT),
+        );
+        let options = options_position(main);
+        assert_eq!(options.x + OPTIONS_WIDTH, main.right());
+        assert_eq!(options.y + OPTIONS_HEIGHT, main.top());
+    }
+
+    #[test]
+    fn options_fall_below_when_there_is_no_room_above() {
+        let main = egui::Rect::from_min_size(
+            egui::pos2(500.0, 20.0),
+            egui::vec2(WIDGET_WIDTH, WIDGET_HEIGHT),
+        );
+        let options = options_position(main);
+        assert_eq!(options.y, main.bottom());
+    }
+
+    #[test]
+    fn always_on_top_maps_to_the_native_window_level() {
+        assert_eq!(window_level(true), WindowLevel::AlwaysOnTop);
+        assert_eq!(window_level(false), WindowLevel::Normal);
     }
 }
