@@ -84,6 +84,16 @@ jobs:
           python3 scripts/check_render_shaders.py
           python3 -m py_compile scripts/package_test_release.py scripts/check_render_shaders.py scripts/check_msrv_metadata.py
           bash -n scripts/build-bazzite.sh scripts/measure-process.sh scripts/install-input-access.sh scripts/uninstall-input-access.sh
+      - name: Smoke-test Linux test packaging
+        shell: bash
+        run: |
+          set -euo pipefail
+          version=$(tr -d '\r\n' < PACKAGE_VERSION)
+          python3 scripts/package_test_release.py \
+            --version "$version" \
+            --platform linux \
+            --binary Cargo.toml \
+            --output-dir "$RUNNER_TEMP/package-smoke"
       - name: Run Linux checks
         id: checks
         continue-on-error: true
@@ -181,6 +191,16 @@ jobs:
           $errors = $null
           [System.Management.Automation.Language.Parser]::ParseFile((Resolve-Path './scripts/measure-process.ps1'), [ref]$tokens, [ref]$errors) > $null
           if ($errors.Count -gt 0) { $errors | Format-List; exit 1 }
+      - name: Smoke-test Windows test packaging
+        shell: bash
+        run: |
+          set -euo pipefail
+          version=$(tr -d '\r\n' < PACKAGE_VERSION)
+          python3 scripts/package_test_release.py \
+            --version "$version" \
+            --platform windows \
+            --binary Cargo.toml \
+            --output-dir "$RUNNER_TEMP/package-smoke"
       - name: Run Windows checks
         id: checks
         continue-on-error: true

@@ -54,14 +54,21 @@ def main() -> None:
         (root / "ROADMAP-V1.md", Path("ROADMAP-V1.md")),
         (root / release_notes_name, Path(release_notes_name)),
         (root / "tests" / acceptance_name, Path("tests") / acceptance_name),
-        (root / "assets" / "fonts" / "OFL.txt", Path("licenses" / "Lato-OFL.txt")),
+        (
+            root / "assets" / "fonts" / "OFL.txt",
+            Path("licenses") / "Lato-OFL.txt",
+        ),
         (
             root / "assets" / "fonts" / "SOURCE.md",
-            Path("licenses" / "Lato-SOURCE.md"),
+            Path("licenses") / "Lato-SOURCE.md",
+        ),
+        (
+            root / "assets" / "fonts" / "METADATA.pb",
+            Path("licenses") / "Lato-METADATA.pb",
         ),
         (
             root / "docs" / "v0.3-rendering-spike.md",
-            Path("docs" / "v0.3-rendering-spike.md"),
+            Path("docs") / "v0.3-rendering-spike.md",
         ),
     ]
     if args.platform == "linux":
@@ -83,6 +90,18 @@ def main() -> None:
                 Path("scripts/measure-process.ps1"),
             )
         )
+
+    required_licenses = {
+        Path("licenses") / "Lato-OFL.txt",
+        Path("licenses") / "Lato-SOURCE.md",
+        Path("licenses") / "Lato-METADATA.pb",
+    }
+    packaged_paths = {relative for _, relative in sources}
+    missing_licenses = sorted(
+        path.as_posix() for path in required_licenses - packaged_paths
+    )
+    if missing_licenses:
+        raise SystemExit(f"Licences absentes du paquet : {missing_licenses}")
 
     for source, _ in sources:
         if not source.is_file():

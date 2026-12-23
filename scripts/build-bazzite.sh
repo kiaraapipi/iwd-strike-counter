@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Vérifie et compile le counter sur Bazzite sans modifier les sources ni
 # toucher aux paramètres système. Les dépendances Linux sont documentées dans
-# DEVELOPPEMENT.md.
+# README.md.
 set -euo pipefail
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
