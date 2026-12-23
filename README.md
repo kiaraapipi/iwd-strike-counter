@@ -8,7 +8,7 @@ Le passage du défaut à 300 secondes (5 minutes) est documenté dans la [PR #5]
 
 La candidate `0.1.0-test.1` a été validée pour une première version de test puis fusionnée dans `main` par la [PR #6](https://github.com/kiaraapipi/iwd-strike-counter/pull/6), avant son report dans `develop` par la [PR #7](https://github.com/kiaraapipi/iwd-strike-counter/pull/7).
 
-Le développement IHM est isolé sur `feature/compact-window-options`, créée depuis `develop` au commit `2fb2e0e94a9312d0dfaf3099085c162f6f0f3d6d`, puis soumis à une PR vers `develop`. Il intègre les retours consignés dans [ROADMAP-V1.md](ROADMAP-V1.md) : format 168 × 72 points logiques, visuel sous le compteur, fenêtre déplaçable, roue dentée et option « Toujours au-dessus ».
+Le développement IHM est isolé sur `feature/attached-ihm`, créée depuis `develop` au commit `ffdf79397db5710fc8021ae08ca9958a8fd4f155`, puis soumis à une PR vers `develop`. Il porte la maquette validée : fenêtre principale de **168 × 96 points logiques**, panneau attaché de **168 × 112 points** au-dessus, vue ouverte de **168 × 208 points**, coins arrondis, roue dentée rose animée et Reset aux couleurs d’arrêt d’urgence. Les retours et les limites sont consignés dans [ROADMAP-V1.md](ROADMAP-V1.md).
 
 Cette PR de fonctionnalité ne produit pas de paquet de test. Le versionnement, les notes de release et les ZIP sont réservés à une branche `release/*` créée ensuite depuis le `develop` intégré. Aucun exécutable n’est stocké dans le dépôt.
 
@@ -21,12 +21,14 @@ Ce jalon écrit un backend Linux `evdev` et un backend Windows `WH_MOUSE_LL`. Ce
 - Filtrage Linux sur `BTN_LEFT` et `BTN_RIGHT`, uniquement avec la valeur d’appui `1`.
 - Filtrage Windows sur `WM_LBUTTONDOWN` et `WM_RBUTTONDOWN`, avec rejet des indicateurs `LLMHF_INJECTED` et `LLMHF_LOWER_IL_INJECTED`. Une donnée de hook absente entraîne aussi le rejet du clic. Les deux appuis d’un double-clic sont comptés séparément, sans ajouter les messages `DBLCLK`.
 - Un seul total cumulé, sans compteur gauche/droit séparé.
-- Widget egui compact de **168 × 72 points logiques maximum**, palette iWD et confirmation de Reset intégrée.
-- Visuel provisoire réduit sous le compteur, avec le nom du graphisme logique accessible par survol.
-- Déplacement de la fenêtre en glissant la zone `iWD` de la barre supérieure.
-- Bouton `⚙` ouvrant une fenêtre d’options native secondaire lorsque la plateforme le permet, avec repli compact intégré sinon.
-- Options accolées au-dessus de la fenêtre principale lorsque l’espace le permet, sinon placées en dessous.
-- Option `Toujours au-dessus` pour la session, appliquée à la fenêtre principale et au panneau d’options. La case est cochée au lancement, sans préjuger de l’effet réel du système.
+- Widget egui de **168 × 96 points logiques** fermé et de **168 × 208 points** ouvert, avec coins arrondis et viewport native transparente.
+- Visuel provisoire réduit sous le compteur, avec le nom du graphisme logique accessible par survol et séparateurs de milliers français.
+- Déplacement du bloc entier en glissant la zone `iWD` ou la barre du panneau, hors transition animée.
+- Roue dentée vectorielle dessinée dans egui, rose lorsque le panneau est actif et inclinée de **35°** à l’ouverture.
+- Panneau d’options de **168 × 112 points**, attaché au-dessus de la fenêtre principale dans la même viewport native, sans fenêtre secondaire ni repli en dessous.
+- Déploiement et fermeture du panneau en **180 ms**, avec conservation de l’ancrage de la fenêtre principale pendant les commandes natives de taille et de position.
+- Bouton Reset rouge `#C8283C`, survol `#E8374E` et bord `#FF7E92`, avec confirmation intégrée conservée.
+- Option `Toujours au-dessus` pour la session, appliquée à la viewport unique. La case est cochée au lancement, mais le défaut signalé par l’utilisateur reste explicitement non résolu.
 - Sauvegarde groupée à un réveil périodique toutes les 5 minutes (300 secondes) par défaut, dans un thread séparé et uniquement si le compteur a changé. Une fermeture normale tente aussi une sauvegarde finale dans ce cas.
 - AES-256-GCM avec nonce aléatoire, en-tête authentifié et total chiffré.
 - Clé de 32 octets dans le trousseau système via `keyring`, sans repli silencieux vers un fichier en clair.
@@ -46,10 +48,11 @@ Références du filtrage : [Microsoft, `MSLLHOOKSTRUCT`](https://learn.microsoft
 - **Limite Linux acceptée :** `evdev` ne fournit pas dans `InputEvent` d’indicateur équivalent à `LLMHF_INJECTED`, et `uinput` peut déclarer un périphérique virtuel avec un bus USB. Les clics injectés Linux peuvent donc encore être comptés ; aucun filtrage fiable n’est déclaré.
 - Capture Windows interactive, performance du hook et fermeture du thread non validés sur une machine Windows.
 - Aucun son joué : `DisabledAudio` sert uniquement de point d’extension.
-- Graphismes définitifs non chargés : le widget affiche `iWD PROVISOIRE`.
+- Graphismes définitifs non chargés : le widget affiche l’emplacement `GRAPHISME FUTUR` sous le compteur.
 - Sous Linux, pas de branchement à chaud des souris : les périphériques sont énumérés au démarrage.
-- Position initiale bottom-right, déplacement par `StartDrag` et attachement des options à valider sous X11 et KDE Wayland. L’intégration KWin/Wayland peut limiter ces commandes.
-- L’option `Toujours au-dessus` utilise `ViewportCommand::WindowLevel`. Son effet réel avec le focus, Wayland et les jeux plein écran reste à observer, sans garantie préalable.
+- Position initiale bottom-right, déplacement par `StartDrag`, redimensionnement par `InnerSize`, positionnement par `OuterPosition` et transparence native à valider sous X11, KDE Wayland et Windows. L’intégration du gestionnaire de fenêtres peut limiter ou décaler ces commandes.
+- Le rendu arrondi, l’animation de 180 ms, la rotation de la roue et la fidélité pixel par pixel à la maquette ne sont pas validés interactivement. Le comportement près du bord supérieur et sur plusieurs écrans reste à tester.
+- **Défaut non résolu :** l’option `Toujours au-dessus` utilise toujours `ViewportCommand::WindowLevel`, sans correction native dans cette branche. Les autres fenêtres peuvent encore passer au-dessus et rendre le compteur invisible ; son effet réel avec le focus, Wayland et les jeux plein écran doit être consigné.
 - L’option `Toujours au-dessus` n’est pas persistée entre deux lancements dans cette implémentation.
 - Le focus initial ne peut pas être garanti par `with_active(false)` sur Linux : comportement à mesurer.
 - Multi-écrans et comportement en plein écran non validés.
@@ -174,11 +177,11 @@ src/capture/windows.rs    hook WH_MOUSE_LL, thread et filtrage Windows
 src/storage.rs            AES-GCM, format, atomicité, copie et récupération
 src/keystore.rs           trousseau système et clés par époque
 src/saver.rs              thread de sauvegarde groupée et Reset
-src/app.rs                widget egui et confirmation intégrée
+src/app.rs                widget egui, panneau attaché animé et confirmation intégrée
 src/audio.rs              point d’extension audio, actuellement silencieux
 src/main.rs               configuration et assemblage
 ```
 
 ## 6. Prochaine étape
 
-Faire vérifier les checks de la PR `feature/compact-window-options`, puis l’intégrer dans `develop` avec un commit de fusion. Ce n’est qu’ensuite qu’une branche `release/*` pourra être créée depuis cette base pour préparer une candidate et ses artefacts. Aucun développement de fonctionnalité ne doit être commité sur `release/*`.
+Faire vérifier les checks de la PR `feature/attached-ihm`, corriger les éventuelles erreurs CI sur cette branche de fonctionnalité, puis l’intégrer dans `develop` avec un commit de fusion après revue. Ce n’est qu’ensuite qu’une nouvelle branche `release/*` pourra être créée depuis le nouveau `develop` pour préparer une candidate et ses artefacts. Aucun développement de fonctionnalité ne doit être commité sur `release/*`, et la PR de release existante ne doit pas être fusionnée sans validation interactive explicite.

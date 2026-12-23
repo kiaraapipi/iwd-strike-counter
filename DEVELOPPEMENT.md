@@ -3,9 +3,9 @@
 ## Référence actuelle
 
 - `main` contient la candidate `0.1.0-test.1`, validée pour une première version de test puis fusionnée par la PR #6 avec le commit `c3c40ff54e87f481cbe2fca0c63f0b8afb035eb3`.
-- Avant la présente fonctionnalité, `develop` est au commit `2fb2e0e94a9312d0dfaf3099085c162f6f0f3d6d`, issu du report GitFlow de la PR #7.
-- Le développement IHM compact est isolé sur `feature/compact-window-options`, créée depuis ce `develop`, et doit être intégré par une PR vers `develop`.
-- Linux et Windows sont requis. Les résultats automatisés ne valident ni la capture interactive, ni le déplacement, ni le toujours-au-dessus. Les preuves et les limites sont consignées dans `tests/VALIDATION-CI.md`.
+- Avant la présente fonctionnalité, `develop` est au commit `ffdf79397db5710fc8021ae08ca9958a8fd4f155`, issu de l’intégration GitFlow de la PR #9.
+- Le développement IHM attaché est isolé sur `feature/attached-ihm`, créée depuis ce `develop`, et doit être intégré par une PR vers `develop`.
+- Linux et Windows sont requis. Les résultats automatisés ne valident ni la capture interactive, ni le déplacement, ni la transparence, ni l’animation, ni le toujours-au-dessus. Les preuves historiques et leurs limites sont consignées dans `tests/VALIDATION-CI.md` ; elles ne valident pas cette branche.
 
 ## Politique de capture
 
@@ -34,7 +34,9 @@
 
 La PR #8 a été ouverte par erreur avec des commits IHM directement sur `release/0.1.0-test.2`. Elle est fermée sans fusion. Sa tête `8705a734e6c464da0142a30abfba714213ced73a` ne doit pas servir de base à une nouvelle release.
 
-Le code IHM est repris sur `feature/compact-window-options` depuis le `develop` de référence. Après son intégration, une nouvelle branche de release pourra être créée depuis la nouvelle tête de `develop`.
+Le code IHM initial a été repris sur `feature/compact-window-options` depuis le `develop` de référence, puis intégré par la PR #9. Cette correction historique ne doit pas être confondue avec la présente évolution.
+
+La maquette attachée est maintenant portée sur `feature/attached-ihm`, créée depuis le `develop` intégré `ffdf79397db5710fc8021ae08ca9958a8fd4f155`. Elle ne réutilise ni la tête invalide de la PR #8, ni les checks ou artefacts de `release/0.1.0-test.2`. Après revue et intégration de cette nouvelle fonctionnalité, une nouvelle branche de release pourra être créée depuis la nouvelle tête de `develop`.
 
 ## Livraisons de test
 

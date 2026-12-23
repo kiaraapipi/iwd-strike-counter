@@ -13,4 +13,4 @@ Les dix emplacements logiques sont définis dans `src/core.rs` :
 9. San Paro
 10. Delicia
 
-Le prototype dessine seulement un emplacement « iWD PROVISOIRE ». Aucun fichier graphique définitif n’est chargé à ce jalon. Les images provisoires de la maquette ne sont pas copiées dans ce projet.
+Le prototype dessine seulement un emplacement « GRAPHISME FUTUR » sous le compteur. Aucun fichier graphique définitif n’est chargé à ce jalon. Les images provisoires de la maquette ne sont pas copiées dans ce projet.

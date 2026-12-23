@@ -21,8 +21,9 @@ bash scripts/build-bazzite.sh
 
 ## B. Démarrage sans capture
 
-- [ ] `--no-capture` ouvre un widget de **168 × 72 points logiques maximum**.
+- [ ] `--no-capture` ouvre un widget fermé de **168 × 96 points logiques**, puis une vue de **168 × 208 points** lorsque le panneau est ouvert.
 - [ ] Le widget contient un total unique, le label `CLICS`, la marque iWD, Reset et la roue dentée.
+- [ ] Les coins arrondis sont réellement transparents autour de la viewport, sans rectangle noir ou blanc résiduel.
 - [ ] Le visuel provisoire réduit est placé sous le compteur.
 - [ ] Aucun compteur gauche/droit, niveau, badge, jauge ou barre de progression n’apparaît.
 - [ ] Les messages d’erreur restent lisibles ou accessibles par survol dans la hauteur réduite.
@@ -69,6 +70,7 @@ bash scripts/install-input-access.sh
 ## E. Reset
 
 - [ ] Reset ouvre une confirmation intégrée.
+- [ ] Le bouton Reset est rouge `#C8283C`, avec bord `#FF7E92` et survol `#E8374E`, tout en conservant la forme de la maquette.
 - [ ] Annuler conserve le total.
 - [ ] Les clics sur Annuler et Confirmer ne sont pas comptés.
 - [ ] Confirmer remet le total à zéro et revient au premier visuel logique.
@@ -77,17 +79,19 @@ bash scripts/install-input-access.sh
 
 ## F. Déplacement, options, position et focus
 
-- [ ] Sous X11, le positionnement initial à 16 px du bord droit et du bord inférieur est consigné sans le présumer acquis.
+- [ ] Sous X11, le positionnement initial à 16 points du bord droit et du bord inférieur est consigné sans le présumer acquis.
 - [ ] Sous KDE Wayland, le positionnement initial réel est consigné sans supposer qu’il est supporté.
-- [ ] Glisser la zone `iWD` déplace la fenêtre, y compris lors de plusieurs déplacements successifs.
-- [ ] La roue dentée ouvre et ferme la fenêtre d’options.
-- [ ] Si les fenêtres secondaires natives sont indisponibles, le repli compact reste lisible et utilisable dans la petite fenêtre principale.
-- [ ] Les options sont accolées au-dessus de la fenêtre principale lorsque l’espace le permet et suivent ses déplacements.
-- [ ] Près du bord supérieur, le repli des options sous la fenêtre principale est observé.
-- [ ] La case `Toujours au-dessus`, cochée au lancement, est décochée puis recochée, avec un clic dans une autre application à chaque étape. L’effet réel est consigné séparément de l’état de la case.
+- [ ] Glisser la zone `iWD` déplace la fenêtre fermée, puis le bloc complet lorsque le panneau est ouvert, lors de plusieurs essais successifs.
+- [ ] Un clic sur la roue dentée la fait devenir rose et tourner de **35°**, sans ouvrir de fenêtre native secondaire.
+- [ ] Le panneau de **168 × 112 points** se déploie vers le haut en **180 ms**, avec la même largeur que la fenêtre principale, aucun écart et le compteur maintenu à sa position.
+- [ ] La fermeture suit le mouvement inverse et la roue revient à **0°**. Plusieurs ouvertures et fermetures rapides ne font pas dériver le compteur.
+- [ ] Le glissement est indisponible pendant la transition de 180 ms, puis fonctionne depuis `iWD` et depuis la barre `Options` une fois le panneau ouvert.
+- [ ] Près du bord supérieur et sur un second écran, la position réelle du panneau est consignée sans supposer de repli automatique sous la fenêtre.
+- [ ] Les coins arrondis, les couleurs, les textes et l’absence de scintillement ou de retard visible de redimensionnement sont comparés à la maquette.
+- [ ] **Défaut à reproduire :** avec `Toujours au-dessus` coché, cliquer dans une autre application et vérifier si elle passe devant le compteur. Décocher puis recocher la case et consigner séparément l’état visuel et l’effet réel. Ce critère ne valide pas une correction tant que le défaut persiste.
 - [ ] Le comportement est consigné avec un jeu fenêtré, borderless et plein écran lorsque ces modes sont disponibles, sans garantir le résultat à l’avance.
 - [ ] Le démarrage ne vole pas le focus : résultat observé et consigné.
-- [ ] La conversion des 168 × 72 points logiques en pixels physiques est relevée avec la mise à l’échelle Plasma.
+- [ ] La conversion des dimensions fermée **168 × 96**, panneau **168 × 112** et ouverte **168 × 208** en pixels physiques est relevée avec la mise à l’échelle Plasma.
 
 ## G. Ressources du processus
 
