@@ -195,7 +195,7 @@ fn default_data_dir() -> PathBuf {
 
 fn print_help() {
     println!(
-        "iWD Clicker Counter 0.1.0 : prototype en portage Linux et Windows\n\n\
+        "iWD Clicker Counter 0.1.0-test.1 : candidate de test Linux et Windows\n\n\
          Options :\n\
            --data-dir CHEMIN          Dossier de sauvegarde de test\n\
            --save-interval-secs N     Sauvegarde groupée, de 1 à 3600 s (défaut : 300, 5 min)\n\

@@ -31,4 +31,6 @@
 
 ## Livraisons de test
 
-Chaque version confiée à l’utilisateur sera fournie sous forme d’archive ZIP versionnée, accompagnée de ses notes de version et de son empreinte SHA-256. Les clés, secrets, trousseaux et sauvegardes réelles ne seront jamais inclus. Aucun ZIP n’est publié à ce stade.
+Chaque version confiée à l’utilisateur est fournie sous forme d’archive ZIP versionnée, accompagnée de ses notes de version et de son empreinte SHA-256. Les clés, secrets, trousseaux et sauvegardes réelles ne sont jamais inclus.
+
+La candidate `0.1.0-test.1` est préparée sur `release/0.1.0-test.1`. Ses ZIP Linux et Windows sont générés comme artefacts GitHub Actions avec leurs empreintes. Ils ne sont ni signés ni validés interactivement. La pull request de release reste en draft et `main` reste inchangé pendant les tests.
