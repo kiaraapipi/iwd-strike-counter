@@ -30,12 +30,30 @@ if [[ -z "$version" || "$cargo_version" != "${version}.0" ]]; then
 fi
 
 # Le conteneur est jetable : les dépendances ne sont pas installées sur l’hôte.
-dnf install -y --setopt=install_weak_deps=False \
-  gcc python3 glslang-tools pkgconf-pkg-config dbus-devel \
-  libX11-devel libXcursor-devel libXrandr-devel libXi-devel libXinerama-devel \
-  libwayland-devel libxkbcommon-devel libxkbcommon-x11-devel libxcb-devel \
+# Fedora nomme ces deux paquets glslang et wayland-devel, contrairement à Ubuntu.
+packages=(
+  gcc python3 glslang pkgconf-pkg-config dbus-devel
+  libX11-devel libXcursor-devel libXrandr-devel libXi-devel libXinerama-devel
+  wayland-devel libxkbcommon-devel libxkbcommon-x11-devel libxcb-devel
   curl ca-certificates
+)
+missing_packages=()
+for package in "${packages[@]}"; do
+  if ! rpm -q "$package" >/dev/null 2>&1; then
+    missing_packages+=("$package")
+  fi
+done
+if [[ ${#missing_packages[@]} -gt 0 ]]; then
+  dnf install -y --setopt=install_weak_deps=False "${missing_packages[@]}"
+fi
 dnf clean all
+
+for tool in python3 curl glslangValidator pkg-config; do
+  if ! command -v "$tool" >/dev/null 2>&1; then
+    printf 'Outil requis absent après installation : %s\n' "$tool" >&2
+    exit 1
+  fi
+done
 
 export CARGO_HOME="${CARGO_HOME:-$HOME/.cargo}"
 export RUSTUP_HOME="${RUSTUP_HOME:-$HOME/.rustup}"

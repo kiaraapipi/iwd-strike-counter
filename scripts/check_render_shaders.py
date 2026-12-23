@@ -71,7 +71,10 @@ def main() -> None:
         return
     executable = shutil.which("glslangValidator")
     if not executable:
-        raise RuntimeError("glslangValidator est requis (paquet glslang-tools)")
+        raise RuntimeError(
+            "glslangValidator est requis (paquet glslang sous Fedora, "
+            "glslang-tools sous Ubuntu/Debian)"
+        )
 
     with tempfile.TemporaryDirectory(prefix="iwd-v03-shaders-") as directory:
         root = Path(directory)

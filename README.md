@@ -68,9 +68,9 @@ distrobox create --name clicker-counter --image registry.fedoraproject.org/fedor
 distrobox enter clicker-counter
 
 sudo dnf install -y \
-  gcc python3 glslang-tools pkgconf-pkg-config dbus-devel \
+  gcc python3 glslang pkgconf-pkg-config dbus-devel \
   libX11-devel libXcursor-devel libXrandr-devel libXi-devel libXinerama-devel \
-  libwayland-devel libxkbcommon-devel libxkbcommon-x11-devel
+  wayland-devel libxkbcommon-devel libxkbcommon-x11-devel libxcb-devel
 
 # Installer Rust avec rustup (https://rustup.rs/), puis :
 rustup toolchain install stable --profile minimal
