@@ -7,7 +7,7 @@ mod message;
 mod saver;
 mod storage;
 
-use app::{ClickerApp, WIDGET_HEIGHT, WIDGET_WIDTH};
+use app::{ClickerApp, OPEN_HEIGHT, WIDGET_HEIGHT, WIDGET_WIDTH};
 use capture::spawn_capture;
 use core::SharedState;
 use keystore::SystemKeyStore;
@@ -102,9 +102,10 @@ fn run() -> Result<(), Box<dyn Error>> {
         .with_title("iWD Clicker Counter")
         .with_inner_size([WIDGET_WIDTH, WIDGET_HEIGHT])
         .with_min_inner_size([WIDGET_WIDTH, WIDGET_HEIGHT])
-        .with_max_inner_size([WIDGET_WIDTH, WIDGET_HEIGHT])
+        .with_max_inner_size([WIDGET_WIDTH, OPEN_HEIGHT])
         .with_decorations(false)
         .with_resizable(false)
+        .with_transparent(true)
         .with_always_on_top()
         .with_active(false);
     let native_options = eframe::NativeOptions {
@@ -201,8 +202,8 @@ fn print_help() {
            --save-interval-secs N     Sauvegarde groupée, de 1 à 3600 s (défaut : 300, 5 min)\n\
            --no-capture               Interface sans capture native\n\
            -h, --help                 Affiche cette aide\n\n\
-         Glisser « iWD » pour déplacer la fenêtre. La roue dentée ouvre les options.\n\
-         La capture native, le déplacement et le toujours-au-dessus restent à valider sur chaque système."
+         Glisser « iWD » pour déplacer le bloc. La roue dentée déploie le panneau attaché vers le haut.\n\
+         La capture native, le déplacement, la transparence et le toujours-au-dessus restent à valider sur chaque système."
     );
 }
 
