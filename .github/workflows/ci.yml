@@ -143,6 +143,7 @@ jobs:
           path: feature-src
       - name: Build and package Fedora 45 development ZIP
         id: package_dev
+        continue-on-error: true
         if: >-
           github.event_name == 'pull_request' &&
           startsWith(github.event.pull_request.head.ref, 'feature/') &&
@@ -161,7 +162,8 @@ jobs:
             -v "$PWD/feature-src:/work" \
             -w /work \
             registry.fedoraproject.org/fedora-toolbox:45 \
-            bash scripts/build-feature-fedora.sh
+            bash scripts/build-feature-fedora.sh \
+            2>&1 | tee "$RUNNER_TEMP/package-dev.log"
       - name: Upload Fedora 45 development ZIP
         if: >-
           github.event_name == 'pull_request' &&
@@ -175,6 +177,31 @@ jobs:
             feature-src/dist/${{ steps.dev_metadata.outputs.stem }}.zip.sha256
           if-no-files-found: error
           retention-days: 30
+      - name: Comment Fedora development failure log on PR
+        if: >-
+          always() &&
+          github.event_name == 'pull_request' &&
+          steps.package_dev.outcome == 'failure'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+        run: |
+          {
+            printf '### Rapport CI : Fedora 45 development\n\n'
+            printf '```text\n'
+            if [ -f "$RUNNER_TEMP/package-dev.log" ]; then
+              tail -c 55000 "$RUNNER_TEMP/package-dev.log" | sed 's/```/[code]/g'
+            else
+              printf 'Journal Fedora non disponible.\n'
+            fi
+            printf '\n```\n'
+          } > "$RUNNER_TEMP/package-dev-comment.md"
+          gh pr comment "$PR_NUMBER" --repo "$GITHUB_REPOSITORY" --body-file "$RUNNER_TEMP/package-dev-comment.md"
+      - name: Mark Fedora development step as failed
+        if: always() && steps.package_dev.outcome == 'failure'
+        shell: bash
+        run: exit 1
       - name: Package Linux test release
         id: package
         if: >-
