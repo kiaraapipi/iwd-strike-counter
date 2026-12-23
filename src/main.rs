@@ -2,6 +2,7 @@ mod app;
 mod audio;
 mod capture;
 mod core;
+mod fonts;
 mod keystore;
 mod message;
 mod rendering;
@@ -229,6 +230,7 @@ fn run() -> Result<(), Box<dyn Error>> {
             ctx.options_mut(|options| options.zoom_with_keyboard = false);
             ctx.set_zoom_factor(1.0);
             ctx.set_visuals(eframe::egui::Visuals::dark());
+            fonts::install(&ctx);
 
             let renderer = match creation_context.gl.as_ref() {
                 Some(gl) => GlassRenderer::new(gl.as_ref()),
