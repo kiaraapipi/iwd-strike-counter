@@ -1172,8 +1172,7 @@ fn panel_height_for_viewport(
 ) -> f32 {
     let panel_animation = panel_animation.clamp(0.0, 1.0);
     if native_wayland {
-        (available_height.max(0.0) - MIN_MAIN_HEIGHT).clamp(0.0, OPTIONS_HEIGHT)
-            * panel_animation
+        (available_height.max(0.0) - MIN_MAIN_HEIGHT).clamp(0.0, OPTIONS_HEIGHT) * panel_animation
     } else {
         OPTIONS_HEIGHT * panel_animation
     }
