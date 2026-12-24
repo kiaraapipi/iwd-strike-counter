@@ -14,7 +14,8 @@ mod saver;
 mod storage;
 
 use app::{
-    default_window_level, with_shadow_margins, ClickerApp, COMPACT_SIZE, NORMAL_SIZE, SETTINGS_SIZE,
+    default_window_level, with_shadow_margins, ClickerApp, COMPACT_SIZE, NORMAL_SIZE,
+    SETTINGS_CONFIRM_SIZE,
 };
 use capture::spawn_capture;
 use core::SharedState;
@@ -284,7 +285,7 @@ fn run() -> Result<(), Box<dyn Error>> {
     let initial_viewport_size = with_shadow_margins(NORMAL_SIZE);
     let minimum_viewport_size = with_shadow_margins(COMPACT_SIZE);
     let maximum_viewport_size =
-        with_shadow_margins(Vec2::new(NORMAL_SIZE.x, NORMAL_SIZE.y + SETTINGS_SIZE.y));
+        with_shadow_margins(Vec2::new(NORMAL_SIZE.x, NORMAL_SIZE.y + SETTINGS_CONFIRM_SIZE.y));
     let viewport = eframe::egui::viewport::ViewportBuilder::default()
         .with_app_id("fr.iwd.clicker-counter")
         .with_title("iWD Strike Counter")
@@ -444,10 +445,13 @@ fn print_help() {
         "           -h, --help                 Affiche cette aide\n\n\
          --data-dir isole les fichiers, pas les entrées du trousseau système.\n\n\
          Zones utiles : Normal 360 × 202 ; Compact 250 × 80 ; Paramètres 360 × 560.\n\
+         Confirmation du Reset : Paramètres 360 × 720, tiroir mécanique de 240 px.\n\
          Marges transparentes : 64 px par côté pour les ombres externes.\n\
          Viewports natives : Normal 488 × 330 ; Compact 378 × 208.\n\
-         Ensemble Normal ouvert : zone utile 360 × 762, viewport 488 × 890.\n\
-         Ensemble Compact ouvert : zone utile 360 × 640, viewport 488 × 768.\n\
+         Normal ouvert : zone utile 360 × 762, viewport 488 × 890.\n\
+         Normal + confirmation : zone utile 360 × 922, viewport 488 × 1050.\n\
+         Compact ouvert : zone utile 360 × 640, viewport 488 × 768.\n\
+         Compact + confirmation : zone utile 360 × 800, viewport 488 × 928.\n\
          Cible graphique : OpenGL desktop 3.3 et GLSL 3.30 ou plus récents.\n\
          La transparence, le positionnement et le toujours-au-dessus restent à valider sur machine."
     );
