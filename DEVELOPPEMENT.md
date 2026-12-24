@@ -3,8 +3,8 @@
 ## Référence actuelle
 
 - `main` contient toujours la candidate `0.1.0-test.1` au commit `c3c40ff54e87f481cbe2fca0c63f0b8afb035eb3`. La PR #17 de `release/0.2` vers `main` reste ouverte en draft et n’est pas fusionnée.
-- `develop` est au commit `cc59805265e27a7ae419842c365ca90ee69d70fd`, après l’intégration de `release/0.2` par la PR #18.
-- `feature/v0.3-ui` est créée depuis ce `develop`. La PR #19 vers `develop` porte l’implémentation Rust/OpenGL et reste en draft jusqu’aux checks de sa nouvelle tête. Elle ne doit pas être confondue avec une release.
+- `develop` intègre `release/0.2` par la PR #18, puis `feature/v0.3-ui` par la PR #19 après les cinq checks verts sur sa tête exacte.
+- `release/0.3` est créée depuis ce nouveau `develop` pour le second test de la candidate **0.3**. Sa PR vers `main` reste en draft et ne doit pas être fusionnée sans le feu vert explicite suivant les essais.
 - Linux et Windows sont requis. Les checks automatisés ne valident ni la capture interactive, ni le GPU physique, ni le déplacement, ni la transparence, ni l’animation, ni le toujours-au-dessus, ni les ressources. Les preuves historiques 0.2 restent dans `tests/VALIDATION-IHM-ATTACHED.md`, `tests/VALIDATION-RELEASE-0.2.md` et `tests/VALIDATION-BUGFIX-0.2.md`.
 
 ## MSRV et dépendances
@@ -55,8 +55,8 @@ La candidate `0.1.0-test.1` a été validée par l’utilisateur pour une premi�
 
 La candidate `0.2` a été intégrée dans `develop` par la PR #18. Sa PR #17 vers `main` reste ouverte en draft pendant les validations interactives. L’ancienne PR `0.1.0-test.2` demeure distincte et ses preuves ne sont pas reprises.
 
-La v0.3 est en développement sur `feature/v0.3-ui`. Le 2026-12-24, l’utilisateur a validé le rendu général et demandé les corrections de capture Linux, de roue et de toujours-au-dessus désactivé au démarrage. Il a explicitement autorisé la fusion de la PR #19 dans `develop` puis la création de `release/0.3` après les cinq checks verts sur la nouvelle tête, afin de faire un second test. Cette autorisation ne vaut pas validation interactive des corrections et ne permet ni fusion vers `main`, ni tag, ni publication finale avant son feu vert. Les protocoles Windows et les mesures RSS/CPU resteront obligatoires avant de déclarer une candidate validée.
+La v0.3 est préparée sur `release/0.3` pour un second test. Le 2026-12-24, l’utilisateur a validé le rendu général et demandé les corrections de capture Linux, de roue et de toujours-au-dessus désactivé au démarrage, puis autorisé l’intégration de la PR #19 et cette candidate après les cinq checks verts. Cette autorisation ne vaut pas validation interactive des corrections et ne permet ni fusion vers `main`, ni tag, ni publication finale avant son feu vert. Les protocoles Windows et les mesures RSS/CPU resteront obligatoires avant de déclarer une candidate validée.
 
 Pour les prochaines versions, la règle utilisateur est **0.1, 0.2, etc.** : premier chiffre pour le majeur, second pour le mineur incrémenté à chaque test. **1.0** sera créée uniquement sur demande explicite après de nombreux essais. Les anciennes candidates ne sont pas renumérotées.
 
-Pour les versions numériques courtes, `PACKAGE_VERSION` contient le nom utilisateur et des artefacts. `Cargo.toml` utilise la forme semver complète correspondante. Sur `feature/v0.3-ui`, ces valeurs restent **0.2** et **0.2.0**. La future release devra porter **0.3** et **0.3.0**. La CI vérifie cette correspondance et conserve le nom court dans l’aide, les notes et les ZIP.
+Pour les versions numériques courtes, `PACKAGE_VERSION` contient le nom utilisateur et des artefacts. `Cargo.toml` utilise la forme semver complète correspondante. Sur `release/0.3`, ces valeurs sont **0.3** et **0.3.0**, avec le `Cargo.lock` de l’application aligné sur **0.3.0**. La CI vérifie cette correspondance et conserve le nom court dans les notes et les ZIP.

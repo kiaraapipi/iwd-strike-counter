@@ -4,7 +4,7 @@
 
 - La candidate `0.1.0-test.1` a été validée sur les essais explicitement cochés, puis fusionnée dans `main` par la [PR #6](https://github.com/kiaraapipi/iwd-strike-counter/pull/6). Les essais non réalisés ne sont pas considérés comme validés.
 - `release/0.2` a été intégrée dans `develop` par la [PR #18](https://github.com/kiaraapipi/iwd-strike-counter/pull/18), avec le commit de fusion `cc59805265e27a7ae419842c365ca90ee69d70fd`.
-- Le développement v0.3 est porté par `feature/v0.3-ui`, créée depuis cette base, et par la [PR #19](https://github.com/kiaraapipi/iwd-strike-counter/pull/19), encore en draft.
+- Le développement v0.3 de `feature/v0.3-ui` a été intégré dans `develop` par la [PR #19](https://github.com/kiaraapipi/iwd-strike-counter/pull/19) après les cinq checks verts sur sa tête exacte. `release/0.3` est créée depuis ce nouveau `develop` pour le second test, avec sa PR vers `main` maintenue en draft.
 - Les anciennes dimensions **210 × 120**, **210 × 140** et **210 × 260** appartenaient à la candidate 0.2. Elles ne sont plus la référence de la v0.3.
 
 ## Référence IHM v0.3 validée dans la maquette
@@ -20,7 +20,7 @@
 - Toutes les animations sont jouées, y compris lorsque le système demande une réduction des animations.
 - Nom visible **iWD Strike Counter**, sans migration spontanée des identifiants techniques ou des sauvegardes.
 
-## Implémentation écrite sur `feature/v0.3-ui`
+## Implémentation intégrée dans `release/0.3`
 
 Ces points décrivent le code présent, pas leur validation sur machine :
 
@@ -58,7 +58,7 @@ Chaque point doit être corrigé puis comparé sur machine, ou faire l’objet d
 
 ## Portes automatisées avant intégration
 
-La tête exacte de la PR #19 doit obtenir les checks **Format**, **Linux stable**, **Windows stable**, **Linux Rust 1.75** et **Windows Rust 1.75**, tous avec le `Cargo.lock` commité et `--locked` pour les builds. Les résultats datés restent dans les checks de la PR plutôt que dans ce document, pour ne pas les rendre obsolètes à chaque commit.
+La tête exacte de la PR #19 a obtenu les checks **Format**, **Linux stable**, **Windows stable**, **Linux Rust 1.75** et **Windows Rust 1.75**, tous avec le `Cargo.lock` commité et `--locked` pour les builds, avant sa fusion. La candidate `release/0.3` doit obtenir ces mêmes cinq checks sur sa propre tête avant la distribution de ses ZIP. Les résultats datés restent dans les checks des PR plutôt que dans ce document, pour ne pas les rendre obsolètes à chaque commit.
 
 ## Validations interactives restant à exécuter
 
