@@ -1,8 +1,16 @@
 # iWD Strike Counter : développement Linux et Windows
 
-## Statut de `release/0.3`
+## Statut de `feature/badges`, V1 en développement
 
-Cette branche part du `develop` intégrant la [PR #19](https://github.com/kiaraapipi/iwd-strike-counter/pull/19), après les cinq checks verts sur sa tête exacte. Elle prépare la candidate **0.3** pour le second test des trois corrections demandées le 2026-12-24 : capture Linux, dessin de la roue et toujours-au-dessus désactivé au démarrage. Sa PR vers `main` reste en **draft** pendant les essais. La publication finale sur `main`, tout tag et toute release GitHub attendront le feu vert explicite de l’utilisateur.
+Cette branche ajoute les **19 badges débloqués par paliers de clics**, avec les PNG **64 × 64** en Compact et **128 × 128** en Normal. Le palier 00 sous **500 clics** n’a aucun badge. Les rangs 12 à 18 ont un halo blanc diffus et le rang 19 un halo rose plus intense. Les dimensions validées de la v0.3 sont conservées.
+
+Le code et les tests unitaires ne constituent pas une validation interactive. La branche ne doit pas être fusionnée dans `develop` avant les essais et le feu vert explicite de l’utilisateur. Aucun déclencheur sonore n’est ajouté ici. Après validation et fusion des badges, `feature/soundDesign` sera rebasée sur le nouveau `develop` avant l’implémentation des sons.
+
+Les ressources sont documentées dans [assets/visuals/README.md](assets/visuals/README.md) et le protocole dédié dans [tests/ACCEPTATION-V1-BADGES.md](tests/ACCEPTATION-V1-BADGES.md). Les sections qui mentionnent `release/0.3` ci-dessous décrivent la **base historique**, pas une release en cours de création sur cette branche.
+
+## Référence historique de `release/0.3`
+
+Le développement v0.3 a été intégré dans `develop` par la [PR #19](https://github.com/kiaraapipi/iwd-strike-counter/pull/19), puis la candidate `release/0.3` a été fusionnée dans `main` par la [PR #20](https://github.com/kiaraapipi/iwd-strike-counter/pull/20) après le feu vert explicite. La [PR #21](https://github.com/kiaraapipi/iwd-strike-counter/pull/21) a ensuite synchronisé `develop` depuis `main`, base de la présente branche `feature/badges`. Les sections ci-dessous conservent le contexte et les arbitrages de cette version historique.
 
 Le choix de rendu est **Rust + OpenGL**, avec `eframe`, `egui`, `glow` et des callbacks de peinture. La cible est **OpenGL desktop 3.3 / GLSL 3.30 ou plus récent**, sur des PC de 2020 ou plus récents sous Linux et Windows. Ce n’est pas une promesse de compatibilité avec toutes les cartes graphiques : le contexte et les versions exposées dépendent du GPU, du pilote et du système. Le diagnostic de démarrage affiche les versions, le vendeur et le renderer, puis refuse explicitement un contexte insuffisant avant de démarrer la capture et la sauvegarde. Références : [registre Khronos OpenGL](https://registry.khronos.org/OpenGL/index_gl.php), [implémentations OpenGL documentées par Microsoft](https://learn.microsoft.com/en-us/windows/win32/opengl/generic-implementation-and-hardware-implementations), [pilotes et rendu Mesa](https://docs.mesa3d.org/).
 
@@ -28,14 +36,14 @@ Les éléments suivants sont implémentés et couverts par des tests unitaires l
 - Comptage dans les threads de capture, indépendant de la boucle graphique. Le comptage continue pendant les Options et les changements de mode.
 - Double-clic compté comme deux appuis. Les clics injectés Windows sont filtrés par les indicateurs du hook. Sous Linux, la limite `evdev` reste documentée : aucun filtrage fiable des clics injectés n’est déclaré.
 - Nom visible **iWD Strike Counter** et signature **iWD!**, sans renommer les identifiants techniques, chemins, clés, binaires ou sauvegardes.
-- Quatre fichiers **Lato 400/700/800/900** embarqués, chiffres tabulaires et replis **650→700, 750→800, 850→900, 950→900**. Roue, Power et coche sont des créations vectorielles originales, sans reprise des assets **nucleo-sharp**. La roue conserve **38 px**, avec huit dents et une couronne épaisse sans rayons de gouvernail ; son nouveau rendu reste à valider visuellement. La coche vectorielle évite le glyphe **✓ U+2713**, absent de Lato.
+- Quatre fichiers **Lato 400/700/800/900** embarqués, chiffres tabulaires et replis **650→700, 750→800, 850→900, 950→900**. Roue et Power sont des créations vectorielles originales, sans reprise des assets **nucleo-sharp**. La roue conserve **38 px**, avec huit dents et une couronne épaisse sans rayons de gouvernail.
 - Zones utiles : mode Normal **360 × 202 px**, mode Compact **250 × 80 px**, paramètres **360 × 560 px**, dans la même viewport native.
 - Marges transparentes de **64 px par côté** pour les ombres : viewports natives **488 × 330** en Normal fermé, **378 × 208** en Compact fermé, **488 × 890** en Normal ouvert et **488 × 768** en Compact ouvert.
-- En Compact, total et roue de **38 px** alignés horizontalement, sans libellé `CLICS` ni graphisme. Le panneau centré déborde de **55 px** de chaque côté dans la zone utile et le compteur visible reste ancré.
+- En Compact sous 500 clics, total et roue de **38 px** conservent la disposition v0.3, sans libellé `CLICS`. Avec un badge, la ligne centrée verticalement devient **badge 64 px | total adaptatif | roue 38 px**. Le panneau centré déborde toujours de **55 px** de chaque côté dans la zone utile et le compteur visible reste ancré.
 - Position initiale calculée pour conserver **16 px entre le compteur visible et les bords droit et inférieur de l’écran**. Les marges transparentes peuvent dépasser de l’écran.
 - Ouverture des paramètres uniquement par la roue dentée, sélecteur **Compact / Normal**, Reset dans les paramètres et aucun bouton `OPTIONS` additionnel.
-- Transitions écrites de **180 ms** pour le panneau et le mode, **160 ms** pour l’interrupteur et **360 ms** pour l’entrée du graphisme. Toutes les animations sont jouées même si le système demande une réduction des animations, conformément à l’arbitrage utilisateur.
-- Dix représentations abstraites sous le compteur en Normal uniquement : Béret, Counter Spell, Pince de defuse, Stubba, Épée, FAMAS, Logo I Will Deny, Patch iWD, San Paro et Delicia. Le cycle change toutes les **2 000 clics** et revient au premier après le dixième.
+- Transitions écrites de **180 ms** pour le panneau et le mode, **160 ms** pour l’interrupteur et **360 ms** pour l’entrée du badge. Toutes les animations sont jouées même si le système demande une réduction des animations, conformément à l’arbitrage utilisateur.
+- **19 badges** sélectionnés selon le plus haut palier atteint, sans cycle ni retour au premier. En Normal, le PNG de **128 px** est sous le compteur et seul son nom figure à sa droite. Les rangs 12 à 18 ont un halo blanc diffus, le rang 19 un halo rose plus intense. La table complète est dans [assets/visuals/README.md](assets/visuals/README.md).
 - Paliers logiques de **1 000** et **10 000 clics** conservés. `DisabledAudio` ne joue toujours aucun son.
 - Toujours-au-dessus **désactivé au lancement**, avec commutation pendant la session et resynchronisation du niveau natif à la configuration initiale. La première activation doit suffire, mais son effet réel reste à tester sous X11, XWayland, Wayland, Windows et en jeu.
 - Reset protégé par un couvercle en verre, deux charnières et le bouton **open here** de **104 × 32 px**. Le rendu candidat utilise une rotation 3D de **0 à 105°**, une perspective de **900**, une durée de **700 ms**, la courbe `cubic-bezier(.2,.8,.2,1)` et un flou de **3 px**.
@@ -46,7 +54,7 @@ Les éléments suivants sont implémentés et couverts par des tests unitaires l
 
 ## Fidélité visuelle et limites connues
 
-La reproduction **n’est pas encore déclarée exacte**. Le couvercle et la confirmation sont prévus dans un panneau opaque : leurs callbacks copient le framebuffer applicatif après le contenu sous-jacent et avant le verre ou le formulaire. Une capture du bureau n’est donc pas a priori nécessaire pour cette maquette, mais l’invariant et le flou restent à comparer visuellement. Les marges transparentes de 64 px sont écrites pour éviter le clipping des ombres externes ; leur rendu et le comportement natif DWM/KWin restent à valider. Le flou à 17 échantillons et le tri par profondeur moyenne approchent le CSS sans équivalence pixel par pixel démontrée. Les vignettes, dégradés et compositions alpha restent à comparer visuellement. Le formulaire utilise une hauteur calculée à partir des textes Lato, et non une hauteur fixe.
+La reproduction **n’est pas encore déclarée exacte**. Le couvercle et la confirmation sont prévus dans un panneau opaque : leurs callbacks copient le framebuffer applicatif après le contenu sous-jacent et avant le verre ou le formulaire. Une capture du bureau n’est donc pas a priori nécessaire pour cette maquette, mais l’invariant et le flou restent à comparer visuellement. Les marges transparentes de 64 px sont écrites pour éviter le clipping des ombres externes ; leur rendu et le comportement natif DWM/KWin restent à valider. Le flou à 17 échantillons et le tri par profondeur moyenne approchent le CSS sans équivalence pixel par pixel démontrée. Les badges, halos, dégradés et compositions alpha restent à comparer visuellement. Le formulaire utilise une hauteur calculée à partir des textes Lato, et non une hauteur fixe.
 
 Le détail et les arbitrages requis sont consignés dans [docs/v0.3-rendering-spike.md](docs/v0.3-rendering-spike.md). Aucun écart ne doit être silencieusement présenté comme fidèle. Les vérifications visuelles et les mesures sur machine restent obligatoires.
 
@@ -174,7 +182,7 @@ Références : [règles uaccess de systemd](https://cgit.freedesktop.org/systemd
 
 ## 4. Tests et mesures
 
-Les protocoles à exécuter sont dans [tests/ACCEPTATION-LINUX.md](tests/ACCEPTATION-LINUX.md) et [tests/ACCEPTATION-WINDOWS.md](tests/ACCEPTATION-WINDOWS.md). Aucune case n’est cochée par l’environnement de rédaction.
+Le protocole des badges est dans [tests/ACCEPTATION-V1-BADGES.md](tests/ACCEPTATION-V1-BADGES.md). Les protocoles transverses conservés de la v0.3 sont dans [tests/ACCEPTATION-LINUX.md](tests/ACCEPTATION-LINUX.md) et [tests/ACCEPTATION-WINDOWS.md](tests/ACCEPTATION-WINDOWS.md), à adapter aux nouveaux badges plutôt qu’à leur ancien cycle. Aucune case n’est cochée par l’environnement de rédaction.
 
 Sous Linux, mesurer le processus pendant une session :
 
@@ -187,7 +195,8 @@ Le script produit du CSV avec RSS et CPU, puis les moyennes, les maxima et le no
 ## 5. Organisation
 
 ```text
-src/core.rs               total, paliers, cycle visuel, état partagé
+src/core.rs               total, 19 paliers de badges, état partagé
+src/badges.rs             38 PNG embarqués, décodage et textures 64/128 px
 src/fonts.rs              quatre graisses Lato, replis et contrôles typographiques
 src/capture.rs            cycle de vie commun et choix du backend
 src/capture/linux.rs      énumération et lecture evdev passive
@@ -203,6 +212,6 @@ src/main.rs               configuration, viewport et assemblage
 
 ## 6. Prochaine étape
 
-Télécharger les ZIP **0.3** depuis la section **Artifacts** du run de la PR de release après ses cinq checks verts, puis suivre [RELEASE-NOTES-0.3.md](RELEASE-NOTES-0.3.md). Le second test devra vérifier la capture physique et ses journaux avec un lancement sans `--no-capture`, le nouveau dessin de la roue, le toujours-au-dessus éteint au lancement puis sa première activation. Exécuter les protocoles restants et mesurer les ressources avant de déclarer une candidate validée. Toute fusion vers `main` reste soumise au feu vert explicite après ce second test.
+Exécuter [tests/ACCEPTATION-V1-BADGES.md](tests/ACCEPTATION-V1-BADGES.md) sur la tête exacte de `feature/badges`, en consignant séparément Linux et Windows. Vérifier notamment les 19 seuils, les grands totals, les halos sur GPU, les transitions et le Reset. Toute ouverture de PR vers `develop` attend la validation interactive et l’autorisation explicite de l’utilisateur. Après fusion des badges, rebaser `feature/soundDesign` sur le nouveau `develop` avant de coder les deux déclencheurs sonores.
 
 La règle de version reste **0.1, 0.2, 0.3, etc.** La version **1.0** ne sera créée que sur demande explicite après de nombreux essais.

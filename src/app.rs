@@ -943,9 +943,9 @@ fn show_normal_counter(
     if has_badge {
         let total_rect = Rect::from_min_size(
             Pos2::new(counter_rect.left() + 25.0, counter_rect.top()),
-            Vec2::new((counter_rect.width() - 50.0).max(0.0), 24.0),
+            Vec2::new((counter_rect.width() - 50.0).max(0.0), 22.0),
         );
-        let font_size = fitted_font_size(ui, &formatted, (main_rect.width() - 50.0).max(0.0), 26.0);
+        let font_size = fitted_font_size(ui, &formatted, (main_rect.width() - 50.0).max(0.0), 22.0);
         paint_fitted_total(ui, total_rect, &formatted, font_size);
         paint_text(
             ui,
@@ -2165,7 +2165,7 @@ fn paint_badge_halo(
     }
     let center = badge_rect.center();
     let points = rounded_rect_points(main_rect, rounding, 0.0);
-    paint_gradient_points(ui.painter(), &points, main_rect, |point| {
+    paint_gradient_points_around(ui.painter(), &points, center, |point| {
         let falloff = (1.0 - point.distance(center) / radius).clamp(0.0, 1.0);
         color.gamma_multiply(strength * falloff * falloff * eased)
     });
@@ -2572,12 +2572,20 @@ fn paint_gradient_points(
     bounds: Rect,
     color_at: impl Fn(Pos2) -> Color32,
 ) {
+    paint_gradient_points_around(painter, points, bounds.center(), color_at);
+}
+
+fn paint_gradient_points_around(
+    painter: &egui::Painter,
+    points: &[Pos2],
+    center: Pos2,
+    color_at: impl Fn(Pos2) -> Color32,
+) {
     const RINGS: usize = 8;
     if points.len() < 3 {
         return;
     }
     let count = points.len();
-    let center = bounds.center();
     let mut mesh = egui::Mesh::default();
     mesh.colored_vertex(center, color_at(center));
     for ring in 1..=RINGS {

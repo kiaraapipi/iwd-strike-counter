@@ -224,7 +224,8 @@ pub const fn milestone_for_total(total: u64) -> Option<Milestone> {
     }
 }
 
-pub const fn badge_index_for_total(total: u64) -> Option<usize> {
+// Rust 1.75 refuse les lectures de la table static dans des fonctions const.
+pub fn badge_index_for_total(total: u64) -> Option<usize> {
     let mut index = BADGES.len();
     while index > 0 {
         index -= 1;
@@ -235,14 +236,14 @@ pub const fn badge_index_for_total(total: u64) -> Option<usize> {
     None
 }
 
-pub const fn badge_for_total(total: u64) -> Option<&'static Badge> {
+pub fn badge_for_total(total: u64) -> Option<&'static Badge> {
     match badge_index_for_total(total) {
         Some(index) => Some(&BADGES[index]),
         None => None,
     }
 }
 
-pub const fn unlocked_badge_for_total(total: u64) -> Option<usize> {
+pub fn unlocked_badge_for_total(total: u64) -> Option<usize> {
     let mut index = 0;
     while index < BADGES.len() {
         if BADGES[index].threshold == total {

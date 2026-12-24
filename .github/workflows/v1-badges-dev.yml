@@ -6,6 +6,13 @@ on:
       - feature/badges
     paths:
       - .github/workflows/v1-badges-dev.yml
+      - src/**
+      - assets/visuals/**
+      - Cargo.toml
+      - Cargo.lock
+      - build.rs
+      - scripts/check_render_shaders.py
+      - scripts/check_msrv_metadata.py
   workflow_dispatch:
 
 permissions:
@@ -35,9 +42,15 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y pkg-config libdbus-1-dev libx11-dev libxcursor-dev libxrandr-dev libxi-dev libxinerama-dev libwayland-dev libxkbcommon-dev libxkbcommon-x11-dev libxcb-render0-dev libxcb-shape0-dev libxcb-xfixes0-dev glslang-tools
       - name: Format Rust
-        run: cargo fmt --all
+        id: format
+        continue-on-error: true
+        shell: bash
+        run: |
+          set -o pipefail
+          cargo fmt --all 2>&1 | tee "$RUNNER_TEMP/format.log"
       - name: Run stable checks
         id: stable
+        if: steps.format.outcome == 'success'
         continue-on-error: true
         shell: bash
         run: |
@@ -72,9 +85,12 @@ jobs:
           {
             printf '# Rapport temporaire V1 badges\n\n'
             printf 'Commit initial : `%s`\n\n' "${GITHUB_SHA}"
+            printf 'Format : **%s**  \n' "${{ steps.format.outcome }}"
             printf 'Stable Linux : **%s**  \n' "${{ steps.stable.outcome }}"
             printf 'Rust 1.75 Linux : **%s**\n\n' "${{ steps.msrv.outcome }}"
-            printf '## Stable\n\n```text\n'
+            printf '## Format\n\n```text\n'
+            if [ -f "$RUNNER_TEMP/format.log" ]; then tail -c 12000 "$RUNNER_TEMP/format.log"; else printf 'Journal absent.\n'; fi
+            printf '\n```\n\n## Stable\n\n```text\n'
             if [ -f "$RUNNER_TEMP/stable.log" ]; then tail -c 42000 "$RUNNER_TEMP/stable.log"; else printf 'Journal absent.\n'; fi
             printf '\n```\n\n## Rust 1.75\n\n```text\n'
             if [ -f "$RUNNER_TEMP/msrv.log" ]; then tail -c 22000 "$RUNNER_TEMP/msrv.log"; else printf 'Non exécuté.\n'; fi
@@ -97,6 +113,7 @@ jobs:
       - name: Mark verification as failed
         if: >-
           always() &&
-          (steps.stable.outcome != 'success' ||
+          (steps.format.outcome != 'success' ||
+          steps.stable.outcome != 'success' ||
           (steps.msrv.outcome != 'success' && steps.msrv.outcome != 'skipped'))
         run: exit 1
