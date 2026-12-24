@@ -5,7 +5,7 @@ mod core;
 mod fonts;
 mod keystore;
 mod message;
-#[allow(dead_code)] // Module V2 autonome, pas encore câblé à l’IHM (V1 en cours).
+#[allow(dead_code)] // Classement et fréquence du panneau réservés à la future IHM V2.
 mod net;
 mod rendering;
 mod saver;
@@ -18,6 +18,7 @@ use capture::spawn_capture;
 use core::SharedState;
 use eframe::egui::Vec2;
 use keystore::SystemKeyStore;
+use net::NetworkHandle;
 use rendering::{GlassRenderer, GraphicsErrorApp};
 use saver::spawn_saver;
 use std::{
@@ -200,10 +201,12 @@ fn run() -> Result<(), Box<dyn Error>> {
         eprintln!("iWD Strike Counter : {warning}");
     }
 
+    let network_data_dir = config.data_dir.clone();
     let storage = Storage::new(config.data_dir, SystemKeyStore);
     let loaded = storage.load_or_create()?;
     let startup_warning = loaded.warning;
     let shared = Arc::new(Mutex::new(SharedState::new(loaded.snapshot)));
+    let network_slot: Arc<Mutex<Option<NetworkHandle>>> = Arc::new(Mutex::new(None));
     let (event_tx, event_rx) = channel();
     let (command_tx, command_rx) = channel();
     let save_interval = config.save_interval;
@@ -230,7 +233,8 @@ fn run() -> Result<(), Box<dyn Error>> {
         ..Default::default()
     };
 
-    eframe::run_native(
+    let network_slot_app = Arc::clone(&network_slot);
+    let run_result = eframe::run_native(
         "iWD Strike Counter",
         native_options,
         Box::new(move |creation_context| {
@@ -258,6 +262,19 @@ fn run() -> Result<(), Box<dyn Error>> {
                     return Box::new(GraphicsErrorApp::new(error)) as Box<dyn eframe::App>;
                 }
             };
+
+            // Le rendu est valide : le réseau démarre sans toucher à l'IHM. Une
+            // indisponibilité LAN dégrade cette V2 en mode local sans bloquer la V1.
+            match NetworkHandle::spawn(&network_data_dir, Arc::clone(&shared)) {
+                Ok(handle) => {
+                    *network_slot_app
+                        .lock()
+                        .unwrap_or_else(|poisoned| poisoned.into_inner()) = Some(handle);
+                }
+                Err(error) => {
+                    eprintln!("iWD Strike Counter : réseau LAN désactivé : {error}");
+                }
+            }
 
             // Le rendu doit être valide avant de démarrer les threads de capture et de sauvegarde.
             let saver = spawn_saver(
@@ -290,7 +307,18 @@ fn run() -> Result<(), Box<dyn Error>> {
                 renderer,
             )) as Box<dyn eframe::App>
         }),
-    )?;
+    );
+
+    // eframe est terminé : on reprend le handle pour garantir goodbye + jointure
+    // des threads, y compris lorsque run_native renvoie une erreur.
+    let network = network_slot
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
+        .take();
+    if let Some(mut handle) = network {
+        handle.shutdown();
+    }
+    run_result?;
     Ok(())
 }
 
