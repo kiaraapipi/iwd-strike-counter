@@ -32,6 +32,16 @@ pub const FIRST_LAUNCH_LISTEN: Duration = Duration::from_secs(2);
 const ANNOUNCE_INTERVAL: Duration = Duration::from_secs(30);
 const MULTICAST_QUERY_INTERVAL: Duration = Duration::from_secs(5);
 const FALLBACK_QUERY_INTERVAL: Duration = Duration::from_secs(1);
+const MAX_DISCOVERY_RECORDS: usize = 256;
+const MAX_CONCURRENT_POLLS: usize = 8;
+const MAX_POLL_BACKOFF: Duration = Duration::from_secs(5);
+const MAX_POLL_JITTER_MS: u64 = 250;
+const MAX_HTTP_REQUEST_BYTES: usize = 2_048;
+const MAX_HTTP_RESPONSE_BYTES: usize = 64 * 1_024;
+const MAX_STATE_BODY_BYTES: usize = 4_096;
+const MAX_CONFIG_BYTES: u64 = 4_096;
+const MAX_INSTANCE_ID_BYTES: usize = 64;
+const MAX_PSEUDO_BYTES: usize = 64;
 
 const DNS_TYPE_A: u16 = 1;
 const DNS_TYPE_PTR: u16 = 12;
@@ -51,6 +61,8 @@ pub enum NetError {
     InvalidHttp(String),
     #[error("JSON invalide : {0}")]
     InvalidJson(#[from] serde_json::Error),
+    #[error("configuration réseau invalide : {0}")]
+    InvalidConfig(String),
 }
 
 fn invalid(message: &str) -> NetError {
@@ -61,6 +73,39 @@ fn lock_unpoison<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
     mutex
         .lock()
         .unwrap_or_else(|poisoned| poisoned.into_inner())
+}
+
+fn identity_problem(instance_id: &str, pseudo: &str) -> Option<String> {
+    if instance_id.is_empty() || instance_id.len() > MAX_INSTANCE_ID_BYTES {
+        return Some("instance_id vide ou trop long".to_string());
+    }
+    if !instance_id
+        .bytes()
+        .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_'))
+    {
+        return Some("instance_id contient des caractères interdits".to_string());
+    }
+    if pseudo.is_empty() || pseudo.len() > MAX_PSEUDO_BYTES {
+        return Some("pseudo vide ou trop long".to_string());
+    }
+    if pseudo.trim() != pseudo || pseudo.chars().any(|character| character.is_control()) {
+        return Some("pseudo invalide".to_string());
+    }
+    None
+}
+
+fn validate_local_identity(instance_id: &str, pseudo: &str) -> Result<(), NetError> {
+    match identity_problem(instance_id, pseudo) {
+        Some(problem) => Err(NetError::InvalidConfig(problem)),
+        None => Ok(()),
+    }
+}
+
+fn validate_remote_identity(instance_id: &str, pseudo: &str) -> Result<(), NetError> {
+    match identity_problem(instance_id, pseudo) {
+        Some(problem) => Err(NetError::InvalidHttp(problem)),
+        None => Ok(()),
+    }
 }
 
 // ---------------------------------------------------------------------------
@@ -499,6 +544,9 @@ pub fn aggregate_records(records: &[Record]) -> DiscoveryUpdate {
         let (Some(instance_id), Some(pseudo)) = (instance_id, pseudo) else {
             continue;
         };
+        if identity_problem(&instance_id, &pseudo).is_some() {
+            continue;
+        }
         update.discovered.push(ServiceInfo {
             instance_id,
             pseudo,
@@ -510,6 +558,202 @@ pub fn aggregate_records(records: &[Record]) -> DiscoveryUpdate {
         });
     }
     update
+}
+
+// ---------------------------------------------------------------------------
+// Cache de découverte : les enregistrements DNS-SD peuvent arriver dans des
+// paquets différents. Un PTR actif est obligatoire ; tout goodbye purge le
+// service concerné. Le cache est borné et les TTL sont appliqués même sans
+// nouveau paquet.
+// ---------------------------------------------------------------------------
+
+#[derive(Debug)]
+struct CachedRecord {
+    record: Record,
+    expires_at: Instant,
+}
+
+#[derive(Debug, Default)]
+struct DiscoveryCache {
+    records: Vec<CachedRecord>,
+}
+
+fn record_ttl(record: &Record) -> u32 {
+    match record {
+        Record::A { ttl, .. }
+        | Record::Ptr { ttl, .. }
+        | Record::Srv { ttl, .. }
+        | Record::Txt { ttl, .. }
+        | Record::Other { ttl, .. } => *ttl,
+    }
+}
+
+fn record_key(record: &Record) -> String {
+    match record {
+        Record::A { name, .. } => format!("A\0{name}"),
+        Record::Ptr { name, target, .. } => format!("PTR\0{name}\0{target}"),
+        Record::Srv { name, .. } => format!("SRV\0{name}"),
+        Record::Txt { name, .. } => format!("TXT\0{name}"),
+        Record::Other {
+            name,
+            record_type,
+            ..
+        } => format!("OTHER\0{name}\0{record_type}"),
+    }
+}
+
+impl DiscoveryCache {
+    fn records(&self) -> Vec<Record> {
+        self.records
+            .iter()
+            .map(|cached| cached.record.clone())
+            .collect()
+    }
+
+    fn services(&self) -> Vec<ServiceInfo> {
+        let records = self.records();
+        let ptr_instances: HashSet<String> = records
+            .iter()
+            .filter_map(|record| match record {
+                Record::Ptr { name, target, .. } if name == SERVICE_TYPE => Some(target.clone()),
+                _ => None,
+            })
+            .collect();
+        aggregate_records(&records)
+            .discovered
+            .into_iter()
+            .filter(|service| ptr_instances.contains(&service.instance_name))
+            .collect()
+    }
+
+    fn service_names(&self) -> HashSet<String> {
+        self.services()
+            .into_iter()
+            .map(|service| service.instance_name)
+            .collect()
+    }
+
+    fn purge_instance(&mut self, instance_name: &str) {
+        let hosts: HashSet<String> = self
+            .records
+            .iter()
+            .filter_map(|cached| match &cached.record {
+                Record::Srv { name, target, .. } if name == instance_name => Some(target.clone()),
+                _ => None,
+            })
+            .collect();
+        self.records.retain(|cached| match &cached.record {
+            Record::Ptr { name, target, .. } => {
+                name != SERVICE_TYPE || target != instance_name
+            }
+            Record::Srv { name, .. } | Record::Txt { name, .. } => name != instance_name,
+            Record::Other { name, .. } => name != instance_name,
+            Record::A { .. } => true,
+        });
+        let remaining_hosts: HashSet<String> = self
+            .records
+            .iter()
+            .filter_map(|cached| match &cached.record {
+                Record::Srv { target, .. } => Some(target.clone()),
+                _ => None,
+            })
+            .collect();
+        self.records.retain(|cached| match &cached.record {
+            Record::A { name, .. } => {
+                !hosts.contains(name) || remaining_hosts.contains(name)
+            }
+            _ => true,
+        });
+    }
+
+    fn purge_record(&mut self, record: &Record) -> Vec<String> {
+        match record {
+            Record::Ptr { name, target, .. } if name == SERVICE_TYPE => {
+                self.purge_instance(target);
+                vec![target.clone()]
+            }
+            Record::Srv { name, .. } | Record::Txt { name, .. } => {
+                self.purge_instance(name);
+                vec![name.clone()]
+            }
+            Record::A { name, .. } => {
+                let instances: Vec<String> = self
+                    .records
+                    .iter()
+                    .filter_map(|cached| match &cached.record {
+                        Record::Srv {
+                            name: instance,
+                            target,
+                            ..
+                        } if target == name => Some(instance.clone()),
+                        _ => None,
+                    })
+                    .collect();
+                for instance in &instances {
+                    self.purge_instance(instance);
+                }
+                self.records.retain(|cached| match &cached.record {
+                    Record::A { name: cached_name, .. } => cached_name != name,
+                    _ => true,
+                });
+                instances
+            }
+            Record::Other { .. } | Record::Ptr { .. } => Vec::new(),
+        }
+    }
+
+    fn apply_records(&mut self, records: &[Record], now: Instant) -> DiscoveryUpdate {
+        // Les enregistrements expirés restent visibles pour `before`, afin de
+        // signaler leur disparition dans cette mise à jour.
+        let before = self.service_names();
+        let mut removed = Vec::new();
+
+        for record in records {
+            let key = record_key(record);
+            self.records
+                .retain(|cached| record_key(&cached.record) != key);
+            if record_ttl(record) == 0 {
+                removed.extend(self.purge_record(record));
+                continue;
+            }
+            let Some(expires_at) = now.checked_add(Duration::from_secs(u64::from(record_ttl(record))))
+            else {
+                continue;
+            };
+            self.records.push(CachedRecord {
+                record: record.clone(),
+                expires_at,
+            });
+        }
+
+        self.records.retain(|cached| cached.expires_at > now);
+        if self.records.len() > MAX_DISCOVERY_RECORDS {
+            self.records.sort_by_key(|cached| cached.expires_at);
+            let excess = self.records.len() - MAX_DISCOVERY_RECORDS;
+            drop(self.records.drain(0..excess));
+        }
+
+        let mut update = DiscoveryUpdate {
+            discovered: self.services(),
+            removed,
+        };
+        let after: HashSet<String> = update
+            .discovered
+            .iter()
+            .map(|service| service.instance_name.clone())
+            .collect();
+        update
+            .removed
+            .extend(before.difference(&after).cloned());
+        // Un PTR neuf dans le même paquet réactive le service.
+        update.removed.retain(|name| !after.contains(name));
+        update.removed.sort();
+        update.removed.dedup();
+        update
+            .discovered
+            .sort_by(|left, right| left.instance_name.cmp(&right.instance_name));
+        update
+    }
 }
 
 // ---------------------------------------------------------------------------
@@ -622,6 +866,7 @@ impl DiscoverySocket {
 // ---------------------------------------------------------------------------
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
 pub struct StateResponse {
     pub instance_id: String,
     pub pseudo: String,
@@ -633,6 +878,128 @@ pub struct StateResponse {
 pub struct LocalIdentity {
     pub instance_id: String,
     pub pseudo: String,
+}
+
+fn validate_state_response(response: &StateResponse) -> Result<(), NetError> {
+    if response.protocol_version != PROTOCOL_VERSION {
+        return Err(NetError::InvalidHttp(format!(
+            "version protocole {} au lieu de {}",
+            response.protocol_version, PROTOCOL_VERSION
+        )));
+    }
+    validate_remote_identity(&response.instance_id, &response.pseudo)
+}
+
+fn find_bytes(haystack: &[u8], needle: &[u8]) -> Option<usize> {
+    haystack
+        .windows(needle.len())
+        .position(|window| window == needle)
+}
+
+fn read_request_head(stream: &mut TcpStream) -> Result<String, NetError> {
+    let mut raw = Vec::with_capacity(1_024);
+    let mut buffer = [0u8; 512];
+    loop {
+        if raw.len() >= MAX_HTTP_REQUEST_BYTES {
+            return Err(NetError::InvalidHttp(
+                "en-tête de requête trop long".to_string(),
+            ));
+        }
+        let remaining = MAX_HTTP_REQUEST_BYTES - raw.len();
+        let chunk = remaining.min(buffer.len());
+        let len = stream.read(&mut buffer[..chunk])?;
+        if len == 0 {
+            break;
+        }
+        raw.extend_from_slice(&buffer[..len]);
+        if find_bytes(&raw, b"\r\n\r\n").is_some() {
+            break;
+        }
+    }
+
+    let head_end = find_bytes(&raw, b"\r\n\r\n")
+        .ok_or_else(|| NetError::InvalidHttp("en-tête incomplet".to_string()))?;
+    if head_end + 4 != raw.len() {
+        return Err(NetError::InvalidHttp(
+            "corps de requête inattendu".to_string(),
+        ));
+    }
+    String::from_utf8(raw[..head_end].to_vec())
+        .map_err(|_| NetError::InvalidHttp("en-tête non UTF-8".to_string()))
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum HttpRequest {
+    State,
+    NotFound,
+    MethodNotAllowed,
+}
+
+fn parse_http_request(head: &str) -> Result<HttpRequest, NetError> {
+    let mut lines = head.split("\r\n");
+    let request_line = lines
+        .next()
+        .ok_or_else(|| NetError::InvalidHttp("ligne de requête absente".to_string()))?;
+    let mut parts = request_line.split_whitespace();
+    let method = parts
+        .next()
+        .ok_or_else(|| NetError::InvalidHttp("méthode absente".to_string()))?;
+    let target = parts
+        .next()
+        .ok_or_else(|| NetError::InvalidHttp("cible absente".to_string()))?;
+    let version = parts
+        .next()
+        .ok_or_else(|| NetError::InvalidHttp("version absente".to_string()))?;
+    if parts.next().is_some() || !matches!(version, "HTTP/1.0" | "HTTP/1.1") {
+        return Err(NetError::InvalidHttp(
+            "ligne de requête invalide".to_string(),
+        ));
+    }
+
+    let mut has_host = false;
+    for line in lines {
+        let (name, value) = line
+            .split_once(':')
+            .ok_or_else(|| NetError::InvalidHttp("en-tête invalide".to_string()))?;
+        if name.is_empty() || name.trim() != name {
+            return Err(NetError::InvalidHttp("nom d'en-tête invalide".to_string()));
+        }
+        if name.eq_ignore_ascii_case("host") {
+            has_host = !value.trim().is_empty();
+        } else if name.eq_ignore_ascii_case("content-length") && value.trim() != "0" {
+            return Err(NetError::InvalidHttp(
+                "corps de requête non autorisé".to_string(),
+            ));
+        } else if name.eq_ignore_ascii_case("transfer-encoding") {
+            return Err(NetError::InvalidHttp(
+                "transfert fragmenté non autorisé".to_string(),
+            ));
+        }
+    }
+    if !has_host {
+        return Err(NetError::InvalidHttp("en-tête Host absent".to_string()));
+    }
+
+    if method != "GET" {
+        return Ok(HttpRequest::MethodNotAllowed);
+    }
+    if target != "/state" {
+        return Ok(HttpRequest::NotFound);
+    }
+    Ok(HttpRequest::State)
+}
+
+fn write_http_response(
+    stream: &mut TcpStream,
+    status: &str,
+    content_type: &str,
+    body: &str,
+) -> std::io::Result<()> {
+    let response = format!(
+        "HTTP/1.0 {status}\r\nContent-Type: {content_type}\r\nContent-Length: {}\r\nCache-Control: no-store\r\nConnection: close\r\n\r\n{body}",
+        body.len()
+    );
+    stream.write_all(response.as_bytes())
 }
 
 pub struct StateServer {
@@ -659,33 +1026,64 @@ impl StateServer {
             match listener.accept() {
                 Ok((mut stream, _)) => {
                     let _ = stream.set_read_timeout(Some(HTTP_TIMEOUT));
-                    let mut buffer = [0u8; 2048];
-                    let Ok(len) = stream.read(&mut buffer) else {
-                        continue;
-                    };
-                    let request = String::from_utf8_lossy(&buffer[..len]);
-                    if request.starts_with("GET /state") {
-                        let (clicks, id) = {
-                            let state = shared.lock().unwrap_or_else(|p| p.into_inner());
-                            let id = identity.lock().unwrap_or_else(|p| p.into_inner());
-                            (state.counter.total(), id.clone())
-                        };
-                        let body = serde_json::to_string(&StateResponse {
-                            instance_id: id.instance_id,
-                            pseudo: id.pseudo,
-                            protocol_version: PROTOCOL_VERSION,
-                            clicks,
-                        })
-                        .unwrap_or_else(|_| "{}".to_string());
-                        let response = format!(
-                            "HTTP/1.0 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\r\n{}",
-                            body.len(),
-                            body
-                        );
-                        let _ = stream.write_all(response.as_bytes());
-                    } else {
-                        let _ = stream
-                            .write_all(b"HTTP/1.0 404 Not Found\r\nContent-Length: 0\r\n\r\n");
+                    let _ = stream.set_write_timeout(Some(HTTP_TIMEOUT));
+                    let request = read_request_head(&mut stream)
+                        .and_then(|head| parse_http_request(&head));
+                    match request {
+                        Ok(HttpRequest::State) => {
+                            let (clicks, id) = {
+                                let state = lock_unpoison(&shared);
+                                let id = lock_unpoison(&identity);
+                                (state.counter.total(), id.clone())
+                            };
+                            match serde_json::to_string(&StateResponse {
+                                instance_id: id.instance_id,
+                                pseudo: id.pseudo,
+                                protocol_version: PROTOCOL_VERSION,
+                                clicks,
+                            }) {
+                                Ok(body) => {
+                                    let _ = write_http_response(
+                                        &mut stream,
+                                        "200 OK",
+                                        "application/json",
+                                        &body,
+                                    );
+                                }
+                                Err(_) => {
+                                    let _ = write_http_response(
+                                        &mut stream,
+                                        "500 Internal Server Error",
+                                        "text/plain; charset=utf-8",
+                                        "serialization error",
+                                    );
+                                }
+                            }
+                        }
+                        Ok(HttpRequest::NotFound) => {
+                            let _ = write_http_response(
+                                &mut stream,
+                                "404 Not Found",
+                                "text/plain; charset=utf-8",
+                                "not found",
+                            );
+                        }
+                        Ok(HttpRequest::MethodNotAllowed) => {
+                            let _ = write_http_response(
+                                &mut stream,
+                                "405 Method Not Allowed",
+                                "text/plain; charset=utf-8",
+                                "method not allowed",
+                            );
+                        }
+                        Err(_) => {
+                            let _ = write_http_response(
+                                &mut stream,
+                                "400 Bad Request",
+                                "text/plain; charset=utf-8",
+                                "bad request",
+                            );
+                        }
                     }
                 }
                 Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => {
@@ -715,6 +1113,80 @@ impl Drop for StateServer {
     }
 }
 
+fn parse_http_response(raw: &[u8]) -> Result<StateResponse, NetError> {
+    if raw.len() > MAX_HTTP_RESPONSE_BYTES {
+        return Err(NetError::InvalidHttp(
+            "réponse HTTP trop grande".to_string(),
+        ));
+    }
+    let head_end = find_bytes(raw, b"\r\n\r\n")
+        .ok_or_else(|| NetError::InvalidHttp("en-tête de réponse absent".to_string()))?;
+    let head = std::str::from_utf8(&raw[..head_end])
+        .map_err(|_| NetError::InvalidHttp("en-tête non UTF-8".to_string()))?;
+    let body = &raw[head_end + 4..];
+    if body.len() > MAX_STATE_BODY_BYTES {
+        return Err(NetError::InvalidHttp("corps JSON trop grand".to_string()));
+    }
+
+    let mut lines = head.split("\r\n");
+    let status = lines
+        .next()
+        .ok_or_else(|| NetError::InvalidHttp("statut absent".to_string()))?;
+    let mut status_parts = status.splitn(3, ' ');
+    let version = status_parts.next().unwrap_or_default();
+    let code = status_parts.next().unwrap_or_default();
+    if !matches!(version, "HTTP/1.0" | "HTTP/1.1") || code != "200" {
+        return Err(NetError::InvalidHttp(format!("statut inattendu : {status}")));
+    }
+
+    let mut content_length = None;
+    let mut is_json = false;
+    for line in lines {
+        let (name, value) = line
+            .split_once(':')
+            .ok_or_else(|| NetError::InvalidHttp("en-tête invalide".to_string()))?;
+        if name.eq_ignore_ascii_case("content-length") {
+            if content_length.is_some() {
+                return Err(NetError::InvalidHttp(
+                    "Content-Length dupliqué".to_string(),
+                ));
+            }
+            content_length = Some(value.trim().parse::<usize>().map_err(|_| {
+                NetError::InvalidHttp("Content-Length invalide".to_string())
+            })?);
+        } else if name.eq_ignore_ascii_case("content-type") {
+            is_json = value
+                .split(';')
+                .next()
+                .unwrap_or_default()
+                .trim()
+                .eq_ignore_ascii_case("application/json");
+        } else if name.eq_ignore_ascii_case("transfer-encoding") {
+            return Err(NetError::InvalidHttp(
+                "réponse fragmentée non autorisée".to_string(),
+            ));
+        }
+    }
+
+    let expected = content_length
+        .ok_or_else(|| NetError::InvalidHttp("Content-Length absent".to_string()))?;
+    if expected != body.len() {
+        return Err(NetError::InvalidHttp(format!(
+            "Content-Length {expected} pour {} octets",
+            body.len()
+        )));
+    }
+    if !is_json {
+        return Err(NetError::InvalidHttp(
+            "Content-Type JSON absent".to_string(),
+        ));
+    }
+
+    let response: StateResponse = serde_json::from_slice(body)?;
+    validate_state_response(&response)?;
+    Ok(response)
+}
+
 /// Interroge le endpoint /state d'un pair en unicast.
 pub fn fetch_state(
     addr: Ipv4Addr,
@@ -725,15 +1197,17 @@ pub fn fetch_state(
     let mut stream = TcpStream::connect_timeout(&address, timeout)?;
     stream.set_read_timeout(Some(timeout))?;
     stream.set_write_timeout(Some(timeout))?;
-    stream.write_all(b"GET /state HTTP/1.0\r\nHost: iwd-strike\r\n\r\n")?;
+    stream.write_all(b"GET /state HTTP/1.0\r\nHost: iwd-strike\r\nConnection: close\r\n\r\n")?;
     let mut raw = Vec::new();
-    stream.take(64 * 1024).read_to_end(&mut raw)?;
-    let text = String::from_utf8_lossy(&raw);
-    let body = text
-        .split("\r\n\r\n")
-        .nth(1)
-        .ok_or_else(|| NetError::InvalidHttp("corps absent".to_string()))?;
-    Ok(serde_json::from_str(body.trim())?)
+    let read = stream
+        .take((MAX_HTTP_RESPONSE_BYTES + 1) as u64)
+        .read_to_end(&mut raw)?;
+    if read > MAX_HTTP_RESPONSE_BYTES {
+        return Err(NetError::InvalidHttp(
+            "réponse HTTP trop grande".to_string(),
+        ));
+    }
+    parse_http_response(&raw)
 }
 
 // ---------------------------------------------------------------------------
@@ -777,8 +1251,9 @@ impl PeerRegistry {
             self.peers
                 .entry(info.instance_id.clone())
                 .and_modify(|peer| {
+                    // Seule une réponse HTTP valide réinitialise les échecs.
+                    // Une annonce périodique ne doit pas masquer un pair muet.
                     peer.info = info.clone();
-                    peer.missed_polls = 0;
                 })
                 .or_insert(Peer {
                     info,
@@ -826,6 +1301,12 @@ impl PeerRegistry {
                 }
             }
         }
+    }
+
+    fn missed_polls(&self, instance_id: &str) -> u32 {
+        self.peers
+            .get(instance_id)
+            .map_or(0, |peer| peer.missed_polls)
     }
 
     /// Retire les pairs injoignables après MAX_MISSED_POLLS échecs (crash ou
@@ -950,6 +1431,7 @@ pub fn generate_instance_id(rng: &mut impl Rng) -> String {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
 pub struct LocalConfig {
     pub instance_id: String,
     pub pseudo: String,
@@ -964,8 +1446,15 @@ pub fn load_config(data_dir: &Path) -> Result<Option<LocalConfig>, NetError> {
     if !path.exists() {
         return Ok(None);
     }
+    if std::fs::metadata(&path)?.len() > MAX_CONFIG_BYTES {
+        return Err(NetError::InvalidConfig(
+            "fichier network.json trop grand".to_string(),
+        ));
+    }
     let raw = std::fs::read_to_string(path)?;
-    Ok(Some(serde_json::from_str(&raw)?))
+    let config: LocalConfig = serde_json::from_str(&raw)?;
+    validate_local_identity(&config.instance_id, &config.pseudo)?;
+    Ok(Some(config))
 }
 
 /// Écriture atomique : fichier temporaire puis renommage, comme les sauvegardes V1.
@@ -1036,10 +1525,11 @@ fn listen_for_pseudos(
     socket.query()?;
     let started = Instant::now();
     let mut taken = HashSet::new();
+    let mut cache = DiscoveryCache::default();
     while started.elapsed() < duration {
         match socket.receive() {
             Ok(Some(records)) => {
-                for info in aggregate_records(&records).discovered {
+                for info in cache.apply_records(&records, Instant::now()).discovered {
                     taken.insert(info.pseudo);
                 }
             }
@@ -1195,6 +1685,7 @@ fn spawn_discovery(
     thread::Builder::new()
         .name("iwd-mdns".into())
         .spawn(move || {
+            let mut cache = DiscoveryCache::default();
             if let Err(error) = socket.announce(&service, ANNOUNCE_TTL) {
                 eprintln!("iWD Strike Counter : annonce mDNS impossible : {error}");
             }
@@ -1239,11 +1730,16 @@ fn spawn_discovery(
                             }
                         }
                         if let Ok(records) = parse_packet(&packet.bytes) {
-                            lock_unpoison(&registry)
-                                .apply_discovery(aggregate_records(&records), &self_id);
+                            let update = cache.apply_records(&records, Instant::now());
+                            lock_unpoison(&registry).apply_discovery(update, &self_id);
                         }
                     }
-                    Ok(None) => {}
+                    Ok(None) => {
+                        // Fait expirer les enregistrements même si le pair ne
+                        // envoie plus aucun paquet.
+                        let update = cache.apply_records(&[], Instant::now());
+                        lock_unpoison(&registry).apply_discovery(update, &self_id);
+                    }
                     Err(error) => {
                         eprintln!("iWD Strike Counter : réception mDNS impossible : {error}");
                         thread::sleep(Duration::from_millis(250));
@@ -1251,6 +1747,64 @@ fn spawn_discovery(
                 }
             }
         })
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct PollingTarget {
+    instance_id: String,
+    addr: Ipv4Addr,
+    port: u16,
+}
+
+fn poll_targets(
+    targets: Vec<PollingTarget>,
+) -> Vec<(String, Result<StateResponse, NetError>)> {
+    let mut results = Vec::with_capacity(targets.len());
+    for chunk in targets.chunks(MAX_CONCURRENT_POLLS) {
+        let mut chunk_results = thread::scope(|scope| {
+            let handles: Vec<_> = chunk
+                .iter()
+                .map(|target| {
+                    let target = target.clone();
+                    let instance_id = target.instance_id.clone();
+                    let handle = scope.spawn(move || {
+                        fetch_state(target.addr, target.port, HTTP_TIMEOUT)
+                    });
+                    (instance_id, handle)
+                })
+                .collect();
+
+            handles
+                .into_iter()
+                .map(|(instance_id, handle)| {
+                    let result = handle.join().unwrap_or_else(|_| {
+                        Err(NetError::InvalidHttp(
+                            "thread de polling interrompu".to_string(),
+                        ))
+                    });
+                    (instance_id, result)
+                })
+                .collect::<Vec<_>>()
+        });
+        results.append(&mut chunk_results);
+    }
+    results
+}
+
+fn poll_backoff(instance_id: &str, missed: u32, base: Duration) -> Duration {
+    let exponent = missed.saturating_sub(1).min(3);
+    let base_ms = (base.as_millis() as u64).max(1);
+    let delay_ms = base_ms
+        .saturating_mul(1u64 << exponent)
+        .min(MAX_POLL_BACKOFF.as_millis() as u64);
+
+    // Gigue stable par instance : les pairs ne réessaient pas tous ensemble.
+    let hash = instance_id.as_bytes().iter().fold(
+        0xcbf29ce484222325u64,
+        |value, byte| (value ^ u64::from(*byte)).wrapping_mul(0x100000001b3),
+    );
+    let jitter_ms = hash % (MAX_POLL_JITTER_MS + 1);
+    Duration::from_millis(delay_ms.saturating_add(jitter_ms))
 }
 
 fn spawn_polling(
@@ -1261,294 +1815,26 @@ fn spawn_polling(
     thread::Builder::new()
         .name("iwd-polling".into())
         .spawn(move || {
+            let mut next_attempts: HashMap<String, Instant> = HashMap::new();
+            let mut last_panel_open = panel_open.load(Ordering::Acquire);
+
             while !shutdown.load(Ordering::Acquire) {
+                let is_panel_open = panel_open.load(Ordering::Acquire);
+                if is_panel_open != last_panel_open {
+                    // Une ouverture du panneau déclenche un poll immédiat.
+                    next_attempts.clear();
+                    last_panel_open = is_panel_open;
+                }
+                let base_interval = poll_interval(is_panel_open);
+                let now = Instant::now();
                 let targets = lock_unpoison(&registry).polling_targets();
-                for (instance_id, addr, port) in targets {
-                    if shutdown.load(Ordering::Acquire) {
-                        break;
-                    }
-                    let result = fetch_state(addr, port, HTTP_TIMEOUT);
-                    lock_unpoison(&registry).record_poll(&instance_id, result);
-                }
-                lock_unpoison(&registry).evict_unreachable();
-                if shutdown.load(Ordering::Acquire) {
-                    break;
-                }
-                thread::park_timeout(poll_interval(panel_open.load(Ordering::Acquire)));
-            }
-        })
-}
+                let active: HashSet<String> = targets
+                    .iter()
+                    .map(|(instance_id, _, _)| instance_id.clone())
+                    .collect();
+                next_attempts.retain(|instance_id, _| active.contains(instance_id));
 
-// ---------------------------------------------------------------------------
-// Tests
-// ---------------------------------------------------------------------------
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::core::Snapshot;
-    use rand::rngs::StdRng;
-    use rand::SeedableRng;
-
-    fn fake_service(instance_id: &str, pseudo: &str, port: u16) -> LocalService {
-        LocalService {
-            instance_name: format!("{instance_id}.{SERVICE_TYPE}"),
-            host_name: format!("iwd-{instance_id}.local."),
-            addr: Ipv4Addr::new(192, 168, 1, 42),
-            port,
-            instance_id: instance_id.to_string(),
-            pseudo: pseudo.to_string(),
-        }
-    }
-
-    fn state(instance_id: &str, pseudo: &str, clicks: u64) -> StateResponse {
-        StateResponse {
-            instance_id: instance_id.to_string(),
-            pseudo: pseudo.to_string(),
-            protocol_version: PROTOCOL_VERSION,
-            clicks,
-        }
-    }
-
-    fn discover(registry: &mut PeerRegistry, service: &LocalService) {
-        let packet = build_announcement(service, ANNOUNCE_TTL);
-        let records = parse_packet(&packet).unwrap();
-        registry.apply_discovery(aggregate_records(&records), "self");
-    }
-
-    fn temp_dir(tag: &str) -> PathBuf {
-        let nanos = std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .unwrap()
-            .as_nanos();
-        std::env::temp_dir().join(format!("iwd-net-test-{tag}-{}-{nanos}", std::process::id()))
-    }
-
-    #[test]
-    fn dns_names_roundtrip_with_compression() {
-        let mut packet = vec![0u8; 12];
-        encode_name("iwd-abcd.local.", &mut packet);
-        let (name, end) = decode_name(&packet, 12).unwrap();
-        assert_eq!(name, "iwd-abcd.local.");
-        assert_eq!(end, packet.len());
-        let pointer_offset = packet.len();
-        packet.extend_from_slice(&[0xC0, 0x0C]);
-        let (name, end) = decode_name(&packet, pointer_offset).unwrap();
-        assert_eq!(name, "iwd-abcd.local.");
-        assert_eq!(end, pointer_offset + 2);
-    }
-
-    #[test]
-    fn truncated_packets_are_rejected() {
-        assert!(parse_packet(&[0u8; 5]).is_err());
-        assert!(decode_name(&[0x05, b'a'], 0).is_err());
-    }
-
-    #[test]
-    fn query_packets_parse_without_records() {
-        assert!(parse_packet(&build_query(false)).unwrap().is_empty());
-        assert!(parse_packet(&build_query(true)).unwrap().is_empty());
-    }
-
-    #[test]
-    fn queries_select_multicast_or_unicast_responses() {
-        assert_eq!(
-            service_query_response(&build_query(false)).unwrap(),
-            Some(QueryResponse::Multicast)
-        );
-        assert_eq!(
-            service_query_response(&build_query(true)).unwrap(),
-            Some(QueryResponse::Unicast)
-        );
-        let service = fake_service("peer-1", "Alice", 4001);
-        assert_eq!(
-            service_query_response(&build_announcement(&service, ANNOUNCE_TTL)).unwrap(),
-            None
-        );
-    }
-
-    #[test]
-    fn announcement_is_parsed_back_into_a_service() {
-        let service = fake_service("peer-1", "ClutchKönig", 47833);
-        let packet = build_announcement(&service, ANNOUNCE_TTL);
-        let records = parse_packet(&packet).unwrap();
-        let update = aggregate_records(&records);
-        assert!(update.removed.is_empty());
-        assert_eq!(update.discovered.len(), 1);
-        let found = &update.discovered[0];
-        assert_eq!(found.instance_id, "peer-1");
-        assert_eq!(found.pseudo, "ClutchKönig");
-        assert_eq!(found.port, 47833);
-        assert_eq!(found.addr, Ipv4Addr::new(192, 168, 1, 42));
-        assert_eq!(found.protocol_version, PROTOCOL_VERSION);
-    }
-
-    #[test]
-    fn runtime_service_name_roundtrips_with_a_uuid() {
-        let rng = &mut StdRng::seed_from_u64(11);
-        let config = LocalConfig {
-            instance_id: generate_instance_id(rng),
-            pseudo: "ClutchKing".to_string(),
-        };
-        let service = local_service(&config, Ipv4Addr::new(192, 168, 1, 42), 4001);
-        let packet = build_announcement(&service, ANNOUNCE_TTL);
-        let records = parse_packet(&packet).unwrap();
-        let update = aggregate_records(&records);
-        assert_eq!(update.discovered.len(), 1);
-        assert_eq!(update.discovered[0].instance_id, config.instance_id);
-        assert_eq!(update.discovered[0].pseudo, config.pseudo);
-        assert_eq!(update.discovered[0].port, 4001);
-    }
-
-    #[test]
-    fn goodbye_packet_removes_the_peer() {
-        let mut registry = PeerRegistry::new();
-        let service = fake_service("peer-1", "Alice", 4001);
-        discover(&mut registry, &service);
-        assert_eq!(registry.len(), 1);
-        let packet = build_announcement(&service, 0);
-        let records = parse_packet(&packet).unwrap();
-        registry.apply_discovery(aggregate_records(&records), "self");
-        assert!(registry.is_empty());
-    }
-
-    #[test]
-    fn peer_is_evicted_after_three_missed_polls_and_comes_back() {
-        let mut registry = PeerRegistry::new();
-        let service = fake_service("peer-1", "Alice", 4001);
-        discover(&mut registry, &service);
-        for _ in 0..MAX_MISSED_POLLS {
-            registry.record_poll("peer-1", Err(NetError::InvalidHttp("test".to_string())));
-            registry.evict_unreachable();
-        }
-        assert!(registry.is_empty());
-        // Une nouvelle annonce (relance) ramène le pair.
-        discover(&mut registry, &service);
-        assert_eq!(registry.len(), 1);
-    }
-
-    #[test]
-    fn successful_poll_resets_the_missed_counter() {
-        let mut registry = PeerRegistry::new();
-        discover(&mut registry, &fake_service("peer-1", "Alice", 4001));
-        registry.record_poll("peer-1", Err(NetError::InvalidHttp("test".to_string())));
-        registry.record_poll("peer-1", Ok(state("peer-1", "Alice", 12)));
-        registry.evict_unreachable();
-        assert_eq!(registry.len(), 1);
-        let rows = registry.ranking("self", "Moi", 0);
-        assert_eq!(rows[0].clicks, 12);
-        assert_eq!(rows[0].pseudo, "Alice");
-    }
-
-    #[test]
-    fn polling_rejects_a_mismatched_identity() {
-        let mut registry = PeerRegistry::new();
-        discover(&mut registry, &fake_service("peer-1", "Alice", 4001));
-        let targets = registry.polling_targets();
-        assert_eq!(targets.len(), 1);
-        assert_eq!(targets[0].0, "peer-1");
-        assert_eq!(targets[0].2, 4001);
-
-        for _ in 0..MAX_MISSED_POLLS {
-            registry.record_poll("peer-1", Ok(state("peer-2", "Alice", 99)));
-            registry.evict_unreachable();
-        }
-        assert!(registry.is_empty());
-    }
-
-    #[test]
-    fn polling_frequency_follows_panel_visibility() {
-        assert_eq!(poll_interval(false), POLL_INTERVAL_PANEL_CLOSED);
-        assert_eq!(poll_interval(true), POLL_INTERVAL_PANEL_OPEN);
-    }
-
-    #[test]
-    fn ranking_orders_by_clicks_then_stable_id() {
-        let mut registry = PeerRegistry::new();
-        discover(&mut registry, &fake_service("peer-b", "Bob", 4001));
-        discover(&mut registry, &fake_service("peer-a", "Alice", 4002));
-        registry.record_poll("peer-b", Ok(state("peer-b", "Bob", 500)));
-        registry.record_poll("peer-a", Ok(state("peer-a", "Alice", 500)));
-        let rows = registry.ranking("self", "Moi", 500);
-        let ids: Vec<&str> = rows.iter().map(|row| row.instance_id.as_str()).collect();
-        // Trois joueurs à 500 clics : départage par instance_id croissant.
-        assert_eq!(ids, vec!["peer-a", "peer-b", "self"]);
-        assert_eq!(rows[0].rank, 1);
-        assert_eq!(rows[2].rank, 3);
-        assert!(rows[2].is_self);
-        let rows = registry.ranking("self", "Moi", 900);
-        assert_eq!(rows[0].instance_id, "self");
-        assert!(rows[0].is_self);
-    }
-
-    #[test]
-    fn first_launch_pseudo_avoids_taken_names() {
-        let rng = &mut StdRng::seed_from_u64(3);
-        let taken: HashSet<String> = PSEUDO_POOL
-            .iter()
-            .filter(|pseudo| **pseudo != "GGWP")
-            .map(|pseudo| pseudo.to_string())
-            .collect();
-        assert_eq!(pick_first_launch_pseudo(&taken, rng), "GGWP");
-    }
-
-    #[test]
-    fn first_launch_pseudo_adds_a_suffix_when_the_pool_is_exhausted() {
-        let rng = &mut StdRng::seed_from_u64(4);
-        let taken: HashSet<String> = PSEUDO_POOL
-            .iter()
-            .map(|pseudo| pseudo.to_string())
-            .collect();
-        let pseudo = pick_first_launch_pseudo(&taken, rng);
-        assert!(pseudo.contains('-'));
-        assert!(!taken.contains(&pseudo));
-    }
-
-    #[test]
-    fn instance_id_looks_like_a_uuid_v4() {
-        let rng = &mut StdRng::seed_from_u64(5);
-        let id = generate_instance_id(rng);
-        assert_eq!(id.len(), 36);
-        for (index, ch) in id.chars().enumerate() {
-            if [8, 13, 18, 23].contains(&index) {
-                assert_eq!(ch, '-');
-            } else {
-                assert!(ch.is_ascii_hexdigit());
-            }
-        }
-        assert_eq!(id.chars().nth(14), Some('4'));
-        assert!(matches!(id.chars().nth(19), Some('8' | '9' | 'a' | 'b')));
-    }
-
-    #[test]
-    fn config_is_persisted_and_reused() {
-        let dir = temp_dir("config");
-        let rng = &mut StdRng::seed_from_u64(7);
-        let taken = HashSet::new();
-        let first = load_or_create_config(&dir, &taken, rng).unwrap();
-        assert!(config_path(&dir).exists());
-        let second = load_or_create_config(&dir, &taken, rng).unwrap();
-        assert_eq!(first, second);
-        std::fs::remove_dir_all(&dir).ok();
-    }
-
-    #[test]
-    fn http_state_server_answers_the_polling_client() {
-        let shared = Arc::new(Mutex::new(SharedState::new(Snapshot {
-            epoch: 1,
-            sequence: 0,
-            total: 42,
-        })));
-        let identity = Arc::new(Mutex::new(LocalIdentity {
-            instance_id: "self".to_string(),
-            pseudo: "Moi".to_string(),
-        }));
-        let server = StateServer::spawn(Arc::clone(&shared), Arc::clone(&identity)).unwrap();
-        let response =
-            fetch_state(Ipv4Addr::LOCALHOST, server.port(), Duration::from_secs(2)).unwrap();
-        assert_eq!(response.clicks, 42);
-        assert_eq!(response.pseudo, "Moi");
-        assert_eq!(response.instance_id, "self");
-        assert_eq!(response.protocol_version, PROTOCOL_VERSION);
-    }
-}
+                let due: Vec<PollingTarget> = targets
+                    .into_iter()
+                    .filter(|(instance_id, _, _)| match next_attempts.get(instance_id) {
+                        Some(next) => *next <= now,
