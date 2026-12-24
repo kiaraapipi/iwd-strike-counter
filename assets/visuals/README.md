@@ -23,14 +23,15 @@ La table logique des **19 paliers** est définie dans `src/core.rs`. Le badge af
 | 15 | 300 000 | Gerbi | Ultra Collector | `iWD_15_0300000_Gerbi.png` |
 | 16 | 400 000 | Milamber | Ultra Collector | `iWD_16_0400000_Evilsmile.png` |
 | 17 | 500 000 | Zukkun | Ultra Collector | `iWD_17_0500000_Zukkun.png` |
-| 18 | 750 000 | Nyarace | Ultra Collector | `iWD_18_0750000_Nyarace.png` |
-| 19 | 1 000 000 | iWD Transcendance | Ultime | `iWD_19_1000000_iWD_Transcendance.png` |
+| 18 | 1 000 000 | Nyarace | Ultra Collector | `iWD_18_0750000_Nyarace.png` |
+| 19 | 2 000 000 | iWD Transcendance | Ultime | `iWD_19_1000000_iWD_Transcendance.png` |
 
 - `x64/` contient les **19 PNG de 64 × 64 px** utilisés en Compact.
 - `x128/` contient les **19 PNG de 128 × 128 px** utilisés en Normal.
 - Les fichiers originaux sont embarqués avec `include_bytes!`, sans réencodage. `src/badges.rs` vérifie leur décodage et leurs dimensions.
-- En Compact, la ligne est **badge | total | roue dentée**, centrée verticalement. En Normal, le badge est sous le compteur et seul son nom figure à sa droite.
-- Les rangs **12 à 18** ont un halo blanc diffus. Le rang **19** a un halo rose plus intense. Les badges Classiques restent sans halo ajouté.
+- Les nombres présents dans les deux derniers noms de fichiers sont des **identifiants historiques figés**. Les seuils logiques de la table font foi : les 38 PNG originaux ne sont ni renommés ni réencodés.
+- En Compact, la ligne est **badge | total | roue dentée**, centrée verticalement. En Normal, le badge **128 px** est à gauche, le bloc **total + `CLICS`** est à droite sur son axe horizontal et le nom, en police réduite, occupe le bas droit.
+- Les rangs **12 à 18** ont un halo blanc animé dont le rayon et l’intensité augmentent de Hyoe à Nyarace. Le rang **19** combine deux lumières roses, dont un cœur très lumineux. Les badges Classiques restent sans halo ajouté.
 - Les zones utiles restent **250 × 80 px** en Compact et **360 × 202 px** en Normal. Le rendu et les halos doivent être validés interactivement sur machine.
 
 Le protocole correspondant est [tests/ACCEPTATION-V1-BADGES.md](../../tests/ACCEPTATION-V1-BADGES.md). Les déclencheurs sonores ne font pas partie de cette branche.

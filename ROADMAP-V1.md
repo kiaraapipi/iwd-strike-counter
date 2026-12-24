@@ -2,12 +2,12 @@
 
 ## Chantier courant, `feature/badges`
 
-- Ajouter **19 paliers de badges** aux seuils de **500 à 1 000 000 clics**. Le badge affiché est celui du plus haut palier atteint, sans cycle. Sous **500 clics**, le palier 00 n’a ni badge ni nom.
+- Ajouter **19 paliers de badges** aux seuils de **500 à 2 000 000 clics**, avec **Nyarace à 1 000 000** et **iWD Transcendance à 2 000 000**. Le badge affiché est celui du plus haut palier atteint, sans cycle. Sous **500 clics**, le palier 00 n’a ni badge ni nom.
 - Conserver les zones utiles **250 × 80**, **360 × 202** et **360 × 560 px**, ainsi que les viewports v0.3.
-- En Compact avec badge : **badge 64 px | total adaptatif | roue 38 px**, centrés verticalement. En Normal : badge **128 px** sous le compteur et uniquement son nom à droite.
-- Rangs 1 à 11 Classiques sans halo ajouté, rangs 12 à 18 Ultra Collector avec halo blanc diffus, rang 19 Ultime avec halo rose plus intense.
+- En Compact avec badge : **badge 64 px | total adaptatif | roue 38 px**, centrés verticalement. En Normal : badge **128 px** à gauche, bloc **total + `CLICS`** à droite centré sur son axe horizontal, et nom en plus petit tout en bas à droite.
+- Rangs 1 à 11 Classiques sans halo ajouté, rangs 12 à 18 Ultra Collector avec lumière blanche animée et intensité progressive de Hyoe à Nyarace, rang 19 Ultime avec lumière rose très brillante.
 - Conserver l’animation d’entrée de **360 ms** et préparer `ClickOutcome.unlocked_badge` pour le futur son de palier. Aucun son n’est déclenché sur cette branche.
-- Préparer les essais avec un mode test intégré à `feature/badges` : `--allow-total-edit` exige un `--data-dir` explicite vers un dossier neuf et jetable. La saisie directe dans Options applique et sauvegarde le total, affiche le badge avec son animation, puis suspend la capture jusqu’à la fermeture des Options. Hors mode test, le comptage pendant les Options reste inchangé.
+- Préparer les essais avec un mode test intégré à `feature/badges` : il est compilé seulement depuis `develop` ou `feature/*`, jamais depuis `main`, `release/*` ou une source sans branche éligible. `--allow-total-edit` exige aussi un `--data-dir` explicite vers un dossier neuf et jetable. La saisie directe dans Options applique et sauvegarde le total, affiche le badge avec son animation, puis suspend la capture jusqu’à la fermeture des Options. Hors mode test, le comptage pendant les Options reste inchangé.
 - Valider avec [tests/ACCEPTATION-V1-BADGES.md](tests/ACCEPTATION-V1-BADGES.md), puis demander l’autorisation avant toute PR vers `develop`. Après fusion, rebaser `feature/soundDesign` sur le nouveau `develop` pour `homm3-levelup.wav` et `softer-danger-alarm.mp3`.
 
 Les sections suivantes conservent l’historique et la référence v0.3 ; leurs anciens cycles de dix visuels décrivent cette base, pas le chantier courant.
@@ -55,6 +55,7 @@ Ces points décrivent le code présent, pas leur validation sur machine :
 - Ajouter des marges transparentes plutôt que recadrer les ombres. L’implémentation retient **64 px par côté**, au-delà des débordements mesurés de 42 px latéralement, 56 px vers le haut et 60 px vers le bas.
 - Privilégier **X11/XWayland** pour les tests Bazzite, puis tester Wayland natif séparément.
 - Pour les essais V1, retenir une option de lancement avec dossier jetable explicite, intégrée à `feature/badges`, et une saisie du total accompagnée du badge et de son animation. Ne jamais utiliser une copie de la sauvegarde réelle.
+- Le 2026-12-24, déplacer le compteur Normal à droite du badge sur son axe horizontal, réduire et descendre le nom, fixer les deux derniers seuils à 1 000 000 et 2 000 000, animer les halos avec une progression de luminosité et réserver le mode admin aux builds `develop`/`feature/*`. Le comportement de BG3 en plein écran reste un point technique séparé, non validé.
 - Figer les dix graphismes abstraits actuels pour la v0.3.
 - Jouer toutes les animations même lorsque le système demande leur réduction.
 
@@ -107,7 +108,7 @@ Cette autorisation ne déclare aucune correction validée sur machine. Aucune fo
 ## Limites transverses conservées
 
 - Sous Linux, `evdev` ne fournit pas un filtrage fiable des clics injectés et les souris ne sont pas réénumerées à chaud.
-- Sous Wayland natif, positionnement, glissement et toujours-au-dessus dépendent des capacités du compositeur. Une règle KWin `keepAbove` peut être nécessaire.
+- Sous Wayland natif, positionnement, glissement et toujours-au-dessus dépendent des capacités du compositeur. Une règle KWin `keepAbove` peut être nécessaire. Le niveau natif `AlwaysOnTop` ne garantit rien contre un jeu en plein écran exclusif ; BG3 en borderless doit être testé séparément.
 - `DisabledAudio` ne joue aucun son. Les événements 1 000/10 000 restent logiques tant que les ressources audio ne sont pas fournies.
 - Les mesures du processus ne couvrent ni FPS, ni frame times, ni latence en jeu. Sous Windows, `WorkingSet64` n’est pas assimilé silencieusement au RSS Linux.
 - V2 reste la compétition en réseau local avec découverte des instances, progression, snapshots datés et signés, podium, pseudonymes et anti-triche à concevoir.

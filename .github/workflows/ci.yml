@@ -151,12 +151,14 @@ jobs:
         shell: bash
         env:
           DEV_BRANCH: ${{ github.event.pull_request.head.ref }}
+          DEV_BASE_BRANCH: ${{ github.event.pull_request.base.ref }}
           DEV_COMMIT: ${{ github.event.pull_request.head.sha }}
           DEV_STEM: ${{ steps.dev_metadata.outputs.stem }}
         run: |
           set -euo pipefail
           docker run --rm \
             -e DEV_BRANCH \
+            -e DEV_BASE_BRANCH \
             -e DEV_COMMIT \
             -e DEV_STEM \
             -v "$PWD/feature-src:/work" \
@@ -223,6 +225,16 @@ jobs:
           "$binary" --help | tee "$RUNNER_TEMP/help-linux.log"
           grep -F "iWD Strike Counter ${version}" "$RUNNER_TEMP/help-linux.log"
           grep -F "300, 5 min" "$RUNNER_TEMP/help-linux.log"
+          if grep -F -- "--allow-total-edit" "$RUNNER_TEMP/help-linux.log"; then
+            printf 'Mode admin présent dans le packaging de release linux.\n' >&2
+            exit 1
+          fi
+          if "$binary" --allow-total-edit --data-dir "$RUNNER_TEMP/forbidden-admin" --help \
+            > "$RUNNER_TEMP/forbidden-admin-linux.log" 2>&1; then
+            printf 'Mode admin accepté dans le packaging de release linux.\n' >&2
+            exit 1
+          fi
+          grep -F 'allow-total-edit est' "$RUNNER_TEMP/forbidden-admin-linux.log"
           python3 scripts/package_test_release.py \
             --version "$version" \
             --platform linux \
@@ -330,6 +342,16 @@ jobs:
           "$binary" --help | tee "$RUNNER_TEMP/help-windows.log"
           grep -F "iWD Strike Counter ${version}" "$RUNNER_TEMP/help-windows.log"
           grep -F "300, 5 min" "$RUNNER_TEMP/help-windows.log"
+          if grep -F -- "--allow-total-edit" "$RUNNER_TEMP/help-windows.log"; then
+            printf 'Mode admin présent dans le packaging de release windows.\n' >&2
+            exit 1
+          fi
+          if "$binary" --allow-total-edit --data-dir "$RUNNER_TEMP/forbidden-admin" --help \
+            > "$RUNNER_TEMP/forbidden-admin-windows.log" 2>&1; then
+            printf 'Mode admin accepté dans le packaging de release windows.\n' >&2
+            exit 1
+          fi
+          grep -F 'allow-total-edit est' "$RUNNER_TEMP/forbidden-admin-windows.log"
           python3 scripts/package_test_release.py \
             --version "$version" \
             --platform windows \

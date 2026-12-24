@@ -15,6 +15,7 @@ on:
       - Cargo.toml
       - Cargo.lock
       - build.rs
+      - build_mode.rs
       - PACKAGE_VERSION
       - README.md
       - ROADMAP-V1.md
@@ -113,7 +114,7 @@ jobs:
           set -euo pipefail
           git config user.name 'github-actions[bot]'
           git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
-          git add Cargo.toml Cargo.lock src .github/v1-badges-dev-result.md
+          git add Cargo.toml Cargo.lock src build.rs build_mode.rs .github/v1-badges-dev-result.md
           if git diff --cached --quiet; then
             printf 'Aucun changement à committer.\n'
             exit 0
@@ -254,12 +255,14 @@ jobs:
         shell: bash
         env:
           DEV_BRANCH: ${{ steps.metadata.outputs.branch }}
+          DEV_BASE_BRANCH: develop
           DEV_COMMIT: ${{ steps.metadata.outputs.commit }}
           DEV_STEM: ${{ steps.metadata.outputs.stem }}
         run: |
           set -euo pipefail
           docker run --rm \
             -e DEV_BRANCH \
+            -e DEV_BASE_BRANCH \
             -e DEV_COMMIT \
             -e DEV_STEM \
             -v "$PWD/feature-src:/work" \

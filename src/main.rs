@@ -1,4 +1,7 @@
 mod app;
+#[cfg(test)]
+#[path = "../build_mode.rs"]
+mod build_mode;
 mod audio;
 mod badges;
 mod capture;
@@ -28,6 +31,8 @@ use std::{
     time::Duration,
 };
 use storage::Storage;
+
+const TOTAL_EDIT_COMPILED: bool = matches!(option_env!("IWD_TOTAL_EDIT"), Some("1"));
 
 #[derive(Debug)]
 struct Config {
@@ -59,6 +64,16 @@ impl Config {
     where
         I: IntoIterator<Item = String>,
     {
+        Self::parse_with_total_edit(args, TOTAL_EDIT_COMPILED)
+    }
+
+    fn parse_with_total_edit<I>(
+        args: I,
+        total_edit_compiled: bool,
+    ) -> Result<Option<Self>, String>
+    where
+        I: IntoIterator<Item = String>,
+    {
         let mut config = Self::default();
         let mut args = args.into_iter();
         while let Some(argument) = args.next() {
@@ -72,7 +87,15 @@ impl Config {
                     config.window_backend = WindowBackend::parse(&value)?;
                 }
                 "--no-capture" => config.capture_enabled = false,
-                "--allow-total-edit" => config.allow_total_edit = true,
+                "--allow-total-edit" => {
+                    if !total_edit_compiled {
+                        return Err(
+                            "--allow-total-edit est réservé aux binaires compilés depuis develop ou feature/*"
+                                .into(),
+                        );
+                    }
+                    config.allow_total_edit = true;
+                }
                 "--data-dir" => {
                     let value = args
                         .next()
@@ -248,7 +271,7 @@ fn run() -> Result<(), Box<dyn Error>> {
         eprintln!("iWD Strike Counter : {warning}");
     }
 
-    let allow_total_edit = config.allow_total_edit;
+    let allow_total_edit = config.allow_total_edit && TOTAL_EDIT_COMPILED;
     let storage = Storage::new(config.data_dir, SystemKeyStore);
     let loaded = storage.load_or_create()?;
     let startup_warning = loaded.warning;
@@ -404,15 +427,22 @@ fn default_data_dir() -> PathBuf {
 
 fn print_help() {
     println!(
-        "iWD Strike Counter {} : build de développement Linux et Windows\n\n\
+        "iWD Strike Counter {} : Linux et Windows\n\n\
          Options :\n\
            --data-dir CHEMIN          Dossier de sauvegarde de test\n\
            --save-interval-secs N     Sauvegarde groupée, de 1 à 3600 s (défaut : 300, 5 min)\n\
-           --no-capture               Interface sans capture native\n\
-           --allow-total-edit         Saisie du total dans Options, avec --data-dir jetable\n\
-           -h, --help                 Affiche cette aide\n\n\
-         Mode test : utiliser un dossier neuf, jamais une copie de la sauvegarde réelle.\n\
-         La capture est suspendue pendant les Options en mode test.\n\
+           --no-capture               Interface sans capture native\n",
+        env!("CARGO_PKG_VERSION")
+    );
+    if TOTAL_EDIT_COMPILED {
+        println!(
+            "           --allow-total-edit         Saisie du total dans Options, avec --data-dir jetable\n\
+             Mode test : utiliser un dossier neuf, jamais une copie de la sauvegarde réelle.\n\
+             La capture est suspendue pendant les Options en mode test."
+        );
+    }
+    println!(
+        "           -h, --help                 Affiche cette aide\n\n\
          --data-dir isole les fichiers, pas les entrées du trousseau système.\n\n\
          Zones utiles : Normal 360 × 202 ; Compact 250 × 80 ; Paramètres 360 × 560.\n\
          Marges transparentes : 64 px par côté pour les ombres externes.\n\
@@ -420,8 +450,7 @@ fn print_help() {
          Ensemble Normal ouvert : zone utile 360 × 762, viewport 488 × 890.\n\
          Ensemble Compact ouvert : zone utile 360 × 640, viewport 488 × 768.\n\
          Cible graphique : OpenGL desktop 3.3 et GLSL 3.30 ou plus récents.\n\
-         La transparence, le positionnement et le toujours-au-dessus restent à valider sur machine.",
-        env!("CARGO_PKG_VERSION")
+         La transparence, le positionnement et le toujours-au-dessus restent à valider sur machine."
     );
     #[cfg(target_os = "linux")]
     println!(
@@ -431,7 +460,6 @@ fn print_help() {
          Wayland natif utilise des Options intégrées et ne garantit ni glissement ni toujours-au-dessus."
     );
 }
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -467,37 +495,60 @@ mod tests {
 
     #[test]
     fn total_edit_requires_an_explicit_directory_other_than_the_real_one() {
-        assert!(Config::parse(strings(&["--allow-total-edit"])).is_err());
+        assert!(Config::parse_with_total_edit(strings(&["--allow-total-edit"]), true).is_err());
 
         let disposable = env::temp_dir()
             .join("iwd-total-edit-config-test")
             .to_string_lossy()
             .into_owned();
-        let config = Config::parse(strings(&["--allow-total-edit", "--data-dir", &disposable]))
-            .unwrap()
-            .unwrap();
+        let config = Config::parse_with_total_edit(
+            strings(&["--allow-total-edit", "--data-dir", &disposable]),
+            true,
+        )
+        .unwrap()
+        .unwrap();
         assert!(config.allow_total_edit);
         assert!(config.data_dir_explicit);
         assert_eq!(config.data_dir, PathBuf::from(disposable.as_str()));
 
         let default = default_data_dir();
         let default_argument = default.to_string_lossy().into_owned();
-        assert!(Config::parse(strings(&[
-            "--allow-total-edit",
-            "--data-dir",
-            &default_argument,
-        ]))
+        assert!(Config::parse_with_total_edit(
+            strings(&[
+                "--allow-total-edit",
+                "--data-dir",
+                &default_argument,
+            ]),
+            true,
+        )
         .is_err());
         let alias = default
             .join("..")
             .join(default.file_name().expect("dossier par défaut nommé"));
         let alias_argument = alias.to_string_lossy().into_owned();
-        assert!(Config::parse(strings(&[
-            "--allow-total-edit",
-            "--data-dir",
-            &alias_argument,
-        ]))
+        assert!(Config::parse_with_total_edit(
+            strings(&[
+                "--allow-total-edit",
+                "--data-dir",
+                &alias_argument,
+            ]),
+            true,
+        )
         .is_err());
+    }
+
+    #[test]
+    fn total_edit_is_rejected_when_the_binary_is_not_a_development_build() {
+        let disposable = env::temp_dir()
+            .join("iwd-total-edit-release-test")
+            .to_string_lossy()
+            .into_owned();
+        let error = Config::parse_with_total_edit(
+            strings(&["--allow-total-edit", "--data-dir", &disposable]),
+            false,
+        )
+        .unwrap_err();
+        assert!(error.contains("réservé"));
     }
 
     #[test]

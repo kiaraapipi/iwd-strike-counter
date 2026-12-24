@@ -2,7 +2,7 @@ use crate::{
     audio::{AudioPlayer, DisabledAudio},
     badges::BadgeTextures,
     capture::CaptureHandle,
-    core::{badge_for_total, badge_index_for_total, BadgeRarity, SharedState},
+    core::{badge_for_total, badge_index_for_total, Badge, BadgeRarity, SharedState},
     fonts::font,
     message::{AppEvent, SaveCommand},
     rendering::{self, GlassRenderer},
@@ -43,10 +43,17 @@ const NORMAL_BADGE_SIZE: f32 = 128.0;
 const NORMAL_BADGE_MARGIN_X: f32 = 12.0;
 const NORMAL_BADGE_MARGIN_BOTTOM: f32 = 6.0;
 const NORMAL_BADGE_HEADER_HEIGHT: f32 = 38.0;
-const NORMAL_BADGE_COUNTER_HEIGHT: f32 = 30.0;
-const NORMAL_BADGE_TOTAL_HEIGHT: f32 = 20.0;
-const NORMAL_BADGE_TOTAL_FONT_SIZE: f32 = 18.0;
-const NORMAL_BADGE_CLICS_FONT_SIZE: f32 = 7.0;
+// 38 px d’en-tête + 30 px de réserve historique : le badge garde exactement
+// sa position validée pendant les transitions, mais le compteur passe à droite.
+const NORMAL_BADGE_TOP_OFFSET: f32 = 68.0;
+const NORMAL_BADGE_TOTAL_HEIGHT: f32 = 38.0;
+const NORMAL_BADGE_TOTAL_FONT_SIZE: f32 = 30.0;
+const NORMAL_BADGE_CLICS_HEIGHT: f32 = 12.0;
+const NORMAL_BADGE_CLICS_FONT_SIZE: f32 = 9.0;
+const NORMAL_BADGE_COUNTER_SECTION_GAP: f32 = 4.0;
+const NORMAL_BADGE_NAME_HEIGHT: f32 = 18.0;
+const NORMAL_BADGE_NAME_FONT_SIZE: f32 = 14.0;
+const NORMAL_BADGE_NAME_MIN_FONT_SIZE: f32 = 9.0;
 const NORMAL_BADGE_NAME_GAP: f32 = 12.0;
 const GEAR_TEETH: usize = 8;
 const GEAR_TOOTH_HALF_ANGLE: f32 = 0.20;
@@ -196,6 +203,7 @@ struct MainView<'a> {
     compact: bool,
     options_animation: f32,
     badge_animation: f32,
+    now: f64,
     native_wayland: bool,
 }
 
@@ -649,6 +657,7 @@ impl ClickerApp {
             compact: self.mode == DisplayMode::Compact,
             options_animation,
             badge_animation,
+            now,
             native_wayland: self.native_wayland,
         };
         let pulse = ((now * std::f32::consts::TAU as f64 / 1.15).sin() as f32 + 1.0) * 0.5;
@@ -815,14 +824,20 @@ impl eframe::App for ClickerApp {
             .badge_started_at
             .is_some_and(|started| now - started < BADGE_ANIMATION_SECONDS);
         let beacon_animating = self.cover_open && !self.confirming;
-        if !options_settled
+        let fast_animation = !options_settled
             || !mode_settled
             || (0.0..1.0).contains(&cover_linear)
             || (0.0..1.0).contains(&toggle_animation)
             || badge_animating
-            || beacon_animating
-        {
+            || beacon_animating;
+        let halo_animating = badge_for_total(self.total)
+            .is_some_and(|badge| badge.rarity != BadgeRarity::Classic);
+        if fast_animation {
             ctx.request_repaint_after(Duration::from_millis(16));
+        } else if halo_animating {
+            // Environ 30 images/s pour une lumière vivante, sans solliciter
+            // le GPU en continu pour les badges Classiques.
+            ctx.request_repaint_after(Duration::from_millis(33));
         }
     }
 
@@ -945,7 +960,8 @@ fn show_compact_counter(
             main_rect,
             rounding,
             rect,
-            badge.rarity,
+            badge,
+            view.now,
             view.badge_animation,
         );
     }
@@ -1022,7 +1038,8 @@ fn show_normal_counter(
                 main_rect,
                 rounding,
                 rect,
-                badge.rarity,
+                badge,
+                view.now,
                 view.badge_animation,
             );
         }
@@ -1060,36 +1077,36 @@ fn show_normal_counter(
         &mut actions.toggle_options,
     );
 
-    let counter_height = if has_badge {
-        NORMAL_BADGE_COUNTER_HEIGHT
-    } else {
-        86.0
-    };
-    let counter_rect = Rect::from_min_size(
-        Pos2::new(main_rect.left(), main_rect.top() + header_height),
-        Vec2::new(main_rect.width(), counter_height),
-    );
     let formatted = format_total(view.total);
-    if has_badge {
-        let total_rect = normal_badge_total_rect(counter_rect);
-        let font_size = fitted_font_size(
-            ui,
-            &formatted,
-            total_rect.width(),
-            NORMAL_BADGE_TOTAL_FONT_SIZE,
-        );
-        paint_fitted_total(ui, total_rect, &formatted, font_size);
-        paint_text(
-            ui,
-            normal_badge_clicks_center(counter_rect),
-            egui::Align2::CENTER_CENTER,
-            "CLICS",
-            NORMAL_BADGE_CLICS_FONT_SIZE,
-            900,
-            MUTED,
-            0.18,
-        );
+    if let Some(rect) = badge_rect {
+        // Le bloc total + CLICS est centré sur l’axe horizontal du badge.
+        // Le nom occupe une bande séparée tout en bas à droite.
+        let counter_rect = normal_badge_counter_rect(main_rect, rect);
+        if counter_rect.width() > 0.0 && counter_rect.height() > 0.0 {
+            let total_rect = normal_badge_total_rect(counter_rect);
+            let font_size = fitted_font_size(
+                ui,
+                &formatted,
+                total_rect.width(),
+                NORMAL_BADGE_TOTAL_FONT_SIZE,
+            );
+            paint_fitted_total(ui, total_rect, &formatted, font_size);
+            paint_text(
+                ui,
+                normal_badge_clicks_center(counter_rect),
+                egui::Align2::CENTER_CENTER,
+                "CLICS",
+                NORMAL_BADGE_CLICS_FONT_SIZE,
+                900,
+                MUTED,
+                0.18,
+            );
+        }
     } else {
+        let counter_rect = Rect::from_min_size(
+            Pos2::new(main_rect.left(), main_rect.top() + header_height),
+            Vec2::new(main_rect.width(), 86.0),
+        );
         let font_size = fitted_font_size(ui, &formatted, (main_rect.width() - 50.0).max(0.0), 52.0);
         let total_rect = Rect::from_min_size(
             Pos2::new(counter_rect.left() + 25.0, counter_rect.top() + 4.0),
@@ -1113,7 +1130,7 @@ fn show_normal_counter(
             Rect::from_min_size(
                 Pos2::new(
                     main_rect.left() + NORMAL_BADGE_MARGIN_X,
-                    main_rect.top() + NORMAL_BADGE_HEADER_HEIGHT + NORMAL_BADGE_COUNTER_HEIGHT,
+                    main_rect.top() + NORMAL_BADGE_TOP_OFFSET,
                 ),
                 Vec2::new(
                     (main_rect.width() - 2.0 * NORMAL_BADGE_MARGIN_X).max(0.0),
@@ -1155,26 +1172,56 @@ fn show_normal_counter(
     }
 }
 
+fn normal_badge_counter_rect(main_rect: Rect, badge_rect: Rect) -> Rect {
+    let left = badge_rect.right() + NORMAL_BADGE_NAME_GAP;
+    let right = main_rect.right() - NORMAL_BADGE_MARGIN_X;
+    let width = (right - left).max(0.0);
+    let top = main_rect.top() + NORMAL_BADGE_TOP_OFFSET;
+    let bottom = normal_badge_name_rect(main_rect, badge_rect).top() - 6.0;
+    let height = NORMAL_BADGE_TOTAL_HEIGHT
+        + NORMAL_BADGE_COUNTER_SECTION_GAP
+        + NORMAL_BADGE_CLICS_HEIGHT;
+    if width <= 0.0 || bottom - top < height {
+        return Rect::from_min_size(Pos2::new(left, top), Vec2::ZERO);
+    }
+    let center_y = badge_rect
+        .center()
+        .y
+        .clamp(top + height * 0.5, bottom - height * 0.5);
+    Rect::from_center_size(
+        Pos2::new(left + width * 0.5, center_y),
+        Vec2::new(width, height),
+    )
+}
+
 fn normal_badge_total_rect(counter_rect: Rect) -> Rect {
     Rect::from_min_size(
-        Pos2::new(counter_rect.left() + 25.0, counter_rect.top()),
-        Vec2::new(
-            (counter_rect.width() - 50.0).max(0.0),
-            NORMAL_BADGE_TOTAL_HEIGHT,
-        ),
+        counter_rect.min,
+        Vec2::new(counter_rect.width(), NORMAL_BADGE_TOTAL_HEIGHT),
     )
 }
 
 fn normal_badge_clicks_center(counter_rect: Rect) -> Pos2 {
-    Pos2::new(counter_rect.center().x, counter_rect.bottom() - 4.5)
+    Pos2::new(
+        counter_rect.center().x,
+        counter_rect.bottom() - NORMAL_BADGE_CLICS_HEIGHT * 0.5,
+    )
+}
+
+fn normal_badge_name_rect(main_rect: Rect, badge_rect: Rect) -> Rect {
+    let left = badge_rect.right() + NORMAL_BADGE_NAME_GAP;
+    let width = (main_rect.right() - NORMAL_BADGE_MARGIN_X - left).max(0.0);
+    let bottom = main_rect.bottom() - NORMAL_BADGE_MARGIN_BOTTOM;
+    let height = NORMAL_BADGE_NAME_HEIGHT.min((bottom - main_rect.top()).max(0.0));
+    Rect::from_min_size(
+        Pos2::new(left, bottom - height),
+        Vec2::new(width, height),
+    )
 }
 
 fn normal_badge_rect(main_rect: Rect) -> Rect {
-    let available_height = (main_rect.height()
-        - NORMAL_BADGE_HEADER_HEIGHT
-        - NORMAL_BADGE_COUNTER_HEIGHT
-        - NORMAL_BADGE_MARGIN_BOTTOM)
-        .max(0.0);
+    let available_height =
+        (main_rect.height() - NORMAL_BADGE_TOP_OFFSET - NORMAL_BADGE_MARGIN_BOTTOM).max(0.0);
     let available_width = (main_rect.width() - 2.0 * NORMAL_BADGE_MARGIN_X).max(0.0);
     let size = NORMAL_BADGE_SIZE.min(available_height).min(available_width);
     Rect::from_min_size(
@@ -2406,32 +2453,50 @@ fn paint_badge(ui: &mut egui::Ui, rect: Rect, texture: &egui::TextureHandle, ani
     );
 }
 
+fn normal_badge_name_preferred_font_size(badge_rect: Rect) -> Option<f32> {
+    let size_ratio = (badge_rect.width() / NORMAL_BADGE_SIZE).clamp(0.0, 1.0);
+    // Pendant la transition depuis Compact, ne pas afficher un grand nom
+    // à côté d’un badge encore minuscule. La taille finale reste bien 14 px.
+    if size_ratio < 0.25 {
+        return None;
+    }
+    Some(lerp(
+        NORMAL_BADGE_NAME_MIN_FONT_SIZE,
+        NORMAL_BADGE_NAME_FONT_SIZE,
+        size_ratio,
+    ))
+}
+
 fn paint_badge_name(
     ui: &mut egui::Ui,
     main_rect: Rect,
     badge_rect: Rect,
-    badge: &crate::core::Badge,
+    badge: &Badge,
     animation: f32,
 ) {
     let eased = badge_ease(animation);
-    let text_x = badge_rect.right() + NORMAL_BADGE_NAME_GAP;
-    let max_width = (main_rect.right() - NORMAL_BADGE_MARGIN_X - text_x).max(0.0);
-    if eased <= 0.0 || max_width <= 0.0 {
+    let name_rect = normal_badge_name_rect(main_rect, badge_rect);
+    let max_width = name_rect.width();
+    let Some(preferred_size) = normal_badge_name_preferred_font_size(badge_rect) else {
+        return;
+    };
+    if eased <= 0.0 || max_width <= 0.0 || name_rect.height() <= 0.0 {
         return;
     }
-    let size_ratio = (badge_rect.width() / NORMAL_BADGE_SIZE).clamp(0.0, 1.0);
-    let preferred_size = lerp(8.0, 20.0, size_ratio);
-    let font_size = fit_font_size(max_width, preferred_size, |size| {
-        measure_text(ui, badge.name, size, 800, -0.02).x
-    });
+    let font_size = fit_font_size_with_min(
+        max_width,
+        preferred_size,
+        NORMAL_BADGE_NAME_MIN_FONT_SIZE,
+        |size| measure_text(ui, badge.name, size, 800, -0.02).x,
+    );
     let color = match badge.rarity {
         BadgeRarity::Classic | BadgeRarity::UltraCollector => WHITE,
         BadgeRarity::Ultimate => PINK_LIGHT,
     };
     paint_text(
         ui,
-        Pos2::new(text_x, badge_rect.center().y),
-        egui::Align2::LEFT_CENTER,
+        Pos2::new(name_rect.left(), name_rect.bottom()),
+        egui::Align2::LEFT_BOTTOM,
         badge.name,
         font_size,
         800,
@@ -2440,34 +2505,116 @@ fn paint_badge_name(
     );
 }
 
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct HaloStyle {
+    color: Color32,
+    radius: f32,
+    strength: f32,
+    border_strength: f32,
+    drift: f32,
+    pulse: f32,
+    speed: f32,
+    phase_offset: f32,
+}
+
+fn halo_style(badge: &Badge) -> Option<HaloStyle> {
+    match badge.rarity {
+        BadgeRarity::Classic => None,
+        BadgeRarity::UltraCollector => {
+            // Hyoe (rang 12) est le plus discret ; chaque rang suivant
+            // augmente clairement le rayon, le cœur et le bord du halo.
+            let level = f32::from(badge.rank.saturating_sub(12).min(6));
+            Some(HaloStyle {
+                color: WHITE,
+                radius: 160.0 + 8.0 * level,
+                strength: 0.14 + 0.035 * level,
+                border_strength: 0.34 + 0.035 * level,
+                drift: 2.0 + 0.35 * level,
+                pulse: 0.08 + 0.01 * level,
+                speed: 0.42 + 0.035 * level,
+                phase_offset: level * 0.37,
+            })
+        }
+        BadgeRarity::Ultimate => Some(HaloStyle {
+            color: PINK,
+            radius: 320.0,
+            strength: 0.98,
+            border_strength: 0.98,
+            drift: 5.0,
+            pulse: 0.10,
+            speed: 0.72,
+            phase_offset: 0.0,
+        }),
+    }
+}
+
+fn halo_motion(style: HaloStyle, now: f64) -> (Vec2, f32) {
+    let phase = now as f32 * style.speed * std::f32::consts::TAU + style.phase_offset;
+    let offset = Vec2::new(
+        phase.sin() * style.drift,
+        (phase * 0.83 + 1.4).cos() * style.drift * 0.65,
+    );
+    let pulse = 1.0 + (phase * 1.37 + 0.6).sin() * style.pulse;
+    (offset, pulse)
+}
+
 fn paint_badge_halo(
     ui: &mut egui::Ui,
     main_rect: Rect,
     rounding: Rounding,
     badge_rect: Rect,
-    rarity: BadgeRarity,
+    badge: &Badge,
+    now: f64,
     animation: f32,
 ) {
-    let (color, radius, strength) = match rarity {
-        BadgeRarity::Classic => return,
-        BadgeRarity::UltraCollector => (WHITE, 170.0, 0.22),
-        BadgeRarity::Ultimate => (PINK, 230.0, 0.38),
+    let Some(style) = halo_style(badge) else {
+        return;
     };
     let eased = badge_ease(animation);
     if eased <= 0.0 || main_rect.width() <= 0.0 || main_rect.height() <= 0.0 {
         return;
     }
-    let center = badge_rect.center();
+    let (drift, pulse) = halo_motion(style, now);
+    let center = badge_rect.center() + drift;
+    let radius = style.radius * pulse;
+    let strength = (style.strength * pulse).clamp(0.0, 1.0);
     let points = rounded_rect_points(main_rect, rounding, 0.0);
     paint_gradient_points_around(ui.painter(), &points, center, |point| {
         let falloff = (1.0 - point.distance(center) / radius).clamp(0.0, 1.0);
-        color.gamma_multiply(strength * falloff * falloff * eased)
+        style
+            .color
+            .gamma_multiply((strength * falloff * falloff * eased).clamp(0.0, 1.0))
     });
+
+    // Le cœur Ultime ajoute une seconde lumière rose clair, très lumineuse,
+    // sans modifier les PNG ni les dimensions de la fenêtre.
+    if matches!(badge.rarity, BadgeRarity::Ultimate) {
+        paint_gradient_points_around(ui.painter(), &points, center, |point| {
+            let falloff = (1.0 - point.distance(center) / (radius * 0.72)).clamp(0.0, 1.0);
+            PINK_LIGHT.gamma_multiply(
+                (0.42 * pulse * falloff * falloff * eased).clamp(0.0, 1.0),
+            )
+        });
+    }
+
+    let border_color = if matches!(badge.rarity, BadgeRarity::Ultimate) {
+        PINK_LIGHT
+    } else {
+        style.color
+    };
+    let border_alpha = (style.border_strength * pulse * eased).clamp(0.0, 1.0);
     ui.painter().add(egui::Shape::Path(egui::epaint::PathShape {
         points,
         closed: true,
         fill: Color32::TRANSPARENT,
-        stroke: Stroke::new(1.0_f32, color.gamma_multiply(0.55 * eased)),
+        stroke: Stroke::new(
+            if matches!(badge.rarity, BadgeRarity::Ultimate) {
+                2.0
+            } else {
+                1.0
+            },
+            border_color.gamma_multiply(border_alpha),
+        ),
     }));
 }
 
@@ -2700,6 +2847,7 @@ fn fitted_font_size(ui: &egui::Ui, text: &str, max_width: f32, preferred_size: f
     })
 }
 
+#[cfg(test)]
 fn fit_font_size(max_width: f32, preferred_size: f32, width_at_size: impl Fn(f32) -> f32) -> f32 {
     fit_font_size_with_min(max_width, preferred_size, 12.0, width_at_size)
 }
@@ -3226,18 +3374,34 @@ mod tests {
         assert_eq!(badge_animation_key(500), 1);
         assert_eq!(badge_animation_key(999), 1);
         assert_eq!(badge_animation_key(1_000), 2);
-        assert_eq!(badge_animation_key(1_000_000), 19);
+        assert_eq!(badge_animation_key(999_999), 17);
+        assert_eq!(badge_animation_key(1_000_000), 18);
+        assert_eq!(badge_animation_key(1_999_999), 18);
+        assert_eq!(badge_animation_key(2_000_000), 19);
         assert_eq!(badge_animation_key(u64::MAX), 19);
     }
 
     #[test]
-    fn normal_badge_fits_below_the_compact_counter() {
+    fn normal_badge_layout_places_counter_on_badge_axis_and_name_at_bottom() {
         let main = Rect::from_min_size(Pos2::ZERO, NORMAL_SIZE);
         let badge = normal_badge_rect(main);
+        let counter = normal_badge_counter_rect(main, badge);
+        let name = normal_badge_name_rect(main, badge);
         assert_eq!(badge.min, Pos2::new(12.0, 68.0));
         assert_eq!(badge.max, Pos2::new(140.0, 196.0));
         assert_eq!(badge.size(), Vec2::splat(128.0));
         assert_eq!(main.bottom() - badge.bottom(), NORMAL_BADGE_MARGIN_BOTTOM);
+        assert_eq!(counter.center().y, badge.center().y);
+        assert!(counter.left() >= badge.right() + NORMAL_BADGE_NAME_GAP);
+        assert!(counter.right() <= main.right() - NORMAL_BADGE_MARGIN_X);
+        assert!(counter.bottom() <= name.top());
+        assert_eq!(name.bottom(), main.bottom() - NORMAL_BADGE_MARGIN_BOTTOM);
+        assert_eq!(name.height(), NORMAL_BADGE_NAME_HEIGHT);
+        assert_eq!(NORMAL_BADGE_NAME_FONT_SIZE, 14.0);
+        assert_eq!(NORMAL_BADGE_NAME_MIN_FONT_SIZE, 9.0);
+        assert_eq!(normal_badge_name_preferred_font_size(badge), Some(14.0));
+        let tiny_badge = Rect::from_min_size(Pos2::ZERO, Vec2::splat(12.0));
+        assert_eq!(normal_badge_name_preferred_font_size(tiny_badge), None);
     }
 
     #[test]
@@ -3250,43 +3414,114 @@ mod tests {
         };
         let _ = ctx.run(input, |ctx| {
             egui::CentralPanel::default().show(ctx, |ui| {
-                let counter = Rect::from_min_size(
-                    Pos2::new(0.0, NORMAL_BADGE_HEADER_HEIGHT),
-                    Vec2::new(NORMAL_SIZE.x, NORMAL_BADGE_COUNTER_HEIGHT),
-                );
-                let total_rect = normal_badge_total_rect(counter);
-                let formatted = format_total(1_000_000);
-                let font_size = fitted_font_size(
-                    ui,
-                    &formatted,
-                    total_rect.width(),
-                    NORMAL_BADGE_TOTAL_FONT_SIZE,
-                );
-                let total_size = measure_text(ui, &formatted, font_size, 900, -0.045);
-                let total_painted =
-                    egui::Align2::CENTER_CENTER.anchor_size(total_rect.center(), total_size);
-                let clicks_size =
-                    measure_text(ui, "CLICS", NORMAL_BADGE_CLICS_FONT_SIZE, 900, 0.18);
-                let clicks_painted = egui::Align2::CENTER_CENTER
-                    .anchor_size(normal_badge_clicks_center(counter), clicks_size);
-                assert!(
-                    total_size.x <= total_rect.width() + 0.01,
-                    "Total trop large : {total_size:?} dans {total_rect:?}"
-                );
-                assert!(
-                    total_painted.top() >= counter.top() - 1.0,
-                    "Total trop haut : {total_painted:?} dans {counter:?}"
-                );
-                assert!(
-                    total_painted.bottom() <= clicks_painted.top() + 0.01,
-                    "Chevauchement : total {total_painted:?}, CLICS {clicks_painted:?}"
-                );
-                assert!(
-                    clicks_painted.bottom() <= counter.bottom() + 0.01,
-                    "CLICS trop bas : {clicks_painted:?} dans {counter:?}"
-                );
+                let main = Rect::from_min_size(Pos2::ZERO, NORMAL_SIZE);
+                let badge = normal_badge_rect(main);
+                let counter = normal_badge_counter_rect(main, badge);
+                let name = normal_badge_name_rect(main, badge);
+                for total in [2_000_000, u64::MAX] {
+                    let total_rect = normal_badge_total_rect(counter);
+                    let formatted = format_total(total);
+                    let font_size = fitted_font_size(
+                        ui,
+                        &formatted,
+                        total_rect.width(),
+                        NORMAL_BADGE_TOTAL_FONT_SIZE,
+                    );
+                    let total_size = measure_text(ui, &formatted, font_size, 900, -0.045);
+                    let total_painted =
+                        egui::Align2::CENTER_CENTER.anchor_size(total_rect.center(), total_size);
+                    let clicks_size =
+                        measure_text(ui, "CLICS", NORMAL_BADGE_CLICS_FONT_SIZE, 900, 0.18);
+                    let clicks_painted = egui::Align2::CENTER_CENTER
+                        .anchor_size(normal_badge_clicks_center(counter), clicks_size);
+                    assert!(
+                        total_size.x <= total_rect.width() + 0.01,
+                        "Total trop large : {total_size:?} dans {total_rect:?}"
+                    );
+                    assert!(
+                        total_painted.top() >= counter.top() - 1.0,
+                        "Total trop haut : {total_painted:?} dans {counter:?}"
+                    );
+                    assert!(
+                        total_painted.bottom() <= clicks_painted.top() + 0.01,
+                        "Chevauchement : total {total_painted:?}, CLICS {clicks_painted:?}"
+                    );
+                    assert!(
+                        clicks_painted.bottom() <= counter.bottom() + 0.01,
+                        "CLICS trop bas : {clicks_painted:?} dans {counter:?}"
+                    );
+                    assert!(counter.bottom() <= name.top());
+                }
             });
         });
+    }
+
+    #[test]
+    fn every_badge_name_fits_the_small_bottom_strip_with_real_lato_metrics() {
+        let ctx = egui::Context::default();
+        crate::fonts::install(&ctx);
+        let input = egui::RawInput {
+            screen_rect: Some(Rect::from_min_size(Pos2::ZERO, Vec2::new(480.0, 320.0))),
+            ..Default::default()
+        };
+        let _ = ctx.run(input, |ctx| {
+            egui::CentralPanel::default().show(ctx, |ui| {
+                let main = Rect::from_min_size(Pos2::ZERO, NORMAL_SIZE);
+                let badge_rect = normal_badge_rect(main);
+                let name_rect = normal_badge_name_rect(main, badge_rect);
+                for badge in crate::core::BADGES.iter() {
+                    let font_size = fit_font_size_with_min(
+                        name_rect.width(),
+                        NORMAL_BADGE_NAME_FONT_SIZE,
+                        NORMAL_BADGE_NAME_MIN_FONT_SIZE,
+                        |size| measure_text(ui, badge.name, size, 800, -0.02).x,
+                    );
+                    let measured = measure_text(ui, badge.name, font_size, 800, -0.02);
+                    assert!(font_size <= NORMAL_BADGE_NAME_FONT_SIZE);
+                    assert!(font_size >= NORMAL_BADGE_NAME_MIN_FONT_SIZE);
+                    assert!(
+                        measured.x <= name_rect.width() + 0.01,
+                        "Nom trop large : {} {measured:?}",
+                        badge.name
+                    );
+                    let painted = egui::Align2::LEFT_BOTTOM.anchor_size(
+                        Pos2::new(name_rect.left(), name_rect.bottom()),
+                        measured,
+                    );
+                    assert!(painted.top() >= name_rect.top() - 1.0);
+                    assert!(painted.bottom() <= name_rect.bottom() + 0.01);
+                }
+            });
+        });
+    }
+
+    #[test]
+    fn ultra_collector_halos_are_progressive_and_alive() {
+        let styles = crate::core::BADGES[11..18]
+            .iter()
+            .map(|badge| halo_style(badge).expect("halo Ultra Collector"))
+            .collect::<Vec<_>>();
+        for pair in styles.windows(2) {
+            assert!(pair[1].strength > pair[0].strength);
+            assert!(pair[1].radius > pair[0].radius);
+            assert!(pair[1].border_strength > pair[0].border_strength);
+        }
+        let ultimate = halo_style(&crate::core::BADGES[18]).expect("halo Ultime");
+        assert!(ultimate.strength > styles[6].strength * 2.0);
+        assert!(ultimate.radius > styles[6].radius);
+        assert!(halo_style(&crate::core::BADGES[0]).is_none());
+
+        let style = styles[0];
+        let (first_offset, first_pulse) = halo_motion(style, 0.0);
+        let (second_offset, second_pulse) = halo_motion(style, 0.37);
+        let delta = first_offset - second_offset;
+        assert!(delta.x.abs() + delta.y.abs() > 0.001);
+        assert!((first_pulse - second_pulse).abs() > 0.0001);
+        for (offset, pulse) in [halo_motion(style, 0.0), halo_motion(style, 0.37)] {
+            assert!(offset.x.abs() <= style.drift + 0.001);
+            assert!(offset.y.abs() <= style.drift * 0.65 + 0.001);
+            assert!((pulse - 1.0).abs() <= style.pulse + 0.001);
+        }
     }
 
     #[test]
@@ -3300,11 +3535,14 @@ mod tests {
         let _ = ctx.run(input, |ctx| {
             egui::CentralPanel::default().show(ctx, |ui| {
                 let formatted = format_total(u64::MAX);
+                let main = Rect::from_min_size(Pos2::ZERO, NORMAL_SIZE);
+                let badge = normal_badge_rect(main);
+                let normal_counter = normal_badge_counter_rect(main, badge);
                 for (width, preferred) in [
                     (COMPACT_TEXT_WIDTH, 44.0),
                     (COMPACT_BADGE_TEXT_WIDTH, 44.0),
                     (NORMAL_SIZE.x - 50.0, 52.0),
-                    (NORMAL_SIZE.x - 50.0, NORMAL_BADGE_TOTAL_FONT_SIZE),
+                    (normal_counter.width(), NORMAL_BADGE_TOTAL_FONT_SIZE),
                 ] {
                     let font_size = fitted_font_size(ui, &formatted, width, preferred);
                     let measured = measure_text(ui, &formatted, font_size, 900, -0.045);

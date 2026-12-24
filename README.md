@@ -2,9 +2,9 @@
 
 ## Statut de `feature/badges`, V1 en développement
 
-Cette branche ajoute les **19 badges débloqués par paliers de clics**, avec les PNG **64 × 64** en Compact et **128 × 128** en Normal. Le palier 00 sous **500 clics** n’a aucun badge. Les rangs 12 à 18 ont un halo blanc diffus et le rang 19 un halo rose plus intense. Les dimensions validées de la v0.3 sont conservées.
+Cette branche ajoute les **19 badges débloqués par paliers de clics**, avec les PNG **64 × 64** en Compact et **128 × 128** en Normal. Le palier 00 sous **500 clics** n’a aucun badge. **Nyarace** se débloque à **1 000 000 clics** et **iWD Transcendance** à **2 000 000 clics**. Les rangs 12 à 18 ont un halo blanc animé dont la luminosité progresse de Hyoe à Nyarace ; le rang 19 ajoute une lumière rose très intense. Les dimensions validées de la v0.3 sont conservées.
 
-Un **mode test de préparation des totaux** permet de saisir directement un total dans Options pour essayer les badges et leur animation. Il est activé uniquement par `--allow-total-edit` avec un `--data-dir` explicite vers un dossier neuf et jetable. La capture y est suspendue pendant les Options ; hors mode test, le comportement de comptage reste inchangé.
+Un **mode test de préparation des totaux** permet de saisir directement un total dans Options pour essayer les badges et leur animation. Il est compilé uniquement pour `develop` et `feature/*`, puis activé par `--allow-total-edit` avec un `--data-dir` explicite vers un dossier neuf et jetable. Les binaires de `main`, de `release/*` ou sans branche éligible refusent l’option et ne l’affichent pas dans `--help`. La capture est suspendue pendant les Options en mode test ; hors mode test, le comportement de comptage reste inchangé.
 
 Le code et les tests unitaires ne constituent pas une validation interactive. La branche ne doit pas être fusionnée dans `develop` avant les essais et le feu vert explicite de l’utilisateur. Aucun déclencheur sonore n’est ajouté ici. Après validation et fusion des badges, `feature/soundDesign` sera rebasée sur le nouveau `develop` avant l’implémentation des sons.
 
@@ -45,10 +45,10 @@ Les éléments suivants sont implémentés et couverts par des tests unitaires l
 - Position initiale calculée pour conserver **16 px entre le compteur visible et les bords droit et inférieur de l’écran**. Les marges transparentes peuvent dépasser de l’écran.
 - Ouverture des paramètres uniquement par la roue dentée, sélecteur **Compact / Normal**, Reset dans les paramètres et aucun bouton `OPTIONS` additionnel.
 - Transitions écrites de **180 ms** pour le panneau et le mode, **160 ms** pour l’interrupteur et **360 ms** pour l’entrée du badge. Toutes les animations sont jouées même si le système demande une réduction des animations, conformément à l’arbitrage utilisateur.
-- **19 badges** sélectionnés selon le plus haut palier atteint, sans cycle ni retour au premier. En Normal, le PNG de **128 px** est sous le compteur et seul son nom figure à sa droite. Les rangs 12 à 18 ont un halo blanc diffus, le rang 19 un halo rose plus intense. La table complète est dans [assets/visuals/README.md](assets/visuals/README.md).
-- Mode test `--allow-total-edit` : champ numérique strict dans le bas des Options, application par bouton ou Entrée, sauvegarde immédiate sérialisée avec les autres écritures, message de succès ou d’erreur dans le panneau et animation lors d’un changement de badge. Les contrôles de Reset, de mode et de fermeture sont verrouillés pendant l’écriture. Les totaux jusqu’à `u64::MAX` sont acceptés et leur police est ajustée sans modifier les dimensions v0.3.
+- **19 badges** sélectionnés selon le plus haut palier atteint, sans cycle ni retour au premier. En Normal, le PNG de **128 px** reste à gauche, le bloc **total + `CLICS`** est à droite et centré sur l’axe horizontal du badge, et le nom utilise une police plus petite dans une bande tout en bas à droite. Les rangs 12 à 18 ont un halo blanc animé, progressif de Hyoe à Nyarace ; le rang 19 a un double halo rose très lumineux. La table complète est dans [assets/visuals/README.md](assets/visuals/README.md).
+- Mode test `--allow-total-edit`, réservé à la compilation depuis `develop` ou `feature/*` : champ numérique strict dans le bas des Options, application par bouton ou Entrée, sauvegarde immédiate sérialisée avec les autres écritures, message de succès ou d’erreur dans le panneau et animation lors d’un changement de badge. Les contrôles de Reset, de mode et de fermeture sont verrouillés pendant l’écriture. Les totaux jusqu’à `u64::MAX` sont acceptés et leur police est ajustée sans modifier les dimensions v0.3. La politique de branche est partagée par `build.rs` et `build_mode.rs`, et les packagings de release vérifient le refus effectif de l’option.
 - Paliers logiques de **1 000** et **10 000 clics** conservés. `DisabledAudio` ne joue toujours aucun son.
-- Toujours-au-dessus **désactivé au lancement**, avec commutation pendant la session et resynchronisation du niveau natif à la configuration initiale. La première activation doit suffire, mais son effet réel reste à tester sous X11, XWayland, Wayland, Windows et en jeu.
+- Toujours-au-dessus **désactivé au lancement**, avec commutation pendant la session et resynchronisation du niveau natif à la configuration initiale. La première activation doit suffire, mais son effet réel reste à tester sous X11, XWayland, Wayland, Windows et en jeu. `WindowLevel::AlwaysOnTop` ne garantit pas le passage au-dessus d’un jeu en **plein écran exclusif** : le cas BG3 doit être distingué du mode borderless et n’est pas déclaré corrigé.
 - Reset protégé par un couvercle en verre, deux charnières et le bouton **open here** de **104 × 32 px**. Le rendu candidat utilise une rotation 3D de **0 à 105°**, une perspective de **900**, une durée de **700 ms**, la courbe `cubic-bezier(.2,.8,.2,1)` et un flou de **3 px**.
 - Ouverture du couvercle avec illumination rouge et gyrophare. Le bouton Reset ouvre ensuite une confirmation dans la même fenêtre, avec flou candidat de **7 px** et saisie de la valeur courante exacte.
 - Hors mode test, capture suspendue uniquement pendant cette confirmation sensible, puis reprise après annulation ou traitement du Reset. Les clics continuent dans les autres parties des Options. En mode test, elle est également suspendue pendant toute l’ouverture des Options.
@@ -65,6 +65,7 @@ Autres limites conservées :
 
 - pas de branchement à chaud des souris sous Linux : les périphériques sont énumérés au démarrage ;
 - sous Wayland natif, le glissement et le positionnement natif ne sont pas garantis, et le toujours-au-dessus peut dépendre d’une règle KWin `keepAbove` ;
+- aucun overlay système spécifique à BG3 n’est implémenté : un plein écran exclusif peut rester au-dessus du widget malgré l’option, tandis qu’un mode borderless offre une piste de test différente ;
 - la position initiale du compteur visible, le DPI, les écrans multiples, la transparence des marges, leur comportement de clic et le comportement près des bords restent à mesurer ;
 - aucun son n’est joué à ce jalon ;
 - les cibles **RSS ≤ 40 Mo** et **CPU ≤ 0,5 %** ne sont pas déclarées atteintes sans mesures sur les machines cibles ;
@@ -140,7 +141,7 @@ Options :
 --data-dir CHEMIN          utilise un autre dossier de sauvegarde
 --save-interval-secs N     intervalle de 1 à 3600 secondes, défaut 300
 --no-capture               désactive la capture native
---allow-total-edit         saisit le total dans Options, avec --data-dir jetable
+--allow-total-edit         builds develop/feature/* seulement, avec --data-dir jetable
 --window-backend auto|x11|wayland
                            backend graphique sous Linux, défaut auto
 -h, --help                 affiche l’aide
@@ -150,7 +151,9 @@ Options :
 
 ### Mode test des totaux et des badges
 
-Depuis le dossier extrait, créer un dossier neuf puis lancer avec la capture :
+Cette option n’existe que dans les binaires compilés depuis `develop` ou `feature/*`. Sur `main` et `release/*`, elle est absente de l’aide et son utilisation est refusée, même avec un `--data-dir`. Le packaging vérifie ces deux comportements.
+
+Depuis le dossier extrait d’un build de développement éligible, créer un dossier neuf puis lancer avec la capture :
 
 ```bash
 TEST_DIR="$(mktemp -d /tmp/iwd-badges-admin.XXXXXX)"
@@ -160,7 +163,7 @@ TEST_DIR="$(mktemp -d /tmp/iwd-badges-admin.XXXXXX)"
   --allow-total-edit
 ```
 
-Dans **Options**, saisir le total dans le champ **Mode test** en bas du panneau, puis cliquer sur **Appliquer** ou appuyer sur **Entrée**. Le badge correspondant et son animation apparaissent directement lorsque le palier change. La capture est suspendue pendant les Options : les fermer, puis cliquer dans le compteur pour reprendre le comptage. Pour vérifier un seuil, saisir **499**, fermer les Options et effectuer un clic pour atteindre **500**.
+Dans **Options**, saisir le total dans le champ **Mode test** en bas du panneau, puis cliquer sur **Appliquer** ou appuyer sur **Entrée**. Le badge correspondant et son animation apparaissent directement lorsque le palier change. La capture est suspendue pendant les Options : les fermer, puis cliquer dans le compteur pour reprendre le comptage. Pour vérifier un seuil, saisir **499**, fermer les Options et effectuer un clic pour atteindre **500**. Reproduire aussi **999 999 → 1 000 000** pour Nyarace et **1 999 999 → 2 000 000** pour iWD Transcendance.
 
 Conserver `TEST_DIR` et relancer la même commande avec cette même valeur pour vérifier la persistance après fermeture. Pour un nouveau scénario isolé, recréer un dossier avec `mktemp -d`.
 
@@ -232,10 +235,12 @@ src/app.rs                IHM Compact/Normal, Options, Reset et mode test
 src/rendering.rs          diagnostic OpenGL, shaders, verre et rotation 3D
 src/audio.rs              point d’extension audio, actuellement silencieux
 src/main.rs               configuration, viewport et assemblage
+build.rs                  détection de branche et constante de compilation du mode test
+build_mode.rs             allowlist partagée develop et feature/*
 ```
 
 ## 6. Prochaine étape
 
-Exécuter [tests/ACCEPTATION-V1-BADGES.md](tests/ACCEPTATION-V1-BADGES.md) sur la tête exacte de `feature/badges`, en consignant séparément Linux et Windows. Vérifier notamment les 19 seuils, le mode test et sa persistance, les grands totals, les halos sur GPU, les transitions, la reprise de capture et le Reset. Toute ouverture de PR vers `develop` attend la validation interactive et l’autorisation explicite de l’utilisateur. Après fusion des badges, rebaser `feature/soundDesign` sur le nouveau `develop` avant de coder les deux déclencheurs sonores.
+Exécuter [tests/ACCEPTATION-V1-BADGES.md](tests/ACCEPTATION-V1-BADGES.md) sur la tête exacte de `feature/badges`, en consignant séparément Linux et Windows. Vérifier notamment les 19 seuils, la nouvelle disposition Normal, le mode test et sa persistance, les grands totals, les halos animés et progressifs sur GPU, le verrou de compilation, les transitions, la reprise de capture et le Reset. Toute ouverture de PR vers `develop` attend la validation interactive et l’autorisation explicite de l’utilisateur. Après fusion des badges, rebaser `feature/soundDesign` sur le nouveau `develop` avant de coder les deux déclencheurs sonores.
 
 La règle de version reste **0.1, 0.2, 0.3, etc.** La version **1.0** ne sera créée que sur demande explicite après de nombreux essais.

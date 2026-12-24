@@ -140,15 +140,18 @@ pub static BADGES: [Badge; 19] = [
     },
     Badge {
         rank: 18,
-        threshold: 750_000,
+        // Le nom du PNG reste un identifiant historique figé ; le seuil
+        // logique ci-dessous fait foi pour le déblocage.
+        threshold: 1_000_000,
         name: "Nyarace",
         filename: "iWD_18_0750000_Nyarace.png",
         rarity: BadgeRarity::UltraCollector,
     },
     Badge {
         rank: 19,
-        threshold: 1_000_000,
+        threshold: 2_000_000,
         name: "iWD Transcendance",
+        // Ne pas renommer ce fichier : les 38 PNG originaux sont inchangés.
         filename: "iWD_19_1000000_iWD_Transcendance.png",
         rarity: BadgeRarity::Ultimate,
     },
@@ -361,7 +364,10 @@ mod tests {
                 assert!(BADGES[index - 1].threshold < badge.threshold);
             }
         }
-        assert_eq!(badge_index_for_total(1_000_000), Some(18));
+        assert_eq!(badge_index_for_total(999_999), Some(16));
+        assert_eq!(badge_index_for_total(1_000_000), Some(17));
+        assert_eq!(badge_index_for_total(1_999_999), Some(17));
+        assert_eq!(badge_index_for_total(2_000_000), Some(18));
         assert_eq!(badge_index_for_total(u64::MAX), Some(18));
         assert_eq!(badge_for_total(u64::MAX).unwrap().name, "iWD Transcendance");
     }
