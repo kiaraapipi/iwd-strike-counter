@@ -1,0 +1,39 @@
+name: Rangement temporaire des sons iWD
+
+on:
+  push:
+    branches:
+      - 'feature/soundDesign'
+    paths:
+      - '.github/workflows/move-iwd-sounds.yml'
+
+permissions:
+  contents: write
+
+jobs:
+  move-sounds:
+    name: Deplacer les sons sans les reencoder
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out feature/soundDesign
+        uses: actions/checkout@v4
+        with:
+          ref: feature/soundDesign
+          persist-credentials: true
+
+      - name: Deplace et verifie les fichiers binaires
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD:assets/homm3-levelup.wav)" = "e726a9414ddfdf64e51afde10a5a41d44839e8f4"
+          test "$(git rev-parse HEAD:assets/softer-danger-alarm.mp3)" = "27d3f1f0d208673ed8be6ddee69a35821ad2974e"
+          git mv assets/homm3-levelup.wav assets/sounds/homm3-levelup.wav
+          git mv assets/softer-danger-alarm.mp3 assets/sounds/softer-danger-alarm.mp3
+          test "$(git rev-parse :assets/sounds/homm3-levelup.wav)" = "e726a9414ddfdf64e51afde10a5a41d44839e8f4"
+          test "$(git rev-parse :assets/sounds/softer-danger-alarm.mp3)" = "27d3f1f0d208673ed8be6ddee69a35821ad2974e"
+          git rm .github/workflows/move-iwd-sounds.yml
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git diff --cached --stat
+          git commit -m "chore: ranger les sons dans assets/sounds [skip ci]"
+          git push origin HEAD:feature/soundDesign
