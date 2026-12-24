@@ -52,6 +52,8 @@ bash scripts/build-bazzite.sh
 ## C. Capture evdev et continuité du comptage
 
 - [ ] La règle udev est installée avec le script fourni, la souris reconnectée et la session Plasma rouverte.
+- [ ] Le terminal journalise chaque nœud capturé. Si aucun clic n’est compté, relever le message exact d’ouverture refusée et les propriétés `udevadm` de la souris avant de conclure à un défaut applicatif.
+- [ ] Un nœud qui expose `BTN_LEFT` ou `BTN_RIGHT` sans axes `REL_X`/`REL_Y` ou `ABS_X`/`ABS_Y` sur le même nœud est bien capturé.
 - [ ] Un appui gauche ajoute exactement 1.
 - [ ] Un appui droit ajoute exactement 1 au même total.
 - [ ] Le relâchement n’ajoute rien.
@@ -143,7 +145,8 @@ Pour éviter des milliers de clics manuels, utiliser un jeu de données de test 
 - [ ] Plusieurs ouvertures, fermetures et changements de mode rapides ne font ni dériver ni bloquer le compteur.
 - [ ] Près du bord supérieur et sur un second écran, la position réelle, les marges hors écran et le clipping sont consignés.
 - [ ] Les coins arrondis et la transparence sont contrôlés sans rectangle noir ou blanc résiduel.
-- [ ] **Toujours-au-dessus est testé dès le lancement**, sans désactiver puis réactiver l’option.
+- [ ] **Toujours-au-dessus est désactivé au lancement** : l’interrupteur et l’effet natif initial sont consignés séparément.
+- [ ] **La première activation suffit**, sans cycle préalable désactivation/réactivation ; l’état visuel et l’effet natif réel sont consignés séparément.
 - [ ] Après décochage puis recochage, l’état visuel et l’effet natif réel sont consignés séparément.
 - [ ] Sous Wayland natif, l’effet de toute règle KWin `keepAbove` est testé séparément. Aucune réussite n’est déduite du seul interrupteur.
 - [ ] Le comportement est consigné avec un jeu fenêtré, borderless et plein écran lorsque ces modes sont disponibles.

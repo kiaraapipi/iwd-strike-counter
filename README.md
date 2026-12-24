@@ -2,7 +2,7 @@
 
 ## Statut de `feature/v0.3-ui`
 
-Cette branche part du `develop` intégré au commit `cc59805265e27a7ae419842c365ca90ee69d70fd`, après la fusion de `release/0.2` par la [PR #18](https://github.com/kiaraapipi/iwd-strike-counter/pull/18). Elle porte le développement v0.3 dans la [PR #19](https://github.com/kiaraapipi/iwd-strike-counter/pull/19), qui reste en **draft** tant que les arbitrages et validations ne sont pas terminés.
+Cette branche part du `develop` intégré au commit `cc59805265e27a7ae419842c365ca90ee69d70fd`, après la fusion de `release/0.2` par la [PR #18](https://github.com/kiaraapipi/iwd-strike-counter/pull/18). Elle porte le développement v0.3 dans la [PR #19](https://github.com/kiaraapipi/iwd-strike-counter/pull/19). Le 2026-12-24, l’utilisateur a validé le rendu général tout en demandant trois corrections : capture Linux, dessin de la roue et toujours-au-dessus désactivé au démarrage. Après les cinq checks verts sur la nouvelle tête, il a autorisé la fusion dans `develop` et la création de `release/0.3` pour un second test. La publication finale sur `main` attendra son feu vert.
 
 Le choix de rendu est **Rust + OpenGL**, avec `eframe`, `egui`, `glow` et des callbacks de peinture. La cible est **OpenGL desktop 3.3 / GLSL 3.30 ou plus récent**, sur des PC de 2020 ou plus récents sous Linux et Windows. Ce n’est pas une promesse de compatibilité avec toutes les cartes graphiques : le contexte et les versions exposées dépendent du GPU, du pilote et du système. Le diagnostic de démarrage affiche les versions, le vendeur et le renderer, puis refuse explicitement un contexte insuffisant avant de démarrer la capture et la sauvegarde. Références : [registre Khronos OpenGL](https://registry.khronos.org/OpenGL/index_gl.php), [implémentations OpenGL documentées par Microsoft](https://learn.microsoft.com/en-us/windows/win32/opengl/generic-implementation-and-hardware-implementations), [pilotes et rendu Mesa](https://docs.mesa3d.org/).
 
@@ -16,7 +16,7 @@ Sur cette branche de fonctionnalité, `Cargo.toml` conserve **0.2.0** et `PACKAG
 
 La cible de compilation reste **Rust 1.75**. Le `Cargo.lock` de l’application est commité et les checks Linux/Windows utilisent `--locked`, avec des jobs dédiés à Rust **1.75.0** en plus des jobs stables. La compatibilité Rust 1.75 n’est déclarée que lorsque ces jobs sont verts sur la tête exacte ; leurs résultats sont consignés dans la PR #19 plutôt que recopiés ici, où ils deviendraient obsolètes à chaque commit.
 
-La préparation de `release/0.3` est **suspendue** tant que les corrections demandées ne sont pas terminées. Il faut d’abord obtenir les cinq checks verts sur la nouvelle tête exacte et exécuter la validation visuelle prioritaire sur Bazzite avec X11/XWayland, puis demander une nouvelle décision explicite. Aucune fusion de la PR #19, création de `release/0.3` ou fusion vers `main` n’est effectuée dans l’état actuel. Si une release est ensuite autorisée, elle partira du nouveau `develop` et portera **0.3.0**, **0.3**, `RELEASE-NOTES-0.3.md`, le packaging et uniquement les correctifs de release. Les essais Windows et les mesures restent obligatoires avant de déclarer la candidate validée.
+Après les corrections du 2026-12-24, la fusion de la PR #19 dans `develop` et la création de `release/0.3` sont autorisées **uniquement après les cinq checks verts sur la nouvelle tête exacte**. La release partira du nouveau `develop` et portera **0.3.0**, **0.3**, `RELEASE-NOTES-0.3.md`, le packaging et uniquement les correctifs de release. Elle servira au second test utilisateur des trois corrections. Aucune fusion vers `main`, aucun tag et aucune publication finale ne sont autorisés avant le feu vert explicite suivant ce test. Les essais Windows et les mesures restent obligatoires avant de déclarer la candidate validée.
 
 La CI publie des ZIP de release uniquement pour une PR dont la branche source commence par `release/`. Pour une PR dont la branche source commence par `feature/`, le job Linux stable construit également, après ses checks, une archive de développement dans un conteneur **Fedora 45**, à partir du **commit exact de la branche** et non du commit temporaire de fusion. Le nom de l’artefact contient la branche et le commit. L’archive contient `DEV-BUILD.txt`, ses sommes SHA-256 et les licences, et reste explicitement **non validée** : sa construction ne prouve ni la compatibilité du PC cible, ni la fidélité visuelle, ni la capture ou les ressources. Elle se télécharge depuis le run GitHub Actions, sans compilation locale. Sur toute PR, les jobs Linux et Windows stables exécutent aussi un test réel de création et de vérification de ZIP temporaires, avec leurs SHA-256, les licences Lato et `METADATA.pb`, afin de détecter les erreurs de packaging avant la release.
 
@@ -24,11 +24,11 @@ La CI publie des ZIP de release uniquement pour une PR dont la branche source co
 
 Les éléments suivants sont implémentés et couverts par des tests unitaires lorsque cela est possible. **Leur présence dans le code ne constitue pas une validation interactive.**
 
-- Capture Linux `evdev` en lecture passive et capture Windows `WH_MOUSE_LL`, avec un total commun pour les boutons gauche et droit.
+- Capture Linux `evdev` en lecture passive et capture Windows `WH_MOUSE_LL`, avec un total commun pour les boutons gauche et droit. Sous Linux, les nœuds déclarant `BTN_LEFT` ou `BTN_RIGHT` sont capturés même sans axes de déplacement sur le même nœud ; les ouvertures refusées et les captures actives sont journalisées pour distinguer défaut applicatif et permissions.
 - Comptage dans les threads de capture, indépendant de la boucle graphique. Le comptage continue pendant les Options et les changements de mode.
 - Double-clic compté comme deux appuis. Les clics injectés Windows sont filtrés par les indicateurs du hook. Sous Linux, la limite `evdev` reste documentée : aucun filtrage fiable des clics injectés n’est déclaré.
 - Nom visible **iWD Strike Counter** et signature **iWD!**, sans renommer les identifiants techniques, chemins, clés, binaires ou sauvegardes.
-- Quatre fichiers **Lato 400/700/800/900** embarqués, chiffres tabulaires et replis **650→700, 750→800, 850→900, 950→900**. Roue, Power et coche sont des créations vectorielles originales, sans reprise des assets **nucleo-sharp** ; la coche vectorielle évite le glyphe **✓ U+2713**, absent de Lato.
+- Quatre fichiers **Lato 400/700/800/900** embarqués, chiffres tabulaires et replis **650→700, 750→800, 850→900, 950→900**. Roue, Power et coche sont des créations vectorielles originales, sans reprise des assets **nucleo-sharp**. La roue conserve **38 px**, avec huit dents et une couronne épaisse sans rayons de gouvernail ; son nouveau rendu reste à valider visuellement. La coche vectorielle évite le glyphe **✓ U+2713**, absent de Lato.
 - Zones utiles : mode Normal **360 × 202 px**, mode Compact **250 × 80 px**, paramètres **360 × 560 px**, dans la même viewport native.
 - Marges transparentes de **64 px par côté** pour les ombres : viewports natives **488 × 330** en Normal fermé, **378 × 208** en Compact fermé, **488 × 890** en Normal ouvert et **488 × 768** en Compact ouvert.
 - En Compact, total et roue de **38 px** alignés horizontalement, sans libellé `CLICS` ni graphisme. Le panneau centré déborde de **55 px** de chaque côté dans la zone utile et le compteur visible reste ancré.
@@ -37,7 +37,7 @@ Les éléments suivants sont implémentés et couverts par des tests unitaires l
 - Transitions écrites de **180 ms** pour le panneau et le mode, **160 ms** pour l’interrupteur et **360 ms** pour l’entrée du graphisme. Toutes les animations sont jouées même si le système demande une réduction des animations, conformément à l’arbitrage utilisateur.
 - Dix représentations abstraites sous le compteur en Normal uniquement : Béret, Counter Spell, Pince de defuse, Stubba, Épée, FAMAS, Logo I Will Deny, Patch iWD, San Paro et Delicia. Le cycle change toutes les **2 000 clics** et revient au premier après le dixième.
 - Paliers logiques de **1 000** et **10 000 clics** conservés. `DisabledAudio` ne joue toujours aucun son.
-- Toujours-au-dessus demandé dès le lancement, avec commutation pendant la session. Son effet réel reste à tester sous X11, XWayland, Wayland, Windows et en jeu.
+- Toujours-au-dessus **désactivé au lancement**, avec commutation pendant la session et resynchronisation du niveau natif à la configuration initiale. La première activation doit suffire, mais son effet réel reste à tester sous X11, XWayland, Wayland, Windows et en jeu.
 - Reset protégé par un couvercle en verre, deux charnières et le bouton **open here** de **104 × 32 px**. Le rendu candidat utilise une rotation 3D de **0 à 105°**, une perspective de **900**, une durée de **700 ms**, la courbe `cubic-bezier(.2,.8,.2,1)` et un flou de **3 px**.
 - Ouverture du couvercle avec illumination rouge et gyrophare. Le bouton Reset ouvre ensuite une confirmation dans la même fenêtre, avec flou candidat de **7 px** et saisie de la valeur courante exacte.
 - Capture suspendue uniquement pendant cette confirmation sensible, puis reprise après annulation ou traitement du Reset. Les clics continuent dans les autres parties des Options.
@@ -156,7 +156,7 @@ Le script demande confirmation, installe la règle avec `sudo`, recharge udev et
 1. Reconnecter la souris.
 2. Fermer puis rouvrir la session Plasma.
 3. Lancer `./target/release/iwd-clicker-counter` sans `--no-capture`.
-4. Vérifier qu’aucun message « Aucune souris accessible » ne reste affiché.
+4. Lancer depuis un terminal et relever les lignes `capture passive active sur …`. Si aucun clic n’est compté, conserver le message exact affiché et dans le terminal : il distingue désormais les nœuds sans boutons des ouvertures refusées.
 
 Pour inspecter un périphérique :
 
@@ -203,6 +203,6 @@ src/main.rs               configuration, viewport et assemblage
 
 ## 6. Prochaine étape
 
-Terminer les corrections demandées, obtenir les cinq checks verts, y compris Rust 1.75 avec `--locked`, sur la nouvelle tête exacte, puis exécuter la validation visuelle prioritaire sur Bazzite avec X11/XWayland. Demander ensuite une nouvelle décision explicite avant toute intégration dans `develop` ou préparation de `release/0.3`. Exécuter les protocoles restants et mesurer les ressources avant de déclarer une candidate validée. Toute fusion vers `main` reste soumise à une validation interactive séparée.
+Obtenir les cinq checks verts, y compris Rust 1.75 avec `--locked`, sur la nouvelle tête exacte de `feature/v0.3-ui`, puis effectuer la fusion dans `develop` et préparer `release/0.3` comme autorisé le 2026-12-24. Le second test devra vérifier la capture physique et ses journaux, le nouveau dessin de la roue, le toujours-au-dessus éteint au lancement puis sa première activation. Exécuter les protocoles restants et mesurer les ressources avant de déclarer une candidate validée. Toute fusion vers `main` reste soumise au feu vert explicite après ce second test.
 
 La règle de version reste **0.1, 0.2, 0.3, etc.** La version **1.0** ne sera créée que sur demande explicite après de nombreux essais.

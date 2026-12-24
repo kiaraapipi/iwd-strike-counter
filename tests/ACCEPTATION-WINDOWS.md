@@ -100,7 +100,8 @@ L’outil d’injection, le compte de test et le protocole seront approuvés sé
 - [ ] Le panneau reste attaché au-dessus, sans écart et sans déplacer le compteur pendant les transitions.
 - [ ] Plusieurs ouvertures, fermetures et changements de mode rapides ne provoquent ni dérive, ni scintillement, ni blocage.
 - [ ] Près du bord supérieur et sur un second écran, la position réelle, les marges hors écran et le clipping sont consignés.
-- [ ] **Toujours-au-dessus est testé dès le lancement**, sans cycle préalable de l’option.
+- [ ] **Toujours-au-dessus est désactivé au lancement** : l’interrupteur et l’effet natif initial sont consignés séparément.
+- [ ] **La première activation suffit**, sans cycle préalable de l’option ; l’état visuel et l’effet réel sont consignés séparément.
 - [ ] Après décochage puis recochage, l’état visuel et l’effet réel sont consignés séparément.
 - [ ] Le comportement avec une autre application et avec un jeu fenêtré, borderless et plein écran est consigné sans garantie préalable.
 - [ ] Le focus initial et la performance du hook sont consignés.

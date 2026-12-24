@@ -4,7 +4,7 @@
 
 - `main` contient toujours la candidate `0.1.0-test.1` au commit `c3c40ff54e87f481cbe2fca0c63f0b8afb035eb3`. La PR #17 de `release/0.2` vers `main` reste ouverte en draft et n’est pas fusionnée.
 - `develop` est au commit `cc59805265e27a7ae419842c365ca90ee69d70fd`, après l’intégration de `release/0.2` par la PR #18.
-- `feature/v0.3-ui` est créée depuis ce `develop`. La PR #19 vers `develop` porte l’implémentation Rust/OpenGL et reste en draft. Elle ne doit pas être confondue avec une release.
+- `feature/v0.3-ui` est créée depuis ce `develop`. La PR #19 vers `develop` porte l’implémentation Rust/OpenGL et reste en draft jusqu’aux checks de sa nouvelle tête. Elle ne doit pas être confondue avec une release.
 - Linux et Windows sont requis. Les checks automatisés ne valident ni la capture interactive, ni le GPU physique, ni le déplacement, ni la transparence, ni l’animation, ni le toujours-au-dessus, ni les ressources. Les preuves historiques 0.2 restent dans `tests/VALIDATION-IHM-ATTACHED.md`, `tests/VALIDATION-RELEASE-0.2.md` et `tests/VALIDATION-BUGFIX-0.2.md`.
 
 ## MSRV et dépendances
@@ -19,6 +19,7 @@
 - Compter les deux clics d’un double-clic, sans compter les relâchements.
 - Sous Windows, le backend ignore les clics portant `LLMHF_INJECTED` ou `LLMHF_LOWER_IL_INJECTED`, ainsi que les données de hook absentes.
 - Sous Linux, la politique « ignorer les injectés » n’est pas implémentée : `evdev` ne fournit pas d’indicateur par événement équivalent et un périphérique `uinput` peut déclarer un bus USB. Cette limite est acceptée et documentée, sans affirmation de filtrage fiable.
+- Les nœuds `event*` sont ouverts explicitement pour ne pas masquer les erreurs d’accès que `evdev::enumerate()` ignore. Un nœud déclarant `BTN_LEFT` ou `BTN_RIGHT` est capturé même si ses axes de déplacement sont exposés sur un autre nœud. Les captures actives et les ouvertures refusées sont journalisées dans le terminal ; les claviers restent exclus par la règle udev et aucun `EVIOCGRAB` n’est utilisé.
 - Sous Windows, les deux appuis d’un double-clic sont comptés via deux notifications `DOWN`. Les messages `DBLCLK` ne sont pas ajoutés, afin d’éviter un double comptage du second appui. La séquence réelle reste à valider pour garantir exactement +2.
 
 ## Politique de sauvegarde
@@ -54,7 +55,7 @@ La candidate `0.1.0-test.1` a été validée par l’utilisateur pour une premi�
 
 La candidate `0.2` a été intégrée dans `develop` par la PR #18. Sa PR #17 vers `main` reste ouverte en draft pendant les validations interactives. L’ancienne PR `0.1.0-test.2` demeure distincte et ses preuves ne sont pas reprises.
 
-La v0.3 est en développement sur `feature/v0.3-ui`. La préparation de `release/0.3` est **suspendue** tant que les corrections demandées ne sont pas terminées. Il faut d’abord pousser ces corrections, obtenir les cinq checks verts sur la tête exacte et exécuter la validation visuelle prioritaire sur Bazzite avec X11/XWayland. Aucune fusion de la PR #19, création de `release/0.3` ou fusion vers `main` n’est effectuée dans l’état actuel ; une nouvelle décision explicite de l’utilisateur sera demandée après ces étapes. Les protocoles Windows et les mesures RSS/CPU resteront obligatoires avant de déclarer une candidate validée.
+La v0.3 est en développement sur `feature/v0.3-ui`. Le 2026-12-24, l’utilisateur a validé le rendu général et demandé les corrections de capture Linux, de roue et de toujours-au-dessus désactivé au démarrage. Il a explicitement autorisé la fusion de la PR #19 dans `develop` puis la création de `release/0.3` après les cinq checks verts sur la nouvelle tête, afin de faire un second test. Cette autorisation ne vaut pas validation interactive des corrections et ne permet ni fusion vers `main`, ni tag, ni publication finale avant son feu vert. Les protocoles Windows et les mesures RSS/CPU resteront obligatoires avant de déclarer une candidate validée.
 
 Pour les prochaines versions, la règle utilisateur est **0.1, 0.2, etc.** : premier chiffre pour le majeur, second pour le mineur incrémenté à chaque test. **1.0** sera créée uniquement sur demande explicite après de nombreux essais. Les anciennes candidates ne sont pas renumérotées.
 

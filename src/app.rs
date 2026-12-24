@@ -26,12 +26,19 @@ pub const SETTINGS_SIZE: Vec2 = Vec2::new(360.0, 560.0);
 // et 60 px vers le bas. Une marge uniforme de 64 px couvre ces trois cas.
 pub const SHADOW_MARGIN: f32 = 64.0;
 pub const SCREEN_MARGIN: f32 = 16.0;
+pub const DEFAULT_ALWAYS_ON_TOP: bool = false;
 
 pub fn with_shadow_margins(size: Vec2) -> Vec2 {
     size + Vec2::splat(SHADOW_MARGIN * 2.0)
 }
 
+pub fn default_window_level() -> WindowLevel {
+    window_level(DEFAULT_ALWAYS_ON_TOP)
+}
+
 pub const GEAR_SIZE: f32 = 38.0;
+const GEAR_TEETH: usize = 8;
+const GEAR_TOOTH_HALF_ANGLE: f32 = 0.20;
 const OPEN_HERE_SIZE: Vec2 = Vec2::new(104.0, 32.0);
 const HINGE_SCREW_OFFSETS: [f32; 2] = [9.5, 32.5];
 const HINGE_SCREW_CENTER_Y: f32 = 8.5;
@@ -266,7 +273,7 @@ impl ClickerApp {
             native_wayland,
             show_options: false,
             mode: DisplayMode::Normal,
-            always_on_top: true,
+            always_on_top: DEFAULT_ALWAYS_ON_TOP,
             applied_layout: None,
             main_anchor: None,
             last_options_target: false,
@@ -396,6 +403,9 @@ impl ClickerApp {
         ctx.send_viewport_cmd(ViewportCommand::MaxInnerSize(with_shadow_margins(
             Vec2::new(NORMAL_SIZE.x, NORMAL_SIZE.y + SETTINGS_SIZE.y),
         )));
+        // Synchroniser le niveau natif après la création de la viewport évite
+        // de conserver un état visuel différent du niveau réellement appliqué.
+        ctx.send_viewport_cmd(ViewportCommand::WindowLevel(window_level(self.always_on_top)));
         self.viewport_configured = true;
     }
 
@@ -2262,35 +2272,26 @@ fn rounded_rect_points(rect: Rect, rounding: Rounding, angle: f32) -> Vec<Pos2> 
 }
 
 fn paint_gear(painter: &egui::Painter, center: Pos2, radius: f32, color: Color32, angle: f32) {
-    // Roue iWD originale : six dents trapézoïdales, six rayons et double moyeu.
-    // Elle ne reprend ni les contours ni les assets de nucleo-sharp.
-    const TEETH: usize = 6;
-    for index in 0..TEETH {
-        let tooth_angle = angle + index as f32 * std::f32::consts::TAU / TEETH as f32;
-        let half_tooth = 0.22;
-        let points = vec![
-            polar(center, radius * 0.60, tooth_angle - half_tooth),
-            polar(center, radius * 0.94, tooth_angle - half_tooth * 0.72),
-            polar(center, radius, tooth_angle - half_tooth * 0.42),
-            polar(center, radius, tooth_angle + half_tooth * 0.42),
-            polar(center, radius * 0.94, tooth_angle + half_tooth * 0.72),
-            polar(center, radius * 0.60, tooth_angle + half_tooth),
-        ];
-        painter.add(egui::Shape::convex_polygon(points, color, Stroke::NONE));
+    // Huit dents courtes autour d'une couronne épaisse : sans rayons ni double
+    // moyeu, la silhouette reste une roue dentée plutôt qu'un gouvernail.
+    painter.circle_stroke(center, radius * 0.58, Stroke::new(radius * 0.34, color));
+    for index in 0..GEAR_TEETH {
+        let tooth_angle = angle + index as f32 * std::f32::consts::TAU / GEAR_TEETH as f32;
+        painter.add(egui::Shape::convex_polygon(
+            gear_tooth_points(center, radius, tooth_angle).to_vec(),
+            color,
+            Stroke::NONE,
+        ));
     }
-    painter.circle_stroke(center, radius * 0.63, Stroke::new(1.8_f32, color));
-    for index in 0..TEETH {
-        let spoke_angle = angle + index as f32 * std::f32::consts::TAU / TEETH as f32;
-        painter.line_segment(
-            [
-                polar(center, radius * 0.25, spoke_angle),
-                polar(center, radius * 0.56, spoke_angle),
-            ],
-            Stroke::new(2.0_f32, color),
-        );
-    }
-    painter.circle_stroke(center, radius * 0.25, Stroke::new(2.0_f32, color));
-    painter.circle_filled(center, radius * 0.08, color);
+}
+
+fn gear_tooth_points(center: Pos2, radius: f32, angle: f32) -> [Pos2; 4] {
+    [
+        polar(center, radius * 0.70, angle - GEAR_TOOTH_HALF_ANGLE),
+        polar(center, radius, angle - GEAR_TOOTH_HALF_ANGLE * 0.60),
+        polar(center, radius, angle + GEAR_TOOTH_HALF_ANGLE * 0.60),
+        polar(center, radius * 0.70, angle + GEAR_TOOTH_HALF_ANGLE),
+    ]
 }
 
 fn paint_power_icon(painter: &egui::Painter, center: Pos2, radius: f32, color: Color32) {
@@ -2900,9 +2901,27 @@ mod tests {
     }
 
     #[test]
+    fn always_on_top_is_disabled_by_default() {
+        assert!(!DEFAULT_ALWAYS_ON_TOP);
+        assert_eq!(default_window_level(), WindowLevel::Normal);
+    }
+
+    #[test]
     fn always_on_top_maps_to_the_native_window_level() {
         assert_eq!(window_level(true), WindowLevel::AlwaysOnTop);
         assert_eq!(window_level(false), WindowLevel::Normal);
+    }
+
+    #[test]
+    fn gear_teeth_are_eight_compact_radial_shapes() {
+        assert_eq!(GEAR_TEETH, 8);
+        for index in 0..GEAR_TEETH {
+            let angle = index as f32 * std::f32::consts::TAU / GEAR_TEETH as f32;
+            for point in gear_tooth_points(Pos2::ZERO, 10.0, angle) {
+                let radius = (point.x * point.x + point.y * point.y).sqrt();
+                assert!((radius - 7.0).abs() < 0.001 || (radius - 10.0).abs() < 0.001);
+            }
+        }
     }
 
     #[test]

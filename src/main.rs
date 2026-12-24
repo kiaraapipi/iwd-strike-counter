@@ -9,10 +9,12 @@ mod rendering;
 mod saver;
 mod storage;
 
-use app::{with_shadow_margins, ClickerApp, COMPACT_SIZE, NORMAL_SIZE, SETTINGS_SIZE};
+use app::{
+    default_window_level, with_shadow_margins, ClickerApp, COMPACT_SIZE, NORMAL_SIZE, SETTINGS_SIZE,
+};
 use capture::spawn_capture;
 use core::SharedState;
-use eframe::egui::{viewport::WindowLevel, Vec2};
+use eframe::egui::Vec2;
 use keystore::SystemKeyStore;
 use rendering::{GlassRenderer, GraphicsErrorApp};
 use saver::spawn_saver;
@@ -219,7 +221,7 @@ fn run() -> Result<(), Box<dyn Error>> {
         .with_decorations(false)
         .with_resizable(false)
         .with_transparent(true)
-        .with_window_level(WindowLevel::AlwaysOnTop)
+        .with_window_level(default_window_level())
         .with_active(false);
     let native_options = eframe::NativeOptions {
         viewport,

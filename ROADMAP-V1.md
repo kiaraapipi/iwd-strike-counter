@@ -33,12 +33,12 @@ Ces points décrivent le code présent, pas leur validation sur machine :
 - couvercle OpenGL, quatre shaders GLSL 3.30, flou à 17 échantillons en deux passes, rotation 3D, gyrophare et confirmation du Reset ;
 - hauteur du formulaire calculée à partir des textes Lato, avec largeur maximale de 300 px ;
 - suspension de la capture pendant la confirmation sensible uniquement ;
-- nom visible, toujours-au-dessus demandé au lancement et diagnostic OpenGL 3.3 / GLSL 3.30 ;
+- nom visible, toujours-au-dessus **désactivé au lancement** sur demande utilisateur du 2026-12-24 et diagnostic OpenGL 3.3 / GLSL 3.30 ;
 - conservation de la capture, du stockage chiffré, des sauvegardes à 300 secondes et des paliers logiques 1 000/10 000.
 
 ## Arbitrages utilisateur enregistrés
 
-- Corriger les écarts avant toute release, sans fusion de la PR #19 ni création de `release/0.3` dans l’état actuel.
+- Le 2026-12-24, valider le rendu général tout en demandant trois corrections : capture Linux, roue moins proche d’un gouvernail et toujours-au-dessus désactivé au démarrage. Après les cinq checks verts, l’utilisateur autorise la fusion dans `develop` et `release/0.3` pour un second test, pas la publication finale sur `main`.
 - Ajouter des marges transparentes plutôt que recadrer les ombres. L’implémentation retient **64 px par côté**, au-delà des débordements mesurés de 42 px latéralement, 56 px vers le haut et 60 px vers le bas.
 - Privilégier **X11/XWayland** pour les tests Bazzite, puis tester Wayland natif séparément.
 - Figer les dix graphismes abstraits actuels pour la v0.3.
@@ -62,7 +62,7 @@ La tête exacte de la PR #19 doit obtenir les checks **Format**, **Linux stable*
 
 ## Validations interactives restant à exécuter
 
-- [ ] Corrections comparées interactivement à la maquette sur Bazzite avec X11/XWayland, puis nouvelle décision de release demandée.
+- [ ] Corrections de capture, de roue et de toujours-au-dessus comparées interactivement sur Bazzite avec X11/XWayland lors du second test de `release/0.3`.
 - [ ] Diagnostic OpenGL, GPU, pilote, compositeur, DPI et backend réel consignés.
 - [ ] Dimensions utiles et natives, marges de 64 px, transparence, absence de clipping, ancrage, glissement et écrans multiples validés.
 - [ ] Comportement de clic des marges transparentes consigné, sans interception invisible non arbitrée.
@@ -71,26 +71,24 @@ La tête exacte de la PR #19 doit obtenir les checks **Format**, **Linux stable*
 - [ ] Couvercle, charnières, gyrophare, Reset incorrect, annulation et Reset réussi validés.
 - [ ] Toutes les animations observées même avec le réglage système de réduction des animations.
 - [ ] Persistance, copie de récupération, nouvelle époque et suppression de l’ancienne clé validées.
-- [ ] Toujours-au-dessus testé dès le lancement, après commutation et avec d’autres fenêtres ou jeux.
+- [ ] Toujours-au-dessus vérifié désactivé au lancement, puis testé dès sa première activation et avec d’autres fenêtres ou jeux.
 - [ ] Mémoire maximale et CPU moyen mesurés au repos, pendant le comptage et pendant les animations.
 - [ ] Cibles **RSS ≤ 40 Mo** et **CPU ≤ 0,5 %** comparées aux mesures, sans présomption de réussite.
 - [ ] Protocole Windows interactif exécuté avant de déclarer Windows validé.
 
 Les protocoles détaillés sont [tests/ACCEPTATION-LINUX.md](tests/ACCEPTATION-LINUX.md) et [tests/ACCEPTATION-WINDOWS.md](tests/ACCEPTATION-WINDOWS.md).
 
-## Porte de préparation de `release/0.3`, actuellement fermée
+## Chemin autorisé pour `release/0.3` le 2026-12-24
 
-Les corrections demandées doivent d’abord être terminées, les cinq checks verts obtenus sur la nouvelle tête exacte et la validation visuelle prioritaire exécutée sur Bazzite avec X11/XWayland. **Aucune fusion de la PR #19, création de `release/0.3` ou fusion vers `main` n’est effectuée dans l’état actuel.** Une nouvelle décision explicite de l’utilisateur sera demandée après ces étapes.
+L’utilisateur a explicitement autorisé l’intégration puis une candidate de second test après les corrections de capture, de roue et de toujours-au-dessus. Le chemin GitFlow est :
 
-Si une release est ensuite autorisée, le chemin GitFlow sera :
-
-1. nouvelle autorisation, checks verts avec Rust 1.75 et `--locked`, et revue de `feature/v0.3-ui` ;
+1. corrections sur `feature/v0.3-ui`, cinq checks verts avec Rust 1.75 et `--locked`, puis revue de la tête exacte ;
 2. fusion de la PR #19 dans `develop` ;
 3. création de `release/0.3` depuis le nouveau `develop` ;
 4. sur cette release uniquement : **0.3.0**, `PACKAGE_VERSION` **0.3**, notes de version, packaging et correctifs de release ;
-5. ZIP versionnés et SHA-256 produits par la CI, puis essais interactifs restants et mesures avant de déclarer la candidate validée.
+5. ZIP versionnés et SHA-256 produits par la CI, puis second essai interactif des trois corrections et mesures restantes.
 
-Aucune fonctionnalité ne doit être déplacée sur `release/*`, et aucun ZIP de test ne doit être présenté comme validé depuis la seule branche de fonctionnalité. Toute fusion vers `main` demande une validation interactive séparée.
+Cette autorisation ne déclare aucune correction validée sur machine. Aucune fonctionnalité ne doit être déplacée sur `release/*`. Toute fusion vers `main`, tout tag et toute publication finale demandent le feu vert explicite de l’utilisateur après le second test.
 
 ## Limites transverses conservées
 
