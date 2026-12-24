@@ -7,11 +7,18 @@ on:
       - develop
       - 'release/*'
   pull_request:
+    types: [opened, synchronize, reopened, ready_for_review, labeled]
     branches:
       - main
       - develop
       - 'release/*'
   workflow_dispatch:
+    inputs:
+      package_dev:
+        description: 'Construire le ZIP Fedora sur une branche feature/*'
+        required: false
+        type: boolean
+        default: false
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
@@ -22,59 +29,53 @@ permissions:
   pull-requests: write
 
 jobs:
-  format:
-    name: Format Rust
-    runs-on: ubuntu-latest
-    steps:
-      - name: Check out the repository
-        uses: actions/checkout@v4
-      - name: Install Rustfmt
-        run: |
-          rustup toolchain install stable --profile minimal
-          rustup component add rustfmt --toolchain stable
-          rustup default stable
-      - name: Check formatting
-        id: checks
-        continue-on-error: true
-        shell: bash
-        run: |
-          set -o pipefail
-          cargo fmt --all -- --check 2>&1 | tee "$RUNNER_TEMP/checks.log"
-      - name: Comment failure log on PR
-        if: always() && steps.checks.outcome == 'failure' && github.event_name == 'pull_request'
-        shell: bash
-        env:
-          GH_TOKEN: ${{ github.token }}
-          PR_NUMBER: ${{ github.event.pull_request.number }}
-          JOB_LABEL: Format Rust
-        run: |
-          {
-            printf '### Rapport CI : %s\n\n' "$JOB_LABEL"
-            printf '```text\n'
-            if [ -f "$RUNNER_TEMP/checks.log" ]; then
-              tail -c 55000 "$RUNNER_TEMP/checks.log" | sed 's/```/[code]/g'
-            else
-              printf 'Journal non disponible.\n'
-            fi
-            printf '\n```\n'
-          } > "$RUNNER_TEMP/ci-comment.md"
-          gh pr comment "$PR_NUMBER" --repo "$GITHUB_REPOSITORY" --body-file "$RUNNER_TEMP/ci-comment.md"
-      - name: Mark job as failed
-        if: always() && steps.checks.outcome == 'failure'
-        shell: bash
-        run: exit 1
-
   linux:
     name: Linux (stable)
+    if: >-
+      github.event_name != 'pull_request' || github.event.pull_request.draft == false
     runs-on: ubuntu-latest
+    timeout-minutes: 60
     steps:
       - name: Check out the repository
         uses: actions/checkout@v4
       - name: Install Rust components
         run: |
           rustup toolchain install stable --profile minimal
-          rustup component add clippy --toolchain stable
+          rustup component add clippy rustfmt --toolchain stable
           rustup default stable
+      - name: Cache Cargo dependencies and build outputs
+        uses: Swatinem/rust-cache@v2
+      - name: Check formatting
+        id: format_checks
+        continue-on-error: true
+        shell: bash
+        run: |
+          set -o pipefail
+          cargo fmt --all -- --check 2>&1 | tee "$RUNNER_TEMP/format-checks.log"
+      - name: Comment formatting failure log on PR
+        if: always() && steps.format_checks.outcome == 'failure' && github.event_name == 'pull_request'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+        run: |
+          {
+            echo '### Rapport CI : Format Rust'
+            echo
+            echo '```text'
+            if [ -f "$RUNNER_TEMP/format-checks.log" ]; then
+              tail -c 55000 "$RUNNER_TEMP/format-checks.log" | sed 's/```/[code]/g'
+            else
+              echo 'Journal non disponible.'
+            fi
+            echo
+            echo '```'
+          } > "$RUNNER_TEMP/format-comment.md"
+          gh pr comment "$PR_NUMBER" --repo "$GITHUB_REPOSITORY" --body-file "$RUNNER_TEMP/format-comment.md"
+      - name: Mark formatting step as failed
+        if: always() && steps.format_checks.outcome == 'failure'
+        shell: bash
+        run: exit 1
       - name: Install native build dependencies
         run: |
           sudo apt-get update
@@ -85,6 +86,8 @@ jobs:
           python3 -m py_compile scripts/package_test_release.py scripts/check_render_shaders.py scripts/check_msrv_metadata.py
           bash -n scripts/build-bazzite.sh scripts/build-feature-fedora.sh scripts/measure-process.sh scripts/install-input-access.sh scripts/uninstall-input-access.sh
       - name: Smoke-test Linux test packaging
+        if: >-
+          (github.event_name != 'pull_request' || github.event.pull_request.draft == false) && (github.event_name != 'pull_request' || github.base_ref == 'main' || startsWith(github.event.pull_request.head.ref, 'release/'))
         shell: bash
         run: |
           set -euo pipefail
@@ -103,7 +106,7 @@ jobs:
             --output-dir "$RUNNER_TEMP/package-dev-smoke" \
             --package-stem iwd-strike-counter-dev-smoke-linux-fedora45-x86_64 \
             --notes "$RUNNER_TEMP/DEV-BUILD.txt"
-      - name: Run Linux checks
+      - name: Run Linux tests and Clippy
         id: checks
         continue-on-error: true
         shell: bash
@@ -111,19 +114,24 @@ jobs:
           set -o pipefail
           {
             cargo test --all-targets --locked &&
-            cargo clippy --all-targets --locked -- -D warnings &&
-            cargo build --release --locked
+            cargo clippy --all-targets --locked -- -D warnings
           } 2>&1 | tee "$RUNNER_TEMP/checks.log"
+      - name: Build Linux release
+        id: release_build
+        if: >-
+          (github.event_name != 'pull_request' || github.event.pull_request.draft == false) && (github.event_name != 'pull_request' || github.base_ref == 'main' || startsWith(github.event.pull_request.head.ref, 'release/')) &&
+          steps.checks.outcome == 'success'
+        shell: bash
+        run: cargo build --release --locked
       - name: Prepare Fedora development package metadata
         id: dev_metadata
         if: >-
-          github.event_name == 'pull_request' &&
-          startsWith(github.event.pull_request.head.ref, 'feature/') &&
+          ((github.event_name == 'pull_request' && startsWith(github.event.pull_request.head.ref, 'feature/') && contains(github.event.pull_request.labels.*.name, 'build-dev')) || (github.event_name == 'workflow_dispatch' && inputs.package_dev && startsWith(github.ref_name, 'feature/'))) &&
           steps.checks.outcome == 'success'
         shell: bash
         env:
-          DEV_BRANCH: ${{ github.event.pull_request.head.ref }}
-          DEV_COMMIT: ${{ github.event.pull_request.head.sha }}
+          DEV_BRANCH: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.ref || github.ref_name }}
+          DEV_COMMIT: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.sha || github.sha }}
         run: |
           set -euo pipefail
           slug=$(printf '%s' "$DEV_BRANCH" | sed -E 's/[^A-Za-z0-9.+-]+/-/g; s/^-+//; s/-+$//')
@@ -134,24 +142,22 @@ jobs:
           echo "stem=$stem" >> "$GITHUB_OUTPUT"
       - name: Check out exact feature head for Fedora development package
         if: >-
-          github.event_name == 'pull_request' &&
-          startsWith(github.event.pull_request.head.ref, 'feature/') &&
+          ((github.event_name == 'pull_request' && startsWith(github.event.pull_request.head.ref, 'feature/') && contains(github.event.pull_request.labels.*.name, 'build-dev')) || (github.event_name == 'workflow_dispatch' && inputs.package_dev && startsWith(github.ref_name, 'feature/'))) &&
           steps.dev_metadata.outcome == 'success'
         uses: actions/checkout@v4
         with:
-          ref: ${{ github.event.pull_request.head.sha }}
+          ref: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.sha || github.sha }}
           path: feature-src
       - name: Build and package Fedora 45 development ZIP
         id: package_dev
         continue-on-error: true
         if: >-
-          github.event_name == 'pull_request' &&
-          startsWith(github.event.pull_request.head.ref, 'feature/') &&
+          ((github.event_name == 'pull_request' && startsWith(github.event.pull_request.head.ref, 'feature/') && contains(github.event.pull_request.labels.*.name, 'build-dev')) || (github.event_name == 'workflow_dispatch' && inputs.package_dev && startsWith(github.ref_name, 'feature/'))) &&
           steps.dev_metadata.outcome == 'success'
         shell: bash
         env:
-          DEV_BRANCH: ${{ github.event.pull_request.head.ref }}
-          DEV_COMMIT: ${{ github.event.pull_request.head.sha }}
+          DEV_BRANCH: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.ref || github.ref_name }}
+          DEV_COMMIT: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.sha || github.sha }}
           DEV_STEM: ${{ steps.dev_metadata.outputs.stem }}
         run: |
           set -euo pipefail
@@ -166,8 +172,7 @@ jobs:
             2>&1 | tee "$RUNNER_TEMP/package-dev.log"
       - name: Upload Fedora 45 development ZIP
         if: >-
-          github.event_name == 'pull_request' &&
-          startsWith(github.event.pull_request.head.ref, 'feature/') &&
+          ((github.event_name == 'pull_request' && startsWith(github.event.pull_request.head.ref, 'feature/') && contains(github.event.pull_request.labels.*.name, 'build-dev')) || (github.event_name == 'workflow_dispatch' && inputs.package_dev && startsWith(github.ref_name, 'feature/'))) &&
           steps.package_dev.outcome == 'success'
         uses: actions/upload-artifact@v4
         with:
@@ -176,7 +181,7 @@ jobs:
             feature-src/dist/${{ steps.dev_metadata.outputs.stem }}.zip
             feature-src/dist/${{ steps.dev_metadata.outputs.stem }}.zip.sha256
           if-no-files-found: error
-          retention-days: 30
+          retention-days: 7
       - name: Comment Fedora development failure log on PR
         if: >-
           always() &&
@@ -207,7 +212,8 @@ jobs:
         if: >-
           github.event_name == 'pull_request' &&
           startsWith(github.event.pull_request.head.ref, 'release/') &&
-          steps.checks.outcome == 'success'
+          steps.checks.outcome == 'success' &&
+          steps.release_build.outcome == 'success'
         shell: bash
         run: |
           set -euo pipefail
@@ -268,7 +274,10 @@ jobs:
 
   windows:
     name: Windows (stable)
+    if: >-
+      github.event_name != 'pull_request' || github.event.pull_request.draft == false
     runs-on: windows-latest
+    timeout-minutes: 45
     steps:
       - name: Check out the repository
         uses: actions/checkout@v4
@@ -277,6 +286,8 @@ jobs:
           rustup toolchain install stable --profile minimal
           rustup component add clippy --toolchain stable
           rustup default stable
+      - name: Cache Cargo dependencies and build outputs
+        uses: Swatinem/rust-cache@v2
       - name: Check shader extraction and Gaussian weights
         run: |
           python3 scripts/check_render_shaders.py --skip-glslang
@@ -289,6 +300,8 @@ jobs:
           [System.Management.Automation.Language.Parser]::ParseFile((Resolve-Path './scripts/measure-process.ps1'), [ref]$tokens, [ref]$errors) > $null
           if ($errors.Count -gt 0) { $errors | Format-List; exit 1 }
       - name: Smoke-test Windows test packaging
+        if: >-
+          (github.event_name != 'pull_request' || github.event.pull_request.draft == false) && (github.event_name != 'pull_request' || github.base_ref == 'main' || startsWith(github.event.pull_request.head.ref, 'release/'))
         shell: bash
         run: |
           set -euo pipefail
@@ -298,7 +311,7 @@ jobs:
             --platform windows \
             --binary Cargo.toml \
             --output-dir "$RUNNER_TEMP/package-smoke"
-      - name: Run Windows checks
+      - name: Run Windows tests and Clippy
         id: checks
         continue-on-error: true
         shell: bash
@@ -306,15 +319,22 @@ jobs:
           set -o pipefail
           {
             cargo test --all-targets --locked &&
-            cargo clippy --all-targets --locked -- -D warnings &&
-            cargo build --release --locked
+            cargo clippy --all-targets --locked -- -D warnings
           } 2>&1 | tee "$RUNNER_TEMP/checks.log"
+      - name: Build Windows release
+        id: release_build
+        if: >-
+          (github.event_name != 'pull_request' || github.event.pull_request.draft == false) && (github.event_name != 'pull_request' || github.base_ref == 'main' || startsWith(github.event.pull_request.head.ref, 'release/')) &&
+          steps.checks.outcome == 'success'
+        shell: bash
+        run: cargo build --release --locked
       - name: Package Windows test release
         id: package
         if: >-
           github.event_name == 'pull_request' &&
           startsWith(github.event.pull_request.head.ref, 'release/') &&
-          steps.checks.outcome == 'success'
+          steps.checks.outcome == 'success' &&
+          steps.release_build.outcome == 'success'
         shell: bash
         run: |
           set -euo pipefail
@@ -375,12 +395,17 @@ jobs:
 
   msrv-linux:
     name: Linux (Rust 1.75)
+    if: >-
+      (github.event_name != 'pull_request' || github.event.pull_request.draft == false) && (github.event_name != 'pull_request' || github.base_ref == 'main' || startsWith(github.event.pull_request.head.ref, 'release/'))
     runs-on: ubuntu-latest
+    timeout-minutes: 60
     steps:
       - name: Check out the repository
         uses: actions/checkout@v4
       - name: Install Rust 1.75.0
         uses: dtolnay/rust-toolchain@1.75.0
+      - name: Cache Cargo dependencies and build outputs
+        uses: Swatinem/rust-cache@v2
       - name: Install native build dependencies
         run: |
           sudo apt-get update
@@ -423,12 +448,17 @@ jobs:
 
   msrv-windows:
     name: Windows (Rust 1.75)
+    if: >-
+      (github.event_name != 'pull_request' || github.event.pull_request.draft == false) && (github.event_name != 'pull_request' || github.base_ref == 'main' || startsWith(github.event.pull_request.head.ref, 'release/'))
     runs-on: windows-latest
+    timeout-minutes: 45
     steps:
       - name: Check out the repository
         uses: actions/checkout@v4
       - name: Install Rust 1.75.0
         uses: dtolnay/rust-toolchain@1.75.0
+      - name: Cache Cargo dependencies and build outputs
+        uses: Swatinem/rust-cache@v2
       - name: Run Rust 1.75 checks
         id: checks
         continue-on-error: true
