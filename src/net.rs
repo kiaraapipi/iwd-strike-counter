@@ -118,11 +118,32 @@ fn decode_name(packet: &[u8], mut offset: usize) -> Result<(String, usize), NetE
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Record {
-    A { name: String, addr: Ipv4Addr, ttl: u32 },
-    Ptr { name: String, target: String, ttl: u32 },
-    Srv { name: String, port: u16, target: String, ttl: u32 },
-    Txt { name: String, entries: Vec<String>, ttl: u32 },
-    Other { name: String, record_type: u16, ttl: u32 },
+    A {
+        name: String,
+        addr: Ipv4Addr,
+        ttl: u32,
+    },
+    Ptr {
+        name: String,
+        target: String,
+        ttl: u32,
+    },
+    Srv {
+        name: String,
+        port: u16,
+        target: String,
+        ttl: u32,
+    },
+    Txt {
+        name: String,
+        entries: Vec<String>,
+        ttl: u32,
+    },
+    Other {
+        name: String,
+        record_type: u16,
+        ttl: u32,
+    },
 }
 
 /// Parse les questions puis les enregistrements (réponses, autorité, additionnels).
@@ -176,7 +197,12 @@ pub fn parse_packet(packet: &[u8]) -> Result<Vec<Record>, NetError> {
             DNS_TYPE_SRV if rdlen >= 6 => {
                 let port = u16::from_be_bytes([rdata[4], rdata[5]]);
                 let (target, _) = decode_name(packet, rdata_start + 6)?;
-                Record::Srv { name, port, target, ttl }
+                Record::Srv {
+                    name,
+                    port,
+                    target,
+                    ttl,
+                }
             }
             DNS_TYPE_TXT => {
                 let mut entries = Vec::new();
@@ -187,12 +213,17 @@ pub fn parse_packet(packet: &[u8]) -> Result<Vec<Record>, NetError> {
                     if cursor + len > rdata.len() {
                         return Err(invalid("TXT tronqué"));
                     }
-                    entries.push(String::from_utf8_lossy(&rdata[cursor..cursor + len]).into_owned());
+                    entries
+                        .push(String::from_utf8_lossy(&rdata[cursor..cursor + len]).into_owned());
                     cursor += len;
                 }
                 Record::Txt { name, entries, ttl }
             }
-            _ => Record::Other { name, record_type, ttl },
+            _ => Record::Other {
+                name,
+                record_type,
+                ttl,
+            },
         };
         records.push(record);
         offset = rdata_end;
@@ -214,7 +245,14 @@ pub struct LocalService {
     pub pseudo: String,
 }
 
-fn push_record_header(out: &mut Vec<u8>, name: &str, record_type: u16, class: u16, ttl: u32, rdlen: usize) {
+fn push_record_header(
+    out: &mut Vec<u8>,
+    name: &str,
+    record_type: u16,
+    class: u16,
+    ttl: u32,
+    rdlen: usize,
+) {
     encode_name(name, out);
     out.extend_from_slice(&record_type.to_be_bytes());
     out.extend_from_slice(&class.to_be_bytes());
@@ -234,7 +272,14 @@ pub fn build_announcement(service: &LocalService, ttl: u32) -> Vec<u8> {
 
     let mut ptr = Vec::new();
     encode_name(&service.instance_name, &mut ptr);
-    push_record_header(&mut out, SERVICE_TYPE, DNS_TYPE_PTR, DNS_CLASS_IN, ttl, ptr.len());
+    push_record_header(
+        &mut out,
+        SERVICE_TYPE,
+        DNS_TYPE_PTR,
+        DNS_CLASS_IN,
+        ttl,
+        ptr.len(),
+    );
     out.extend_from_slice(&ptr);
 
     let mut srv = Vec::new();
@@ -242,7 +287,14 @@ pub fn build_announcement(service: &LocalService, ttl: u32) -> Vec<u8> {
     srv.extend_from_slice(&0u16.to_be_bytes()); // poids
     srv.extend_from_slice(&service.port.to_be_bytes());
     encode_name(&service.host_name, &mut srv);
-    push_record_header(&mut out, &service.instance_name, DNS_TYPE_SRV, DNS_CLASS_IN | DNS_CACHE_FLUSH, ttl, srv.len());
+    push_record_header(
+        &mut out,
+        &service.instance_name,
+        DNS_TYPE_SRV,
+        DNS_CLASS_IN | DNS_CACHE_FLUSH,
+        ttl,
+        srv.len(),
+    );
     out.extend_from_slice(&srv);
 
     let mut txt = Vec::new();
@@ -257,10 +309,24 @@ pub fn build_announcement(service: &LocalService, ttl: u32) -> Vec<u8> {
         txt.push(len as u8);
         txt.extend_from_slice(&bytes[..len]);
     }
-    push_record_header(&mut out, &service.instance_name, DNS_TYPE_TXT, DNS_CLASS_IN | DNS_CACHE_FLUSH, ttl, txt.len());
+    push_record_header(
+        &mut out,
+        &service.instance_name,
+        DNS_TYPE_TXT,
+        DNS_CLASS_IN | DNS_CACHE_FLUSH,
+        ttl,
+        txt.len(),
+    );
     out.extend_from_slice(&txt);
 
-    push_record_header(&mut out, &service.host_name, DNS_TYPE_A, DNS_CLASS_IN | DNS_CACHE_FLUSH, ttl, 4);
+    push_record_header(
+        &mut out,
+        &service.host_name,
+        DNS_TYPE_A,
+        DNS_CLASS_IN | DNS_CACHE_FLUSH,
+        ttl,
+        4,
+    );
     out.extend_from_slice(&service.addr.octets());
 
     out
@@ -278,7 +344,11 @@ pub fn build_query(unicast_response: bool) -> Vec<u8> {
     out.extend_from_slice(&0u16.to_be_bytes());
     encode_name(SERVICE_TYPE, &mut out);
     out.extend_from_slice(&DNS_TYPE_PTR.to_be_bytes());
-    let qclass = if unicast_response { DNS_CLASS_IN | DNS_QU } else { DNS_CLASS_IN };
+    let qclass = if unicast_response {
+        DNS_CLASS_IN | DNS_QU
+    } else {
+        DNS_CLASS_IN
+    };
     out.extend_from_slice(&qclass.to_be_bytes());
     out
 }
@@ -318,7 +388,12 @@ pub fn aggregate_records(records: &[Record]) -> DiscoveryUpdate {
                     }
                 }
             }
-            Record::Srv { name, port, target, ttl } => {
+            Record::Srv {
+                name,
+                port,
+                target,
+                ttl,
+            } => {
                 srv.insert(name.clone(), (*port, target.clone(), *ttl));
             }
             Record::Txt { name, entries, ttl } => {
@@ -409,12 +484,18 @@ impl DiscoverySocket {
                 .is_ok()
             {
                 socket.set_read_timeout(Some(Duration::from_millis(250)))?;
-                return Ok(Self { socket, multicast: true });
+                return Ok(Self {
+                    socket,
+                    multicast: true,
+                });
             }
         }
         let socket = UdpSocket::bind((Ipv4Addr::UNSPECIFIED, 0))?;
         socket.set_read_timeout(Some(Duration::from_millis(250)))?;
-        Ok(Self { socket, multicast: false })
+        Ok(Self {
+            socket,
+            multicast: false,
+        })
     }
 
     pub fn send_to_multicast(&self, packet: &[u8]) -> std::io::Result<()> {
@@ -515,9 +596,8 @@ impl StateServer {
                         );
                         let _ = stream.write_all(response.as_bytes());
                     } else {
-                        let _ = stream.write_all(
-                            b"HTTP/1.0 404 Not Found\r\nContent-Length: 0\r\n\r\n",
-                        );
+                        let _ = stream
+                            .write_all(b"HTTP/1.0 404 Not Found\r\nContent-Length: 0\r\n\r\n");
                     }
                 }
                 Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => {
@@ -673,17 +753,24 @@ impl PeerRegistry {
                 )
             })
             .collect();
-        rows.push((self_id.to_string(), self_pseudo.to_string(), self_clicks, true));
+        rows.push((
+            self_id.to_string(),
+            self_pseudo.to_string(),
+            self_clicks,
+            true,
+        ));
         rows.sort_by(|a, b| b.2.cmp(&a.2).then_with(|| a.0.cmp(&b.0)));
         rows.into_iter()
             .enumerate()
-            .map(|(index, (instance_id, pseudo, clicks, is_self))| RankedPeer {
-                instance_id,
-                pseudo,
-                clicks,
-                rank: index + 1,
-                is_self,
-            })
+            .map(
+                |(index, (instance_id, pseudo, clicks, is_self))| RankedPeer {
+                    instance_id,
+                    pseudo,
+                    clicks,
+                    rank: index + 1,
+                    is_self,
+                },
+            )
             .collect()
     }
 }
@@ -939,10 +1026,7 @@ mod tests {
         registry.record_poll("peer-b", Ok(state("peer-b", "Bob", 500)));
         registry.record_poll("peer-a", Ok(state("peer-a", "Alice", 500)));
         let rows = registry.ranking("self", "Moi", 500);
-        let ids: Vec<&str> = rows
-            .iter()
-            .map(|row| row.instance_id.as_str())
-            .collect();
+        let ids: Vec<&str> = rows.iter().map(|row| row.instance_id.as_str()).collect();
         // Trois joueurs à 500 clics : départage par instance_id croissant.
         assert_eq!(ids, vec!["peer-a", "peer-b", "self"]);
         assert_eq!(rows[0].rank, 1);
@@ -1016,7 +1100,8 @@ mod tests {
             pseudo: "Moi".to_string(),
         }));
         let server = StateServer::spawn(Arc::clone(&shared), Arc::clone(&identity)).unwrap();
-        let response = fetch_state(Ipv4Addr::LOCALHOST, server.port(), Duration::from_secs(2)).unwrap();
+        let response =
+            fetch_state(Ipv4Addr::LOCALHOST, server.port(), Duration::from_secs(2)).unwrap();
         assert_eq!(response.clicks, 42);
         assert_eq!(response.pseudo, "Moi");
         assert_eq!(response.instance_id, "self");
