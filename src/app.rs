@@ -2915,8 +2915,10 @@ mod tests {
     fn normal_badge_total_and_clicks_do_not_overlap() {
         let ctx = egui::Context::default();
         crate::fonts::install(&ctx);
-        let mut input = egui::RawInput::default();
-        input.screen_rect = Some(Rect::from_min_size(Pos2::ZERO, Vec2::new(480.0, 320.0)));
+        let input = egui::RawInput {
+            screen_rect: Some(Rect::from_min_size(Pos2::ZERO, Vec2::new(480.0, 320.0))),
+            ..Default::default()
+        };
         let _ = ctx.run(input, |ctx| {
             egui::CentralPanel::default().show(ctx, |ui| {
                 let counter = Rect::from_min_size(
