@@ -2603,9 +2603,9 @@ fn paint_badge_halo(
         fill: Color32::TRANSPARENT,
         stroke: Stroke::new(
             if matches!(badge.rarity, BadgeRarity::Ultimate) {
-                2.0
+                2.0_f32
             } else {
-                1.0
+                1.0_f32
             },
             border_color.gamma_multiply(border_alpha),
         ),

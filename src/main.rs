@@ -32,7 +32,9 @@ use std::{
 };
 use storage::Storage;
 
-const TOTAL_EDIT_COMPILED: bool = matches!(option_env!("IWD_TOTAL_EDIT"), Some("1"));
+fn total_edit_compiled() -> bool {
+    matches!(option_env!("IWD_TOTAL_EDIT"), Some("1"))
+}
 
 #[derive(Debug)]
 struct Config {
@@ -64,7 +66,7 @@ impl Config {
     where
         I: IntoIterator<Item = String>,
     {
-        Self::parse_with_total_edit(args, TOTAL_EDIT_COMPILED)
+        Self::parse_with_total_edit(args, total_edit_compiled())
     }
 
     fn parse_with_total_edit<I>(args: I, total_edit_compiled: bool) -> Result<Option<Self>, String>
@@ -268,7 +270,7 @@ fn run() -> Result<(), Box<dyn Error>> {
         eprintln!("iWD Strike Counter : {warning}");
     }
 
-    let allow_total_edit = config.allow_total_edit && TOTAL_EDIT_COMPILED;
+    let allow_total_edit = config.allow_total_edit && total_edit_compiled();
     let storage = Storage::new(config.data_dir, SystemKeyStore);
     let loaded = storage.load_or_create()?;
     let startup_warning = loaded.warning;
@@ -431,7 +433,7 @@ fn print_help() {
            --no-capture               Interface sans capture native\n",
         env!("CARGO_PKG_VERSION")
     );
-    if TOTAL_EDIT_COMPILED {
+    if total_edit_compiled() {
         println!(
             "           --allow-total-edit         Saisie du total dans Options, avec --data-dir jetable\n\
              Mode test : utiliser un dossier neuf, jamais une copie de la sauvegarde réelle.\n\
