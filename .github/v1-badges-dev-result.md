@@ -1,11 +1,22 @@
 # Rapport temporaire V1 badges
 
-Commit initial : `e0eb63be87b806674b540e435495d4939dd0fec3`
+Run : https://github.com/kiaraapipi/iwd-strike-counter/actions/runs/51570649408
 
-Stable Linux : **success**  
-Rust 1.75 Linux : **failure**
+Commit initial : `8e82e9f4b7f9f78018fcab8daa9360e6912a714d`
 
-## Stable
+## Linux
+
+Format : **success**  
+Stable Linux : **failure**  
+Rust 1.75 Linux : **skipped**
+
+### Format
+
+```text
+
+```
+
+### Stable
 
 ```text
 Poids gaussiens : 17 taps, symétriques, somme = 1.000000000
@@ -16,243 +27,243 @@ GLSL 3.30 valide : BLUR_FRAGMENT_SHADER (frag)
     Updating crates.io index
  Downloading crates ...
   Downloaded subtle v2.6.1
-  Downloaded ab_glyph v0.2.21
   Downloaded static_assertions v1.1.0
-  Downloaded type-map v0.5.0
-  Downloaded toml_datetime v0.6.3
-  Downloaded version_check v0.9.4
-  Downloaded thiserror-impl v1.0.56
-  Downloaded tinyvec_macros v0.1.1
-  Downloaded tap v1.0.1
-  Downloaded unicode-width v0.1.11
-  Downloaded termcolor v1.4.1
-  Downloaded thiserror v1.0.56
-  Downloaded universal-hash v0.5.1
-  Downloaded wayland-csd-frame v0.3.0
-  Downloaded web-time v0.2.0
-  Downloaded profiling v1.0.14
-  Downloaded wayland-scanner v0.31.0
-  Downloaded wayland-cursor v0.31.0
-  Downloaded bit-set v0.5.3
-  Downloaded proc-macro-crate v1.3.1
-  Downloaded block-buffer v0.10.4
-  Downloaded calloop-wayland-source v0.2.0
-  Downloaded color_quant v1.1.0
-  Downloaded dbus-secret-service v4.0.3
-  Downloaded tinyvec v1.6.0
-  Downloaded typenum v1.17.0
-  Downloaded ab_glyph_rasterizer v0.1.8
-  Downloaded cursor-icon v1.1.0
-  Downloaded aead v0.5.2
-  Downloaded proc-macro2 v1.0.76
-  Downloaded zvariant_derive v4.0.0
-  Downloaded crypto-common v0.1.6
-  Downloaded xdg-home v1.0.0
-  Downloaded zbus_names v3.0.0
-  Downloaded cfg-if v1.0.0
-  Downloaded cfg_aliases v0.1.1
-  Downloaded cpufeatures v0.2.9
-  Downloaded renderdoc-sys v1.0.0
-  Downloaded simd-adler32 v0.3.7
-  Downloaded tracing-core v0.1.31
-  Downloaded unicode-ident v1.0.12
   Downloaded unicode-xid v0.2.4
-  Downloaded wayland-sys v0.31.1
-  Downloaded xcursor v0.3.4
-  Downloaded zvariant_utils v1.1.0
-  Downloaded adler v1.0.2
-  Downloaded arrayvec v0.7.4
+  Downloaded universal-hash v0.5.1
+  Downloaded typenum v1.17.0
+  Downloaded unicode-width v0.1.11
+  Downloaded syn v1.0.109
   Downloaded as-raw-xcb-connection v1.0.0
-  Downloaded autocfg v1.1.0
-  Downloaded bitflags v1.3.2
-  Downloaded block-padding v0.3.3
-  Downloaded cipher v0.4.4
-  Downloaded ctr v0.9.2
-  Downloaded hexf-parse v0.2.1
-  Downloaded wyz v0.5.1
-  Downloaded zbus_macros v4.0.1
-  Downloaded async-trait v0.1.73
-  Downloaded bytemuck_derive v1.5.0
-  Downloaded byteorder v1.4.3
-  Downloaded memmap2 v0.9.0
-  Downloaded memoffset v0.9.0
-  Downloaded tracing-attributes v0.1.26
-  Downloaded unicode-bidi v0.3.13
-  Downloaded wayland-client v0.31.1
-  Downloaded wayland-protocols-wlr v0.2.0
-  Downloaded webbrowser v0.8.11
-  Downloaded wgpu-types v0.19.0
-  Downloaded xkbcommon-dl v0.4.1
-  Downloaded xml-rs v0.8.19
-  Downloaded zvariant v4.0.0
-  Downloaded ahash v0.8.6
-  Downloaded allocator-api2 v0.2.16
-  Downloaded arboard v3.3.1
-  Downloaded async-broadcast v0.7.2
-  Downloaded bit-vec v0.6.3
-  Downloaded bitflags v2.13.2
-  Downloaded bytemuck v1.14.0
-  Downloaded cbc v0.1.2
-  Downloaded codespan-reporting v0.11.1
-  Downloaded crc32fast v1.3.2
-  Downloaded litrs v0.4.1
-  Downloaded num v0.4.3
-  Downloaded pin-utils v0.1.0
-  Downloaded radium v0.7.0
-  Downloaded scoped-tls v1.0.1
-  Downloaded toml_edit v0.19.15
-  Downloaded tracing v0.1.37
-  Downloaded url v2.4.1
-  Downloaded wayland-backend v0.3.2
-  Downloaded wayland-protocols-plasma v0.2.0
-  Downloaded x11-dl v2.21.0
-  Downloaded calloop v0.12.3
-  Downloaded cc v1.0.83
-  Downloaded memoffset v0.6.5
-  Downloaded pkg-config v0.3.27
-  Downloaded rand_chacha v0.3.1
-  Downloaded serde_repr v0.1.16
+  Downloaded profiling v1.0.14
   Downloaded syn v2.0.48
   Downloaded unicode-normalization v0.1.22
+  Downloaded wayland-backend v0.3.2
+  Downloaded wayland-cursor v0.31.0
+  Downloaded webbrowser v0.8.11
+  Downloaded tracing-attributes v0.1.26
+  Downloaded xdg-home v1.0.0
+  Downloaded arboard v3.3.1
+  Downloaded bitflags v2.13.2
+  Downloaded bytemuck_derive v1.5.0
+  Downloaded crc32fast v1.3.2
+  Downloaded cursor-icon v1.1.0
+  Downloaded toml_edit v0.19.15
+  Downloaded url v2.4.1
+  Downloaded x11-dl v2.21.0
+  Downloaded adler v1.0.2
+  Downloaded arrayvec v0.7.4
+  Downloaded autocfg v1.1.0
+  Downloaded cfg-if v1.0.0
+  Downloaded cfg_aliases v0.1.1
+  Downloaded color_quant v1.1.0
+  Downloaded proc-macro-crate v1.3.1
+  Downloaded termcolor v1.4.1
+  Downloaded tinyvec_macros v0.1.1
+  Downloaded block-padding v0.3.3
+  Downloaded dbus-secret-service v4.0.3
+  Downloaded thiserror v1.0.56
+  Downloaded wyz v0.5.1
+  Downloaded proc-macro2 v1.0.76
+  Downloaded unicode-bidi v0.3.13
+  Downloaded unicode-ident v1.0.12
+  Downloaded crypto-common v0.1.6
+  Downloaded quick-xml v0.30.0
+  Downloaded quote v1.0.35
+  Downloaded scopeguard v1.2.0
+  Downloaded secret-service v4.0.0
+  Downloaded sha2 v0.10.9
+  Downloaded thiserror-impl v1.0.56
+  Downloaded version_check v0.9.4
+  Downloaded block-buffer v0.10.4
+  Downloaded scoped-tls v1.0.1
+  Downloaded simd-adler32 v0.3.7
+  Downloaded aead v0.5.2
+  Downloaded bit-set v0.5.3
+  Downloaded bit-vec v0.6.3
+  Downloaded byteorder v1.4.3
+  Downloaded cpufeatures v0.2.9
+  Downloaded toml_datetime v0.6.3
+  Downloaded type-map v0.5.0
+  Downloaded wayland-csd-frame v0.3.0
+  Downloaded xcursor v0.3.4
+  Downloaded xml-rs v0.8.19
+  Downloaded ab_glyph_rasterizer v0.1.8
+  Downloaded num v0.4.3
+  Downloaded opaque-debug v0.3.1
+  Downloaded tap v1.0.1
+  Downloaded wayland-sys v0.31.1
+  Downloaded web-time v0.2.0
+  Downloaded xkbcommon-dl v0.4.1
+  Downloaded zbus_names v3.0.0
+  Downloaded zvariant_derive v4.0.0
+  Downloaded zvariant_utils v1.1.0
+  Downloaded async-broadcast v0.7.2
+  Downloaded bitflags v1.3.2
+  Downloaded calloop-wayland-source v0.2.0
+  Downloaded memmap2 v0.9.0
+  Downloaded wayland-scanner v0.31.0
+  Downloaded zbus_macros v4.0.1
+  Downloaded async-trait v0.1.73
+  Downloaded bytemuck v1.14.0
+  Downloaded cipher v0.4.4
+  Downloaded ctr v0.9.2
+  Downloaded ordered-stream v0.2.0
+  Downloaded rand_core v0.6.4
+  Downloaded regex v1.9.5
+  Downloaded serde_derive v1.0.188
+  Downloaded serde_repr v0.1.16
+  Downloaded sha1 v0.10.6
+  Downloaded slab v0.4.9
+  Downloaded tinyvec v1.6.0
+  Downloaded tracing v0.1.37
+  Downloaded tracing-core v0.1.31
+  Downloaded wayland-client v0.31.1
+  Downloaded wayland-protocols-wlr v0.2.0
+  Downloaded wgpu-types v0.19.0
+  Downloaded zvariant v4.0.0
+  Downloaded ahash v0.8.6
+  Downloaded calloop v0.12.3
+  Downloaded cbc v0.1.2
+  Downloaded cc v1.0.83
+  Downloaded codespan-reporting v0.11.1
+  Downloaded dbus v0.9.12
+  Downloaded litrs v0.4.1
+  Downloaded log v0.4.35
+  Downloaded miniz_oxide v0.7.1
+  Downloaded num-rational v0.4.2
+  Downloaded serde_json v1.0.107
+  Downloaded xkeysym v0.2.0
+  Downloaded endi v1.1.1
+  Downloaded fdeflate v0.3.0
+  Downloaded futures-task v0.3.28
+  Downloaded gl_generator v0.14.0
+  Downloaded glutin_glx_sys v0.5.0
+  Downloaded itoa v1.0.9
+  Downloaded lock_api v0.4.10
+  Downloaded memoffset v0.6.5
+  Downloaded memoffset v0.7.1
+  Downloaded nohash-hasher v0.2.0
+  Downloaded num-complex v0.4.6
+  Downloaded num-iter v0.1.46
+  Downloaded parking_lot_core v0.9.8
+  Downloaded percent-encoding v2.3.0
+  Downloaded pin-project-lite v0.2.13
+  Downloaded pin-utils v0.1.0
+  Downloaded regex-automata v0.3.8
+  Downloaded serde v1.0.188
+  Downloaded smallvec v1.11.1
   Downloaded wayland-protocols v0.31.0
   Downloaded wgpu v0.19.1
-  Downloaded xkeysym v0.2.0
   Downloaded zerocopy v0.7.31
   Downloaded aes v0.8.4
-  Downloaded dbus v0.9.12
-  Downloaded lock_api v0.4.10
-  Downloaded memoffset v0.7.1
-  Downloaded num-traits v0.2.19
+  Downloaded digest v0.10.7
+  Downloaded dlib v0.5.2
+  Downloaded equivalent v1.0.1
+  Downloaded event-listener-strategy v0.5.4
+  Downloaded ghash v0.5.1
+  Downloaded hexf-parse v0.2.1
+  Downloaded minimal-lexical v0.2.1
+  Downloaded num-bigint v0.4.8
+  Downloaded num-integer v0.1.47
   Downloaded once_cell v1.19.0
-  Downloaded percent-encoding v2.3.0
-  Downloaded syn v1.0.109
-  Downloaded ttf-parser v0.19.1
+  Downloaded smithay-clipboard v0.7.0
   Downloaded winnow v0.5.15
   Downloaded zbus v4.0.1
   Downloaded aes-gcm v0.10.3
-  Downloaded log v0.4.35
+  Downloaded futures-macro v0.3.28
+  Downloaded glutin-winit v0.4.2
+  Downloaded gpu-alloc v0.6.0
+  Downloaded khronos-egl v6.0.0
+  Downloaded num-traits v0.2.19
+  Downloaded parking_lot v0.12.1
+  Downloaded polyval v0.6.2
+  Downloaded rustc-hash v1.1.0
+  Downloaded ttf-parser v0.19.1
   Downloaded aho-corasick v1.1.1
-  Downloaded bitvec v1.1.1
   Downloaded memchr v2.6.3
-  Downloaded num-bigint v0.4.8
+  Downloaded polling v3.11.0
+  Downloaded nom v7.1.3
+  Downloaded bitvec v1.1.1
+  Downloaded owned_ttf_parser v0.19.0
   Downloaded wgpu-core v0.19.0
   Downloaded x11rb v0.13.0
-  Downloaded equivalent v1.0.1
-  Downloaded generic-array v0.14.7
-  Downloaded parking_lot v0.12.1
-  Downloaded parking_lot_core v0.9.8
-  Downloaded quote v1.0.35
   Downloaded wgpu-hal v0.19.0
-  Downloaded digest v0.10.7
-  Downloaded event-listener-strategy v0.5.4
-  Downloaded form_urlencoded v1.2.0
   Downloaded nix v0.23.2
-  Downloaded nix v0.26.4
-  Downloaded x11rb-protocol v0.13.0
   Downloaded ash v0.37.3+1.3.251
-  Downloaded downcast-rs v1.2.0
-  Downloaded ecolor v0.27.2
-  Downloaded errno v0.3.15
-  Downloaded gpu-alloc-types v0.3.0
-  Downloaded gpu-descriptor-types v0.1.2
-  Downloaded hex v0.4.3
-  Downloaded num-iter v0.1.46
-  Downloaded parking v2.1.1
-  Downloaded scopeguard v1.2.0
-  Downloaded smol_str v0.2.0
-  Downloaded winit v0.29.10
-  Downloaded document-features v0.2.8
-  Downloaded endi v1.1.1
-  Downloaded futures-task v0.3.28
-  Downloaded opaque-debug v0.3.1
-  Downloaded ordered-stream v0.2.0
-  Downloaded polyval v0.6.2
-  Downloaded minimal-lexical v0.2.1
-  Downloaded png v0.17.10
-  Downloaded ppv-lite86 v0.2.17
-  Downloaded polling v3.11.0
-  Downloaded futures-core v0.3.28
-  Downloaded futures-macro v0.3.28
-  Downloaded futures-sink v0.3.28
-  Downloaded ghash v0.5.1
-  Downloaded glutin_egl_sys v0.6.0
-  Downloaded owned_ttf_parser v0.19.0
-  Downloaded gpu-descriptor v0.2.4
+  Downloaded nix v0.26.4
   Downloaded nix v0.27.1
-  Downloaded rand_core v0.6.4
-  Downloaded raw-window-handle v0.5.2
-  Downloaded raw-window-handle v0.6.0
-  Downloaded rustc-hash v1.1.0
-  Downloaded sha1 v0.10.6
-  Downloaded dlib v0.5.2
-  Downloaded egui-wgpu v0.27.2
-  Downloaded egui_glow v0.27.2
-  Downloaded enumflags2 v0.7.8
-  Downloaded home v0.5.5
+  Downloaded winit v0.29.10
+  Downloaded x11rb-protocol v0.13.0
   Downloaded naga v0.19.0
-  Downloaded nohash-hasher v0.2.0
-  Downloaded funty v2.0.0
-  Downloaded gl_generator v0.14.0
-  Downloaded itoa v1.0.9
-  Downloaded jobserver v0.1.26
-  Downloaded khronos-egl v6.0.0
-  Downloaded quick-xml v0.30.0
-  Downloaded num-integer v0.1.47
-  Downloaded nom v7.1.3
-  Downloaded sha2 v0.10.9
-  Downloaded slab v0.4.9
   Downloaded egui-winit v0.27.2
-  Downloaded num-rational v0.4.2
+  Downloaded evdev v0.12.1
+  Downloaded gpu-descriptor-types v0.1.2
+  Downloaded hmac v0.12.1
+  Downloaded raw-window-handle v0.5.2
+  Downloaded futures-sink v0.3.28
+  Downloaded inout v0.1.4
+  Downloaded rand_chacha v0.3.1
+  Downloaded ecolor v0.27.2
+  Downloaded form_urlencoded v1.2.0
+  Downloaded funty v2.0.0
+  Downloaded glutin_egl_sys v0.6.0
+  Downloaded gpu-alloc-types v0.3.0
+  Downloaded hex v0.4.3
+  Downloaded memoffset v0.9.0
+  Downloaded smol_str v0.2.0
+  Downloaded document-features v0.2.8
+  Downloaded home v0.5.5
+  Downloaded radium v0.7.0
+  Downloaded renderdoc-sys v1.0.0
+  Downloaded spirv v0.3.0+sdk-1.3.268.0
+  Downloaded downcast-rs v1.2.0
+  Downloaded egui v0.27.2
+  Downloaded egui_glow v0.27.2
   Downloaded emath v0.27.2
   Downloaded enumflags2_derive v0.7.8
-  Downloaded fdeflate v0.3.0
-  Downloaded glutin_glx_sys v0.5.0
-  Downloaded gpu-alloc v0.6.0
-  Downloaded inout v0.1.4
-  Downloaded libloading v0.8.0
-  Downloaded miniz_oxide v0.7.1
+  Downloaded errno v0.3.15
+  Downloaded futures-core v0.3.28
+  Downloaded generic-array v0.14.7
+  Downloaded gpu-descriptor v0.2.4
+  Downloaded jobserver v0.1.26
   Downloaded libloading v0.7.4
-  Downloaded ryu v1.0.15
-  Downloaded secret-service v4.0.0
-  Downloaded smallvec v1.11.1
+  Downloaded libloading v0.8.0
+  Downloaded pkg-config v0.3.27
+  Downloaded ppv-lite86 v0.2.17
   Downloaded derivative v2.2.0
-  Downloaded getrandom v0.2.10
-  Downloaded hmac v0.12.1
-  Downloaded num-complex v0.4.6
-  Downloaded pin-project-lite v0.2.13
-  Downloaded serde_derive v1.0.188
-  Downloaded spirv v0.3.0+sdk-1.3.268.0
-  Downloaded evdev v0.12.1
+  Downloaded egui-wgpu v0.27.2
   Downloaded event-listener v5.4.2
-  Downloaded keyring v3.6.2
-  Downloaded smithay-client-toolkit v0.18.0
-  Downloaded eframe v0.27.2
   Downloaded flate2 v1.0.27
+  Downloaded getrandom v0.2.10
+  Downloaded ryu v1.0.15
   Downloaded glutin v0.31.2
   Downloaded indexmap v2.1.0
+  Downloaded keyring v3.6.2
   Downloaded rand v0.8.5
-  Downloaded serde v1.0.188
+  Downloaded png v0.17.10
+  Downloaded eframe v0.27.2
+  Downloaded smithay-client-toolkit v0.18.0
   Downloaded glow v0.13.1
   Downloaded hashbrown v0.14.3
-  Downloaded serde_json v1.0.107
   Downloaded futures-util v0.3.28
   Downloaded hkdf v0.12.4
-  Downloaded idna v0.4.0
-  Downloaded regex v1.9.5
-  Downloaded egui v0.27.2
   Downloaded image v0.24.7
+  Downloaded idna v0.4.0
   Downloaded regex-syntax v0.7.5
+  Downloaded ab_glyph v0.2.21
   Downloaded rustix v0.38.21
   Downloaded rustix v1.1.7
-  Downloaded regex-automata v0.3.8
   Downloaded khronos_api v3.1.0
-  Downloaded libc v0.2.192
   Downloaded epaint v0.27.2
+  Downloaded libc v0.2.192
   Downloaded libdbus-sys v0.2.7
   Downloaded linux-raw-sys v0.4.11
   Downloaded linux-raw-sys v0.12.1
-  Downloaded glutin-winit v0.4.2
-  Downloaded smithay-clipboard v0.7.0
+  Downloaded allocator-api2 v0.2.16
+  Downloaded wayland-protocols-plasma v0.2.0
+  Downloaded parking v2.1.1
+  Downloaded raw-window-handle v0.6.0
+  Downloaded enumflags2 v0.7.8
    Compiling cfg-if v1.0.0
    Compiling libc v0.2.192
    Compiling autocfg v1.1.0
@@ -261,8 +272,8 @@ GLSL 3.30 valide : BLUR_FRAGMENT_SHADER (frag)
    Compiling quote v1.0.35
    Compiling version_check v0.9.4
    Compiling pkg-config v0.3.27
-   Compiling getrandom v0.2.10
    Compiling syn v2.0.48
+   Compiling getrandom v0.2.10
    Compiling once_cell v1.19.0
    Compiling log v0.4.35
    Compiling typenum v1.17.0
@@ -279,9 +290,9 @@ GLSL 3.30 valide : BLUR_FRAGMENT_SHADER (frag)
    Compiling nix v0.26.4
    Compiling cc v1.0.83
    Compiling wayland-backend v0.3.2
-   Compiling downcast-rs v1.2.0
-   Compiling memchr v2.6.3
    Compiling scoped-tls v1.0.1
+   Compiling memchr v2.6.3
+   Compiling downcast-rs v1.2.0
    Compiling quick-xml v0.30.0
    Compiling slab v0.4.9
    Compiling wayland-scanner v0.31.0
@@ -289,12 +300,12 @@ GLSL 3.30 valide : BLUR_FRAGMENT_SHADER (frag)
    Compiling rustix v0.38.21
    Compiling thiserror v1.0.56
    Compiling khronos_api v3.1.0
-   Compiling wayland-client v0.31.1
    Compiling thiserror-impl v1.0.56
+   Compiling wayland-client v0.31.1
    Compiling bytemuck_derive v1.5.0
-   Compiling rustix v1.1.7
    Compiling cfg_aliases v0.1.1
    Compiling linux-raw-sys v0.4.11
+   Compiling rustix v1.1.7
    Compiling bytemuck v1.14.0
    Compiling linux-raw-sys v0.12.1
    Compiling xml-rs v0.8.19
@@ -310,65 +321,65 @@ GLSL 3.30 valide : BLUR_FRAGMENT_SHADER (frag)
    Compiling wayland-protocols v0.31.0
    Compiling block-padding v0.3.3
    Compiling x11-dl v2.21.0
-   Compiling zerocopy v0.7.31
    Compiling scopeguard v1.2.0
+   Compiling zerocopy v0.7.31
    Compiling inout v0.1.4
    Compiling xcursor v0.3.4
    Compiling calloop v0.12.3
+   Compiling ttf-parser v0.19.1
+   Compiling tinyvec_macros v0.1.1
    Compiling smithay-client-toolkit v0.18.0
+   Compiling cpufeatures v0.2.9
    Compiling percent-encoding v2.3.0
    Compiling xkeysym v0.2.0
    Compiling cursor-icon v1.1.0
-   Compiling cpufeatures v0.2.9
-   Compiling ttf-parser v0.19.1
-   Compiling tinyvec_macros v0.1.1
+   Compiling wayland-csd-frame v0.3.0
    Compiling tinyvec v1.6.0
    Compiling owned_ttf_parser v0.19.0
-   Compiling wayland-csd-frame v0.3.0
+   Compiling calloop-wayland-source v0.2.0
    Compiling wayland-protocols-wlr v0.2.0
    Compiling parking_lot v0.12.1
-   Compiling calloop-wayland-source v0.2.0
    Compiling wayland-cursor v0.31.0
    Compiling cipher v0.4.4
    Compiling num-bigint v0.4.8
    Compiling block-buffer v0.10.4
    Compiling memmap2 v0.9.0
    Compiling crc32fast v1.3.2
-   Compiling ab_glyph_rasterizer v0.1.8
    Compiling as-raw-xcb-connection v1.0.0
-   Compiling simd-adler32 v0.3.7
    Compiling x11rb-protocol v0.13.0
+   Compiling ab_glyph_rasterizer v0.1.8
+   Compiling simd-adler32 v0.3.7
    Compiling ab_glyph v0.2.21
    Compiling digest v0.10.7
    Compiling num-rational v0.4.2
    Compiling unicode-normalization v0.1.22
-   Compiling glutin_egl_sys v0.6.0
    Compiling glutin_glx_sys v0.5.0
-   Compiling emath v0.27.2
+   Compiling glutin_egl_sys v0.6.0
    Compiling ecolor v0.27.2
+   Compiling emath v0.27.2
    Compiling winit v0.29.10
    Compiling libdbus-sys v0.2.7
-   Compiling nohash-hasher v0.2.0
-   Compiling raw-window-handle v0.5.2
-   Compiling futures-task v0.3.28
    Compiling adler v1.0.2
    Compiling unicode-bidi v0.3.13
    Compiling futures-core v0.3.28
-   Compiling idna v0.4.0
-   Compiling miniz_oxide v0.7.1
+   Compiling nohash-hasher v0.2.0
+   Compiling raw-window-handle v0.5.2
+   Compiling futures-task v0.3.28
    Compiling epaint v0.27.2
    Compiling x11rb v0.13.0
+   Compiling idna v0.4.0
+   Compiling miniz_oxide v0.7.1
    Compiling xkbcommon-dl v0.4.1
-   Compiling wayland-protocols-plasma v0.2.0
    Compiling form_urlencoded v1.2.0
+   Compiling wayland-protocols-plasma v0.2.0
    Compiling glutin v0.31.2
    Compiling memoffset v0.6.5
    Compiling memoffset v0.9.0
-   Compiling ppv-lite86 v0.2.17
-   Compiling raw-window-handle v0.6.0
-   Compiling smol_str v0.2.0
    Compiling radium v0.7.0
    Compiling futures-util v0.3.28
+   Compiling raw-window-handle v0.6.0
+   Compiling ppv-lite86 v0.2.17
+   Compiling smol_str v0.2.0
    Compiling rand_chacha v0.3.1
    Compiling url v2.4.1
    Compiling flate2 v1.0.27
@@ -382,11 +393,11 @@ GLSL 3.30 valide : BLUR_FRAGMENT_SHADER (frag)
    Compiling glutin-winit v0.4.2
    Compiling futures-macro v0.3.28
    Compiling opaque-debug v0.3.1
+   Compiling serde v1.0.188
    Compiling home v0.5.5
    Compiling pin-project-lite v0.2.13
    Compiling pin-utils v0.1.0
    Compiling tap v1.0.1
-   Compiling serde v1.0.188
    Compiling wyz v0.5.1
    Compiling webbrowser v0.8.11
    Compiling polyval v0.6.2
@@ -417,28 +428,28 @@ GLSL 3.30 valide : BLUR_FRAGMENT_SHADER (frag)
    Compiling ghash v0.5.1
    Compiling ctr v0.9.2
    Compiling aead v0.5.2
-   Compiling static_assertions v1.1.0
-   Compiling iwd-clicker-counter v0.3.0 (/home/runner/work/iwd-strike-counter/iwd-strike-counter)
    Compiling itoa v1.0.9
    Compiling ryu v1.0.15
-   Compiling evdev v0.12.1
+   Compiling static_assertions v1.1.0
+   Compiling iwd-clicker-counter v0.3.0 (/home/runner/work/iwd-strike-counter/iwd-strike-counter)
    Compiling eframe v0.27.2
+   Compiling evdev v0.12.1
    Compiling aes-gcm v0.10.3
    Compiling keyring v3.6.2
    Compiling hex v0.4.3
-    Finished `test` profile [unoptimized + debuginfo] target(s) in 1m 23s
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 1m 35s
 warning: the following packages contain code that will be rejected by a future version of Rust: document-features v0.2.8
 note: to see what the problems were, use the option `--future-incompat-report`, or run `cargo report future-incompatibilities --id 1`
      Running unittests src/main.rs (target/debug/build/iwd-clicker-counter/242f0460aa4f0296/out/iwd_clicker_counter-242f0460aa4f0296)
 
-running 66 tests
+running 67 tests
 test app::tests::always_on_top_is_disabled_by_default ... ok
 test app::tests::always_on_top_maps_to_the_native_window_level ... ok
 test app::tests::closed_layouts_match_the_mockup ... ok
+test app::tests::badge_animation_key_tracks_the_highest_unlocked_badge ... ok
 test app::tests::compact_panel_overflows_fifty_five_pixels_on_each_side ... ok
 test app::tests::css_alpha_is_premultiplied_in_gamma_space ... ok
 test app::tests::css_gradients_interpolate_premultiplied_channels ... ok
-test app::tests::badge_animation_key_tracks_the_highest_unlocked_badge ... ok
 test app::tests::css_source_over_preserves_premultiplied_alpha ... ok
 test app::tests::gear_teeth_are_eight_compact_radial_shapes ... ok
 test app::tests::initial_position_preserves_the_visible_screen_margin ... ok
@@ -447,6 +458,7 @@ test app::tests::open_layouts_keep_the_main_window_anchored ... ok
 test app::tests::reset_confirmation_requires_the_exact_current_total ... ok
 test app::tests::totals_use_french_thousands_groups_and_fit ... ok
 test app::tests::validated_dimensions_are_exact ... ok
+test app::tests::normal_badge_total_and_clicks_do_not_overlap ... ok
 test badges::tests::invalid_png_is_reported ... ok
 test capture::linux::tests::click_buttons_are_detected_without_motion_axes ... ok
 test capture::linux::tests::double_click_press_release_sequences_count_two_clicks ... ok
@@ -499,7 +511,7 @@ test tests::linux_data_path_preserves_xdg_and_home_fallbacks ... ok
 test tests::window_backend_command_line_is_parsed ... ok
 test badges::tests::all_embedded_pngs_decode_at_their_exact_sizes ... ok
 
-test result: ok. 66 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.16s
+test result: ok. 67 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.20s
 
     Checking cfg-if v1.0.0
     Checking libc v0.2.192
@@ -528,8 +540,8 @@ test result: ok. 66 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; fin
     Checking thiserror v1.0.56
     Checking bytemuck v1.14.0
     Checking num-traits v0.2.19
-    Checking subtle v2.6.1
     Checking linux-raw-sys v0.12.1
+    Checking subtle v2.6.1
     Checking rustix v1.1.7
     Checking minimal-lexical v0.2.1
     Checking memchr v2.6.3
@@ -538,18 +550,18 @@ test result: ok. 66 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; fin
     Checking wayland-protocols v0.31.0
     Checking polling v3.11.0
     Checking block-padding v0.3.3
-    Checking zerocopy v0.7.31
     Checking scopeguard v1.2.0
-    Checking lock_api v0.4.10
+    Checking zerocopy v0.7.31
     Checking ahash v0.8.6
+    Checking lock_api v0.4.10
     Checking inout v0.1.4
     Checking calloop v0.12.3
     Checking parking_lot_core v0.9.8
     Checking xcursor v0.3.4
     Checking tinyvec_macros v0.1.1
-    Checking ttf-parser v0.19.1
     Checking cpufeatures v0.2.9
     Checking percent-encoding v2.3.0
+    Checking ttf-parser v0.19.1
     Checking xkeysym v0.2.0
     Checking cursor-icon v1.1.0
     Checking wayland-csd-frame v0.3.0
@@ -564,9 +576,9 @@ test result: ok. 66 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; fin
     Checking num-bigint v0.4.8
     Checking memmap2 v0.9.0
     Checking block-buffer v0.10.4
-    Checking x11rb-protocol v0.13.0
     Checking simd-adler32 v0.3.7
     Checking as-raw-xcb-connection v1.0.0
+    Checking x11rb-protocol v0.13.0
     Checking ab_glyph_rasterizer v0.1.8
     Checking ab_glyph v0.2.21
     Checking digest v0.10.7
@@ -584,11 +596,11 @@ test result: ok. 66 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; fin
     Checking miniz_oxide v0.7.1
     Checking crc32fast v1.3.2
     Checking xkbcommon-dl v0.4.1
-    Checking form_urlencoded v1.2.0
     Checking wayland-protocols-plasma v0.2.0
-    Checking ppv-lite86 v0.2.17
+    Checking form_urlencoded v1.2.0
     Checking smol_str v0.2.0
     Checking raw-window-handle v0.6.0
+    Checking ppv-lite86 v0.2.17
     Checking rand_chacha v0.3.1
     Checking url v2.4.1
     Checking flate2 v1.0.27
@@ -606,15 +618,15 @@ test result: ok. 66 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; fin
     Checking num-iter v0.1.46
     Checking universal-hash v0.5.1
     Checking num-complex v0.4.6
+    Checking tap v1.0.1
+    Checking opaque-debug v0.3.1
     Checking home v0.5.5
     Checking pin-project-lite v0.2.13
     Checking pin-utils v0.1.0
-    Checking tap v1.0.1
-    Checking opaque-debug v0.3.1
-    Checking polyval v0.6.2
-    Checking wyz v0.5.1
     Checking futures-util v0.3.28
     Checking webbrowser v0.8.11
+    Checking polyval v0.6.2
+    Checking wyz v0.5.1
     Checking num v0.4.3
     Checking png v0.17.10
     Checking hkdf v0.12.4
@@ -623,687 +635,59 @@ test result: ok. 66 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; fin
     Checking glutin v0.31.2
     Checking memoffset v0.6.5
     Checking memoffset v0.9.0
-    Checking rand v0.8.5
     Checking radium v0.7.0
+    Checking rand v0.8.5
     Checking smithay-clipboard v0.7.0
     Checking sha2 v0.10.9
     Checking cbc v0.1.2
+    Checking web-time v0.2.0
     Checking funty v2.0.0
     Checking byteorder v1.4.3
     Checking color_quant v1.1.0
     Checking glow v0.13.1
-    Checking web-time v0.2.0
-    Checking egui-winit v0.27.2
-    Checking image v0.24.7
-    Checking egui_glow v0.27.2
     Checking bitvec v1.1.1
+    Checking egui_glow v0.27.2
+    Checking image v0.24.7
     Checking dbus-secret-service v4.0.3
+    Checking egui-winit v0.27.2
     Checking serde v1.0.188
     Checking nix v0.23.2
     Checking glutin-winit v0.4.2
     Checking ghash v0.5.1
     Checking ctr v0.9.2
     Checking aead v0.5.2
+   Compiling iwd-clicker-counter v0.3.0 (/home/runner/work/iwd-strike-counter/iwd-strike-counter)
     Checking itoa v1.0.9
     Checking ryu v1.0.15
     Checking static_assertions v1.1.0
-   Compiling iwd-clicker-counter v0.3.0 (/home/runner/work/iwd-strike-counter/iwd-strike-counter)
     Checking eframe v0.27.2
     Checking serde_json v1.0.107
     Checking evdev v0.12.1
     Checking aes-gcm v0.10.3
     Checking keyring v3.6.2
     Checking hex v0.4.3
-    Finished `dev` profile [unoptimized + debuginfo] target(s) in 31.71s
-warning: the following packages contain code that will be rejected by a future version of Rust: document-features v0.2.8
-note: to see what the problems were, use the option `--future-incompat-report`, or run `cargo report future-incompatibilities --id 1`
-   Compiling cfg-if v1.0.0
-   Compiling libc v0.2.192
-   Compiling autocfg v1.1.0
-   Compiling proc-macro2 v1.0.76
-   Compiling unicode-ident v1.0.12
-   Compiling quote v1.0.35
-   Compiling version_check v0.9.4
-   Compiling pkg-config v0.3.27
-   Compiling syn v2.0.48
-   Compiling getrandom v0.2.10
-   Compiling once_cell v1.19.0
-   Compiling log v0.4.35
-   Compiling typenum v1.17.0
-   Compiling generic-array v0.14.7
-   Compiling bitflags v2.13.2
-   Compiling libloading v0.8.0
-   Compiling smallvec v1.11.1
-   Compiling bitflags v1.3.2
-   Compiling rand_core v0.6.4
-   Compiling dlib v0.5.2
-   Compiling wayland-sys v0.31.1
-   Compiling memoffset v0.7.1
-   Compiling crypto-common v0.1.6
-   Compiling nix v0.26.4
-   Compiling cc v1.0.83
-   Compiling wayland-backend v0.3.2
-   Compiling downcast-rs v1.2.0
-   Compiling memchr v2.6.3
-   Compiling scoped-tls v1.0.1
-   Compiling quick-xml v0.30.0
-   Compiling slab v0.4.9
-   Compiling wayland-scanner v0.31.0
-   Compiling num-traits v0.2.19
-   Compiling rustix v0.38.21
-   Compiling thiserror v1.0.56
-   Compiling khronos_api v3.1.0
-   Compiling wayland-client v0.31.1
-   Compiling thiserror-impl v1.0.56
-   Compiling bytemuck_derive v1.5.0
-   Compiling cfg_aliases v0.1.1
-   Compiling linux-raw-sys v0.4.11
-   Compiling rustix v1.1.7
-   Compiling bytemuck v1.14.0
-   Compiling xml-rs v0.8.19
-   Compiling linux-raw-sys v0.12.1
-   Compiling subtle v2.6.1
-   Compiling gl_generator v0.14.0
-   Compiling ahash v0.8.6
-   Compiling lock_api v0.4.10
-   Compiling parking_lot_core v0.9.8
-   Compiling minimal-lexical v0.2.1
-   Compiling polling v3.11.0
-   Compiling nom v7.1.3
-   Compiling num-integer v0.1.47
-   Compiling wayland-protocols v0.31.0
-   Compiling block-padding v0.3.3
-   Compiling x11-dl v2.21.0
-   Compiling zerocopy v0.7.31
-   Compiling scopeguard v1.2.0
-   Compiling inout v0.1.4
-   Compiling xcursor v0.3.4
-   Compiling calloop v0.12.3
-   Compiling tinyvec_macros v0.1.1
-   Compiling smithay-client-toolkit v0.18.0
-   Compiling ttf-parser v0.19.1
-   Compiling cpufeatures v0.2.9
-   Compiling percent-encoding v2.3.0
-   Compiling xkeysym v0.2.0
-   Compiling cursor-icon v1.1.0
-   Compiling wayland-csd-frame v0.3.0
-   Compiling owned_ttf_parser v0.19.0
-   Compiling wayland-protocols-wlr v0.2.0
-   Compiling tinyvec v1.6.0
-   Compiling calloop-wayland-source v0.2.0
-   Compiling parking_lot v0.12.1
-   Compiling wayland-cursor v0.31.0
-   Compiling cipher v0.4.4
-   Compiling num-bigint v0.4.8
-   Compiling block-buffer v0.10.4
-   Compiling memmap2 v0.9.0
-   Compiling x11rb-protocol v0.13.0
-   Compiling ab_glyph_rasterizer v0.1.8
-   Compiling crc32fast v1.3.2
-   Compiling as-raw-xcb-connection v1.0.0
-   Compiling simd-adler32 v0.3.7
-   Compiling ab_glyph v0.2.21
-   Compiling digest v0.10.7
-   Compiling num-rational v0.4.2
-   Compiling unicode-normalization v0.1.22
-   Compiling glutin_egl_sys v0.6.0
-   Compiling glutin_glx_sys v0.5.0
-   Compiling ecolor v0.27.2
-   Compiling emath v0.27.2
-   Compiling winit v0.29.10
-   Compiling libdbus-sys v0.2.7
-   Compiling adler v1.0.2
-   Compiling unicode-bidi v0.3.13
-   Compiling futures-core v0.3.28
-   Compiling nohash-hasher v0.2.0
-   Compiling raw-window-handle v0.5.2
-   Compiling futures-task v0.3.28
-   Compiling epaint v0.27.2
-   Compiling x11rb v0.13.0
-   Compiling idna v0.4.0
-   Compiling miniz_oxide v0.7.1
-   Compiling xkbcommon-dl v0.4.1
-   Compiling form_urlencoded v1.2.0
-   Compiling wayland-protocols-plasma v0.2.0
-   Compiling glutin v0.31.2
-   Compiling memoffset v0.6.5
-   Compiling memoffset v0.9.0
-   Compiling smol_str v0.2.0
-   Compiling radium v0.7.0
-   Compiling futures-util v0.3.28
-   Compiling ppv-lite86 v0.2.17
-   Compiling raw-window-handle v0.6.0
-   Compiling rand_chacha v0.3.1
-   Compiling url v2.4.1
-   Compiling flate2 v1.0.27
-   Compiling egui v0.27.2
-   Compiling hmac v0.12.1
-   Compiling fdeflate v0.3.0
-   Compiling aes v0.8.4
-   Compiling num-iter v0.1.46
-   Compiling universal-hash v0.5.1
-   Compiling num-complex v0.4.6
-   Compiling glutin-winit v0.4.2
-   Compiling futures-macro v0.3.28
-   Compiling opaque-debug v0.3.1
-   Compiling serde v1.0.188
-   Compiling home v0.5.5
-   Compiling pin-project-lite v0.2.13
-   Compiling pin-utils v0.1.0
-   Compiling tap v1.0.1
-   Compiling wyz v0.5.1
-   Compiling webbrowser v0.8.11
-   Compiling polyval v0.6.2
-   Compiling num v0.4.3
-   Compiling png v0.17.10
-   Compiling hkdf v0.12.4
-   Compiling dbus v0.9.12
-   Compiling rand v0.8.5
-   Compiling arboard v3.3.1
-   Compiling sha2 v0.10.9
-   Compiling smithay-clipboard v0.7.0
-   Compiling cbc v0.1.2
-   Compiling serde_derive v1.0.188
-   Compiling litrs v0.4.1
-   Compiling serde_json v1.0.107
-   Compiling funty v2.0.0
-   Compiling byteorder v1.4.3
-   Compiling color_quant v1.1.0
-   Compiling glow v0.13.1
-   Compiling web-time v0.2.0
-   Compiling egui-winit v0.27.2
-   Compiling egui_glow v0.27.2
-   Compiling image v0.24.7
-   Compiling bitvec v1.1.1
-   Compiling document-features v0.2.8
-   Compiling dbus-secret-service v4.0.3
-   Compiling nix v0.23.2
-   Compiling ghash v0.5.1
-   Compiling ctr v0.9.2
-   Compiling aead v0.5.2
-   Compiling itoa v1.0.9
-   Compiling ryu v1.0.15
-   Compiling static_assertions v1.1.0
-   Compiling iwd-clicker-counter v0.3.0 (/home/runner/work/iwd-strike-counter/iwd-strike-counter)
-   Compiling eframe v0.27.2
-   Compiling evdev v0.12.1
-   Compiling aes-gcm v0.10.3
-   Compiling keyring v3.6.2
-   Compiling hex v0.4.3
-    Finished `release` profile [optimized] target(s) in 2m 27s
-warning: the following packages contain code that will be rejected by a future version of Rust: document-features v0.2.8
-note: to see what the problems were, use the option `--future-incompat-report`, or run `cargo report future-incompatibilities --id 1`
+error: field assignment outside of initializer for an instance created with Default::default()
+    --> src/app.rs:2919:9
+     |
+2919 |         input.screen_rect = Some(Rect::from_min_size(Pos2::ZERO, Vec2::new(480.0, 320.0)));
+     |         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+     |
+note: consider initializing the variable with `egui::RawInput { screen_rect: Some(Rect::from_min_size(Pos2::ZERO, Vec2::new(480.0, 320.0))), ..Default::default() }` and removing relevant reassignments
+    --> src/app.rs:2918:9
+     |
+2918 |         let mut input = egui::RawInput::default();
+     |         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+     = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.100.0/index.html#field_reassign_with_default
+     = note: `-D clippy::field-reassign-with-default` implied by `-D warnings`
+     = help: to override `-D warnings` add `#[allow(clippy::field_reassign_with_default)]`
+
+error: could not compile `iwd-clicker-counter` (bin "iwd-clicker-counter" test) due to 1 previous error
 
 ```
 
-## Rust 1.75
+### Rust 1.75
 
 ```text
-2.1
-[1m[32m  Downloaded[0m xkeysym v0.2.0
-[1m[32m  Downloaded[0m regex-automata v0.3.8
-[1m[32m  Downloaded[0m hex v0.4.3
-[1m[32m  Downloaded[0m hermit-abi v0.5.3
-[1m[32m  Downloaded[0m hassle-rs v0.11.0
-[1m[32m  Downloaded[0m hashbrown v0.14.3
-[1m[32m  Downloaded[0m gpu-descriptor-types v0.1.2
-[1m[32m  Downloaded[0m gpu-descriptor v0.2.4
-[1m[32m  Downloaded[0m gpu-allocator v0.25.0
-[1m[32m  Downloaded[0m gpu-alloc-types v0.3.0
-[1m[32m  Downloaded[0m gpu-alloc v0.6.0
-[1m[32m  Downloaded[0m glutin_wgl_sys v0.5.0
-[1m[32m  Downloaded[0m glutin_glx_sys v0.5.0
-[1m[32m  Downloaded[0m glutin_egl_sys v0.6.0
-[1m[32m  Downloaded[0m glutin-winit v0.4.2
-[1m[32m  Downloaded[0m glutin v0.31.2
-[1m[32m  Downloaded[0m glow v0.13.1
-[1m[32m  Downloaded[0m gl_generator v0.14.0
-[1m[32m  Downloaded[0m ghash v0.5.1
-[1m[32m  Downloaded[0m getrandom v0.2.10
-[1m[32m  Downloaded[0m gethostname v0.4.3
-[1m[32m  Downloaded[0m generic-array v0.14.7
-[1m[32m  Downloaded[0m futures-util v0.3.28
-[1m[32m  Downloaded[0m windows-core v0.51.1
-[1m[32m  Downloaded[0m winapi-util v0.1.6
-[1m[32m  Downloaded[0m winapi v0.3.9
-[1m[32m  Downloaded[0m widestring v1.0.2
-[1m[32m  Downloaded[0m wgpu-types v0.19.0
-[1m[32m  Downloaded[0m zvariant v4.0.0
-[1m[32m  Downloaded[0m zerocopy-derive v0.7.31
-[1m[32m  Downloaded[0m zerocopy v0.7.31
-[1m[32m  Downloaded[0m log v0.4.35
-[1m[32m  Downloaded[0m lock_api v0.4.10
-[1m[32m  Downloaded[0m litrs v0.4.1
-[1m[32m  Downloaded[0m jni-sys v0.3.0
-[1m[32m  Downloaded[0m home v0.5.5
-[1m[32m  Downloaded[0m zbus v4.0.1
-[1m[32m  Downloaded[0m wyz v0.5.1
-[1m[32m  Downloaded[0m wgpu v0.19.1
-[1m[32m  Downloaded[0m web-sys v0.3.67
-[1m[32m  Downloaded[0m wayland-scanner v0.31.0
-[1m[32m  Downloaded[0m wayland-protocols-wlr v0.2.0
-[1m[32m  Downloaded[0m wayland-protocols-plasma v0.2.0
-[1m[32m  Downloaded[0m wayland-protocols v0.31.0
-[1m[32m  Downloaded[0m wayland-client v0.31.1
-[1m[32m  Downloaded[0m wayland-backend v0.3.2
-[1m[32m  Downloaded[0m wasm-bindgen-macro-support v0.2.90
-[1m[32m  Downloaded[0m wasm-bindgen-backend v0.2.90
-[1m[32m  Downloaded[0m wasm-bindgen v0.2.90
-[1m[32m  Downloaded[0m wasi v0.11.0+wasi-snapshot-preview1
-[1m[32m  Downloaded[0m walkdir v2.4.0
-[1m[32m  Downloaded[0m url v2.4.1
-[1m[32m  Downloaded[0m unicode-segmentation v1.10.1
-[1m[32m  Downloaded[0m unicode-normalization v0.1.22
-[1m[32m  Downloaded[0m unicode-ident v1.0.12
-[1m[32m  Downloaded[0m unicode-bidi v0.3.13
-[1m[32m  Downloaded[0m uds_windows v1.1.0
-[1m[32m  Downloaded[0m typenum v1.17.0
-[1m[32m  Downloaded[0m ttf-parser v0.19.1
-[1m[32m  Downloaded[0m tracing-core v0.1.31
-[1m[32m  Downloaded[0m tracing-attributes v0.1.26
-[1m[32m  Downloaded[0m tracing v0.1.37
-[1m[32m  Downloaded[0m toml_edit v0.19.15
-[1m[32m  Downloaded[0m tinyvec v1.6.0
-[1m[32m  Downloaded[0m thiserror v1.0.56
-[1m[32m  Downloaded[0m termcolor v1.4.1
-[1m[32m  Downloaded[0m tempfile v3.8.0
-[1m[32m  Downloaded[0m syn v2.0.48
-[1m[32m  Downloaded[0m syn v1.0.109
-[1m[32m  Downloaded[0m smithay-client-toolkit v0.18.0
-[1m[32m  Downloaded[0m smallvec v1.11.1
-[1m[32m  Downloaded[0m slotmap v1.0.6
-[1m[32m  Downloaded[0m slab v0.4.9
-[1m[32m  Downloaded[0m signal-hook-registry v1.4.1
-[1m[32m  Downloaded[0m serde_json v1.0.107
-[1m[32m  Downloaded[0m serde_derive v1.0.188
-[1m[32m  Downloaded[0m serde v1.0.188
-[1m[32m  Downloaded[0m secret-service v4.0.0
-[1m[32m  Downloaded[0m ryu v1.0.15
-[1m[32m  Downloaded[0m rustix v1.1.7
-[1m[32m  Downloaded[0m rustix v0.38.21
-[1m[32m  Downloaded[0m regex-syntax v0.7.5
-[1m[32m  Downloaded[0m regex v1.9.5
-[1m[32m  Downloaded[0m raw-window-handle v0.5.2
-[1m[32m  Downloaded[0m rand_core v0.6.4
-[1m[32m  Downloaded[0m rand v0.8.5
-[1m[32m  Downloaded[0m quote v1.0.35
-[1m[32m  Downloaded[0m quick-xml v0.30.0
-[1m[32m  Downloaded[0m proc-macro2 v1.0.76
-[1m[32m  Downloaded[0m polyval v0.6.2
-[1m[32m  Downloaded[0m polling v3.11.0
-[1m[32m  Downloaded[0m png v0.17.10
-[1m[32m  Downloaded[0m zbus_names v3.0.0
-[1m[32m  Downloaded[0m inout v0.1.4
-[1m[32m  Downloaded[0m zbus_macros v4.0.1
-[1m[32m  Downloaded[0m xml-rs v0.8.19
-[1m[32m  Downloaded[0m xkbcommon-dl v0.4.1
-[1m[32m  Downloaded[0m x11-dl v2.21.0
-[1m[32m  Downloaded[0m windows_aarch64_msvc v0.48.5
-[1m[32m  Downloaded[0m windows_aarch64_gnullvm v0.48.5
-[1m[32m  Downloaded[0m windows_aarch64_gnullvm v0.42.2
-[1m[32m  Downloaded[0m num v0.4.3
-[1m[32m  Downloaded[0m keyring v3.6.2
-[1m[32m  Downloaded[0m wayland-sys v0.31.1
-[1m[32m  Downloaded[0m wayland-cursor v0.31.0
-[1m[32m  Downloaded[0m wayland-csd-frame v0.3.0
-[1m[32m  Downloaded[0m wasm-bindgen-shared v0.2.90
-[1m[32m  Downloaded[0m wasm-bindgen-macro v0.2.90
-[1m[32m  Downloaded[0m wasm-bindgen-futures v0.4.40
-[1m[32m  Downloaded[0m waker-fn v1.1.1
-[1m[32m  Downloaded[0m universal-hash v0.5.1
-[1m[32m  Downloaded[0m unicode-xid v0.2.4
-[1m[32m  Downloaded[0m unicode-width v0.1.11
-[1m[32m  Downloaded[0m type-map v0.5.0
-[1m[32m  Downloaded[0m toml_datetime v0.6.3
-[1m[32m  Downloaded[0m tinyvec_macros v0.1.1
-[1m[32m  Downloaded[0m thiserror-impl v1.0.56
-[1m[32m  Downloaded[0m tap v1.0.1
-[1m[32m  Downloaded[0m smol_str v0.2.0
-[1m[32m  Downloaded[0m simd-adler32 v0.3.7
-[1m[32m  Downloaded[0m scoped-tls v1.0.1
-[1m[32m  Downloaded[0m same-file v1.0.6
-[1m[32m  Downloaded[0m renderdoc-sys v1.0.0
-[1m[32m  Downloaded[0m raw-window-handle v0.6.0
-[1m[32m  Downloaded[0m rand_chacha v0.3.1
-[1m[32m  Downloaded[0m radium v0.7.0
-[1m[32m  Downloaded[0m profiling v1.0.14
-[1m[32m  Downloaded[0m proc-macro-crate v1.3.1
-[1m[32m  Downloaded[0m presser v0.3.1
-[1m[32m  Downloaded[0m evdev v0.12.1
-[1m[32m  Downloaded[0m epaint v0.27.2
-[1m[32m  Downloaded[0m egui v0.27.2
-[1m[32m  Downloaded[0m derivative v2.2.0
-[1m[32m  Downloaded[0m dbus-secret-service v4.0.3
-[1m[32m  Downloaded[0m dbus v0.9.12
-[1m[32m  Downloaded[0m ctr v0.9.2
-[1m[32m  Downloaded[0m crossbeam-utils v0.8.19
-[1m[32m  Downloaded[0m core-foundation-sys v0.8.4
-[1m[32m  Downloaded[0m core-foundation v0.9.3
-[1m[32m  Downloaded[0m concurrent-queue v2.5.0
-[1m[32m  Downloaded[0m combine v4.6.6
-[1m[32m  Downloaded[0m com v0.6.0
-[1m[32m  Downloaded[0m codespan-reporting v0.11.1
-[1m[32m  Downloaded[0m cocoa v0.25.0
-[1m[32m  Downloaded[0m cc v1.0.83
-[1m[32m  Downloaded[0m calloop v0.12.3
-[1m[32m  Downloaded[0m bytemuck_derive v1.5.0
-[1m[32m  Downloaded[0m bytemuck v1.14.0
-[1m[32m  Downloaded[0m bumpalo v3.14.0
-[1m[32m  Downloaded[0m blocking v1.4.0
-[1m[32m  Downloaded[0m async-signal v0.2.13
-[1m[32m  Downloaded[0m async-io v2.6.0
-[1m[32m  Downloaded[0m ash v0.37.3+1.3.251
-[1m[32m  Downloaded[0m allocator-api2 v0.2.16
-[1m[32m  Downloaded[0m xdg-home v1.0.0
-[1m[32m  Downloaded[0m xcursor v0.3.4
-[1m[32m  Downloaded[0m webbrowser v0.8.11
-[1m[32m  Downloaded[0m web-time v0.2.0
-[1m[32m  Downloaded[0m parking_lot v0.12.1
-[1m[32m  Downloaded[0m parking v2.1.1
-[1m[32m  Downloaded[0m owned_ttf_parser v0.19.0
-[1m[32m  Downloaded[0m objc2 v0.4.1
-[1m[32m  Downloaded[0m objc-sys v0.3.1
-[1m[32m  Downloaded[0m nom v7.1.3
-[1m[32m  Downloaded[0m nohash-hasher v0.2.0
-[1m[32m  Downloaded[0m miniz_oxide v0.7.1
-[1m[32m  Downloaded[0m minimal-lexical v0.2.1
-[1m[32m  Downloaded[0m memmap2 v0.9.0
-[1m[32m  Downloaded[0m libloading v0.7.4
-[1m[32m  Downloaded[0m itoa v1.0.9
-[1m[32m  Downloaded[0m subtle v2.6.1
-[1m[32m  Downloaded[0m static_assertions v1.1.0
-[1m[32m  Downloaded[0m spirv v0.3.0+sdk-1.3.268.0
-[1m[32m  Downloaded[0m sha2 v0.10.9
-[1m[32m  Downloaded[0m sha1 v0.10.6
-[1m[32m  Downloaded[0m serde_repr v0.1.16
-[1m[32m  Downloaded[0m redox_syscall v0.3.5
-[1m[32m  Downloaded[0m ppv-lite86 v0.2.17
-[1m[32m  Downloaded[0m egui_glow v0.27.2
-[1m[32m  Downloaded[0m document-features v0.2.8
-[1m[32m  Downloaded[0m dispatch v0.2.0
-[1m[32m  Downloaded[0m digest v0.10.7
-[1m[32m  Downloaded[0m crypto-common v0.1.6
-[1m[32m  Downloaded[0m crc32fast v1.3.2
-[1m[32m  Downloaded[0m cpufeatures v0.2.9
-[1m[32m  Downloaded[0m core-graphics v0.23.1
-[1m[32m  Downloaded[0m color_quant v1.1.0
-[1m[32m  Downloaded[0m cipher v0.4.4
-[1m[32m  Downloaded[0m cbc v0.1.2
-[1m[32m  Downloaded[0m byteorder v1.4.3
-[1m[32m  Downloaded[0m bit-set v0.5.3
-[1m[32m  Downloaded[0m async-trait v0.1.73
-[1m[32m  Downloaded[0m async-process v2.5.0
-[1m[32m  Downloaded[0m async-broadcast v0.7.2
-[1m[32m  Downloaded[0m smithay-clipboard v0.7.0
-[1m[32m  Downloaded[0m rustc-hash v1.1.0
-[1m[32m  Downloaded[0m pin-project-lite v0.2.13
-[1m[32m  Downloaded[0m paste v1.0.14
-[1m[32m  Downloaded[0m event-listener-strategy v0.5.4
-[1m[32m  Downloaded[0m event-listener v2.5.3
-[1m[32m  Downloaded[0m endi v1.1.1
-[1m[32m  Downloaded[0m egui-winit v0.27.2
-[1m[32m  Downloaded[0m calloop-wayland-source v0.2.0
-[1m[32m  Downloaded[0m block-sys v0.2.0
-[1m[32m  Downloaded[0m block-padding v0.3.3
-[1m[32m  Downloaded[0m piper v0.2.1
-[1m[32m  Downloaded[0m parking_lot_core v0.9.8
-[1m[32m  Downloaded[0m equivalent v1.0.1
-[1m[32m  Downloaded[0m enumflags2_derive v0.7.8
-[1m[32m  Downloaded[0m enumflags2 v0.7.8
-[1m[32m  Downloaded[0m ecolor v0.27.2
-[1m[32m  Downloaded[0m downcast-rs v1.2.0
-[1m[32m  Downloaded[0m cursor-icon v1.1.0
-[1m[32m  Downloaded[0m core-graphics-types v0.1.2
-[1m[32m  Downloaded[0m com_macros v0.6.0
-[1m[32m  Downloaded[0m cfg-if v1.0.0
-[1m[32m  Downloaded[0m cesu8 v1.1.0
-[1m[32m  Downloaded[0m block-buffer v0.10.4
-[1m[32m  Downloaded[0m block v0.1.6
-[1m[32m  Downloaded[0m async-recursion v1.0.5
-[1m[32m  Downloaded[0m async-channel v1.9.0
-[1m[32m  Downloaded[0m as-raw-xcb-connection v1.0.0
-[1m[32m  Downloaded[0m android-activity v0.5.0
-[1m[32m  Downloaded[0m percent-encoding v2.3.0
-[1m[32m  Downloaded[0m dlib v0.5.2
-[1m[32m  Downloaded[0m cocoa-foundation v0.1.2
-[1m[32m  Downloaded[0m block2 v0.3.0
-[1m[32m  Downloaded[0m bitvec v1.1.1
-[1m[32m  Downloaded[0m bitflags v2.13.2
-[1m[32m  Downloaded[0m bitflags v1.3.2
-[1m[32m  Downloaded[0m bit-vec v0.6.3
-[1m[32m  Downloaded[0m autocfg v1.1.0
-[1m[32m  Downloaded[0m async-task v4.8.0
-[1m[32m  Downloaded[0m async-lock v3.4.1
-[1m[32m  Downloaded[0m async-channel v2.5.0
-[1m[32m  Downloaded[0m aho-corasick v1.1.1
-[1m[32m  Downloaded[0m cfg_aliases v0.1.1
-[1m[32m  Downloaded[0m bytes v1.5.0
-[1m[32m  Downloaded[0m arboard v3.3.1
-[1m[32m  Downloaded[0m aes-gcm v0.10.3
-[1m[32m  Downloaded[0m errno v0.3.15
-[1m[32m  Downloaded[0m cgl v0.3.2
-[1m[32m  Downloaded[0m async-lock v2.8.0
-[1m[32m  Downloaded[0m android-properties v0.2.2
-[1m[32m  Downloaded[0m aes v0.8.4
-[1m[32m  Downloaded[0m arrayvec v0.7.4
-[1m[32m  Downloaded[0m event-listener v5.4.2
-[1m[32m  Downloaded[0m android_system_properties v0.1.5
-[1m[32m  Downloaded[0m ahash v0.8.6
-Dépendances déclarées incompatibles avec Rust 1.75 : 0
-[1m[32m   Compiling[0m cfg-if v1.0.0
-[1m[32m   Compiling[0m libc v0.2.192
-[1m[32m   Compiling[0m autocfg v1.1.0
-[1m[32m   Compiling[0m proc-macro2 v1.0.76
-[1m[32m   Compiling[0m unicode-ident v1.0.12
-[1m[32m   Compiling[0m quote v1.0.35
-[1m[32m   Compiling[0m version_check v0.9.4
-[1m[32m   Compiling[0m pkg-config v0.3.27
-[1m[32m   Compiling[0m syn v2.0.48
-[1m[32m   Compiling[0m getrandom v0.2.10
-[1m[32m   Compiling[0m once_cell v1.19.0
-[1m[32m   Compiling[0m log v0.4.35
-[1m[32m   Compiling[0m typenum v1.17.0
-[1m[32m   Compiling[0m generic-array v0.14.7
-[1m[32m   Compiling[0m bitflags v2.13.2
-[1m[32m   Compiling[0m libloading v0.8.0
-[1m[32m   Compiling[0m smallvec v1.11.1
-[1m[32m   Compiling[0m bitflags v1.3.2
-[1m[32m   Compiling[0m rand_core v0.6.4
-[1m[32m   Compiling[0m dlib v0.5.2
-[1m[32m   Compiling[0m wayland-sys v0.31.1
-[1m[32m   Compiling[0m memoffset v0.7.1
-[1m[32m   Compiling[0m cc v1.0.83
-[1m[32m   Compiling[0m crypto-common v0.1.6
-[1m[32m   Compiling[0m nix v0.26.4
-[1m[32m   Compiling[0m wayland-backend v0.3.2
-[1m[32m   Compiling[0m scoped-tls v1.0.1
-[1m[32m   Compiling[0m memchr v2.6.3
-[1m[32m   Compiling[0m downcast-rs v1.2.0
-[1m[32m   Compiling[0m quick-xml v0.30.0
-[1m[32m   Compiling[0m slab v0.4.9
-[1m[32m   Compiling[0m wayland-scanner v0.31.0
-[1m[32m   Compiling[0m num-traits v0.2.19
-[1m[32m   Compiling[0m thiserror v1.0.56
-[1m[32m   Compiling[0m rustix v0.38.21
-[1m[32m   Compiling[0m khronos_api v3.1.0
-[1m[32m   Compiling[0m thiserror-impl v1.0.56
-[1m[32m   Compiling[0m wayland-client v0.31.1
-[1m[32m   Compiling[0m bytemuck_derive v1.5.0
-[1m[32m   Compiling[0m cfg_aliases v0.1.1
-[1m[32m   Compiling[0m rustix v1.1.7
-[1m[32m   Compiling[0m linux-raw-sys v0.4.11
-[1m[32m   Compiling[0m bytemuck v1.14.0
-[1m[32m   Compiling[0m linux-raw-sys v0.12.1
-[1m[32m   Compiling[0m subtle v2.6.1
-[1m[32m   Compiling[0m xml-rs v0.8.19
-[1m[32m   Compiling[0m gl_generator v0.14.0
-[1m[32m   Compiling[0m ahash v0.8.6
-[1m[32m   Compiling[0m lock_api v0.4.10
-[1m[32m   Compiling[0m minimal-lexical v0.2.1
-[1m[32m   Compiling[0m parking_lot_core v0.9.8
-[1m[32m   Compiling[0m nom v7.1.3
-[1m[32m   Compiling[0m polling v3.11.0
-[1m[32m   Compiling[0m num-integer v0.1.47
-[1m[32m   Compiling[0m wayland-protocols v0.31.0
-[1m[32m   Compiling[0m block-padding v0.3.3
-[1m[32m   Compiling[0m x11-dl v2.21.0
-[1m[32m   Compiling[0m zerocopy v0.7.31
-[1m[32m   Compiling[0m scopeguard v1.2.0
-[1m[32m   Compiling[0m inout v0.1.4
-[1m[32m   Compiling[0m xcursor v0.3.4
-[1m[32m   Compiling[0m calloop v0.12.3
-[1m[32m   Compiling[0m cpufeatures v0.2.9
-[1m[32m   Compiling[0m tinyvec_macros v0.1.1
-[1m[32m   Compiling[0m xkeysym v0.2.0
-[1m[32m   Compiling[0m ttf-parser v0.19.1
-[1m[32m   Compiling[0m cursor-icon v1.1.0
-[1m[32m   Compiling[0m smithay-client-toolkit v0.18.0
-[1m[32m   Compiling[0m percent-encoding v2.3.0
-[1m[32m   Compiling[0m owned_ttf_parser v0.19.0
-[1m[32m   Compiling[0m wayland-csd-frame v0.3.0
-[1m[32m   Compiling[0m tinyvec v1.6.0
-[1m[32m   Compiling[0m parking_lot v0.12.1
-[1m[32m   Compiling[0m wayland-protocols-wlr v0.2.0
-[1m[32m   Compiling[0m calloop-wayland-source v0.2.0
-[1m[32m   Compiling[0m wayland-cursor v0.31.0
-[1m[32m   Compiling[0m cipher v0.4.4
-[1m[32m   Compiling[0m num-bigint v0.4.8
-[1m[32m   Compiling[0m block-buffer v0.10.4
-[1m[32m   Compiling[0m memmap2 v0.9.0
-[1m[32m   Compiling[0m as-raw-xcb-connection v1.0.0
-[1m[32m   Compiling[0m simd-adler32 v0.3.7
-[1m[32m   Compiling[0m ab_glyph_rasterizer v0.1.8
-[1m[32m   Compiling[0m x11rb-protocol v0.13.0
-[1m[32m   Compiling[0m crc32fast v1.3.2
-[1m[32m   Compiling[0m ab_glyph v0.2.21
-[1m[32m   Compiling[0m digest v0.10.7
-[1m[32m   Compiling[0m num-rational v0.4.2
-[1m[32m   Compiling[0m unicode-normalization v0.1.22
-[1m[32m   Compiling[0m glutin_glx_sys v0.5.0
-[1m[32m   Compiling[0m glutin_egl_sys v0.6.0
-[1m[32m   Compiling[0m ecolor v0.27.2
-[1m[32m   Compiling[0m emath v0.27.2
-[1m[32m   Compiling[0m winit v0.29.10
-[1m[32m   Compiling[0m libdbus-sys v0.2.7
-[1m[32m   Compiling[0m adler v1.0.2
-[1m[32m   Compiling[0m futures-core v0.3.28
-[1m[32m   Compiling[0m x11rb v0.13.0
-[1m[32m   Compiling[0m nohash-hasher v0.2.0
-[1m[32m   Compiling[0m futures-task v0.3.28
-[1m[32m   Compiling[0m unicode-bidi v0.3.13
-[1m[32m   Compiling[0m raw-window-handle v0.5.2
-[1m[32m   Compiling[0m idna v0.4.0
-[1m[32m   Compiling[0m epaint v0.27.2
-[1m[32m   Compiling[0m miniz_oxide v0.7.1
-[1m[32m   Compiling[0m form_urlencoded v1.2.0
-[1m[32m   Compiling[0m xkbcommon-dl v0.4.1
-[1m[32m   Compiling[0m wayland-protocols-plasma v0.2.0
-[1m[32m   Compiling[0m glutin v0.31.2
-[1m[32m   Compiling[0m memoffset v0.6.5
-[1m[32m   Compiling[0m memoffset v0.9.0
-[1m[32m   Compiling[0m ppv-lite86 v0.2.17
-[1m[32m   Compiling[0m raw-window-handle v0.6.0
-[1m[32m   Compiling[0m smol_str v0.2.0
-[1m[32m   Compiling[0m futures-util v0.3.28
-[1m[32m   Compiling[0m radium v0.7.0
-[1m[32m   Compiling[0m rand_chacha v0.3.1
-[1m[32m   Compiling[0m url v2.4.1
-[1m[32m   Compiling[0m flate2 v1.0.27
-[1m[32m   Compiling[0m egui v0.27.2
-[1m[32m   Compiling[0m hmac v0.12.1
-[1m[32m   Compiling[0m fdeflate v0.3.0
-[1m[32m   Compiling[0m aes v0.8.4
-[1m[32m   Compiling[0m num-iter v0.1.46
-[1m[32m   Compiling[0m universal-hash v0.5.1
-[1m[32m   Compiling[0m num-complex v0.4.6
-[1m[32m   Compiling[0m glutin-winit v0.4.2
-[1m[32m   Compiling[0m futures-macro v0.3.28
-[1m[32m   Compiling[0m home v0.5.5
-[1m[32m   Compiling[0m serde v1.0.188
-[1m[32m   Compiling[0m tap v1.0.1
-[1m[32m   Compiling[0m opaque-debug v0.3.1
-[1m[32m   Compiling[0m pin-utils v0.1.0
-[1m[32m   Compiling[0m pin-project-lite v0.2.13
-[1m[32m   Compiling[0m polyval v0.6.2
-[1m[32m   Compiling[0m wyz v0.5.1
-[1m[32m   Compiling[0m webbrowser v0.8.11
-[1m[32m   Compiling[0m num v0.4.3
-[1m[32m   Compiling[0m png v0.17.10
-[1m[32m   Compiling[0m hkdf v0.12.4
-[1m[32m   Compiling[0m dbus v0.9.12
-[1m[32m   Compiling[0m rand v0.8.5
-[1m[32m   Compiling[0m arboard v3.3.1
-[1m[32m   Compiling[0m sha2 v0.10.9
-[1m[32m   Compiling[0m smithay-clipboard v0.7.0
-[1m[32m   Compiling[0m cbc v0.1.2
-[1m[32m   Compiling[0m serde_derive v1.0.188
-[1m[32m   Compiling[0m web-time v0.2.0
-[1m[32m   Compiling[0m byteorder v1.4.3
-[1m[32m   Compiling[0m serde_json v1.0.107
-[1m[32m   Compiling[0m litrs v0.4.1
-[1m[32m   Compiling[0m glow v0.13.1
-[1m[32m   Compiling[0m funty v2.0.0
-[1m[32m   Compiling[0m color_quant v1.1.0
-[1m[32m   Compiling[0m image v0.24.7
-[1m[32m   Compiling[0m bitvec v1.1.1
-[1m[32m   Compiling[0m egui_glow v0.27.2
-[1m[32m   Compiling[0m document-features v0.2.8
-[1m[32m   Compiling[0m egui-winit v0.27.2
-[1m[32m   Compiling[0m dbus-secret-service v4.0.3
-[1m[32m   Compiling[0m nix v0.23.2
-[1m[32m   Compiling[0m ghash v0.5.1
-[1m[32m   Compiling[0m ctr v0.9.2
-[1m[32m   Compiling[0m aead v0.5.2
-[1m[32m   Compiling[0m itoa v1.0.9
-[1m[32m   Compiling[0m iwd-clicker-counter v0.3.0 (/home/runner/work/iwd-strike-counter/iwd-strike-counter)
-[1m[32m   Compiling[0m ryu v1.0.15
-[1m[32m   Compiling[0m static_assertions v1.1.0
-[1m[32m   Compiling[0m eframe v0.27.2
-[1m[32m   Compiling[0m evdev v0.12.1
-[1m[32m   Compiling[0m aes-gcm v0.10.3
-[1m[32m   Compiling[0m keyring v3.6.2
-[1m[32m   Compiling[0m hex v0.4.3
-[0m[1m[38;5;9merror[E0013][0m[0m[1m: constant functions cannot refer to statics[0m
-[0m   [0m[0m[1m[38;5;12m--> [0m[0msrc/core.rs:228:21[0m
-[0m    [0m[0m[1m[38;5;12m|[0m
-[0m[1m[38;5;12m228[0m[0m [0m[0m[1m[38;5;12m|[0m[0m [0m[0m    let mut index = BADGES.len();[0m
-[0m    [0m[0m[1m[38;5;12m| [0m[0m                    [0m[0m[1m[38;5;9m^^^^^^[0m
-[0m    [0m[0m[1m[38;5;12m|[0m
-[0m    [0m[0m[1m[38;5;12m= [0m[0m[1mhelp[0m[0m: consider extracting the value of the `static` to a `const`, and referring to that[0m
-
-[0m[1m[38;5;9merror[E0013][0m[0m[1m: constant functions cannot refer to statics[0m
-[0m   [0m[0m[1m[38;5;12m--> [0m[0msrc/core.rs:231:21[0m
-[0m    [0m[0m[1m[38;5;12m|[0m
-[0m[1m[38;5;12m231[0m[0m [0m[0m[1m[38;5;12m|[0m[0m [0m[0m        if total >= BADGES[index].threshold {[0m
-[0m    [0m[0m[1m[38;5;12m| [0m[0m                    [0m[0m[1m[38;5;9m^^^^^^[0m
-[0m    [0m[0m[1m[38;5;12m|[0m
-[0m    [0m[0m[1m[38;5;12m= [0m[0m[1mhelp[0m[0m: consider extracting the value of the `static` to a `const`, and referring to that[0m
-
-[0m[1m[38;5;9merror[E0013][0m[0m[1m: constant functions cannot refer to statics[0m
-[0m   [0m[0m[1m[38;5;12m--> [0m[0msrc/core.rs:240:30[0m
-[0m    [0m[0m[1m[38;5;12m|[0m
-[0m[1m[38;5;12m240[0m[0m [0m[0m[1m[38;5;12m|[0m[0m [0m[0m        Some(index) => Some(&BADGES[index]),[0m
-[0m    [0m[0m[1m[38;5;12m| [0m[0m                             [0m[0m[1m[38;5;9m^^^^^^[0m
-[0m    [0m[0m[1m[38;5;12m|[0m
-[0m    [0m[0m[1m[38;5;12m= [0m[0m[1mhelp[0m[0m: consider extracting the value of the `static` to a `const`, and referring to that[0m
-
-[0m[1m[38;5;9merror[E0013][0m[0m[1m: constant functions cannot refer to statics[0m
-[0m   [0m[0m[1m[38;5;12m--> [0m[0msrc/core.rs:247:19[0m
-[0m    [0m[0m[1m[38;5;12m|[0m
-[0m[1m[38;5;12m247[0m[0m [0m[0m[1m[38;5;12m|[0m[0m [0m[0m    while index < BADGES.len() {[0m
-[0m    [0m[0m[1m[38;5;12m| [0m[0m                  [0m[0m[1m[38;5;9m^^^^^^[0m
-[0m    [0m[0m[1m[38;5;12m|[0m
-[0m    [0m[0m[1m[38;5;12m= [0m[0m[1mhelp[0m[0m: consider extracting the value of the `static` to a `const`, and referring to that[0m
-
-[0m[1m[38;5;9merror[E0013][0m[0m[1m: constant functions cannot refer to statics[0m
-[0m   [0m[0m[1m[38;5;12m--> [0m[0msrc/core.rs:248:12[0m
-[0m    [0m[0m[1m[38;5;12m|[0m
-[0m[1m[38;5;12m248[0m[0m [0m[0m[1m[38;5;12m|[0m[0m [0m[0m        if BADGES[index].threshold == total {[0m
-[0m    [0m[0m[1m[38;5;12m| [0m[0m           [0m[0m[1m[38;5;9m^^^^^^[0m
-[0m    [0m[0m[1m[38;5;12m|[0m
-[0m    [0m[0m[1m[38;5;12m= [0m[0m[1mhelp[0m[0m: consider extracting the value of the `static` to a `const`, and referring to that[0m
-
-[0m[1mFor more information about this error, try `rustc --explain E0013`.[0m
-[1m[31merror[0m[1m:[0m could not compile `iwd-clicker-counter` (bin "iwd-clicker-counter" test) due to 5 previous errors
+Non exécuté.
 
 ```

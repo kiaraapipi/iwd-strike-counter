@@ -2916,10 +2916,7 @@ mod tests {
         let ctx = egui::Context::default();
         crate::fonts::install(&ctx);
         let mut input = egui::RawInput::default();
-        input.screen_rect = Some(Rect::from_min_size(
-            Pos2::ZERO,
-            Vec2::new(480.0, 320.0),
-        ));
+        input.screen_rect = Some(Rect::from_min_size(Pos2::ZERO, Vec2::new(480.0, 320.0)));
         let _ = ctx.run(input, |ctx| {
             egui::CentralPanel::default().show(ctx, |ui| {
                 let counter = Rect::from_min_size(
@@ -2935,19 +2932,12 @@ mod tests {
                     NORMAL_BADGE_TOTAL_FONT_SIZE,
                 );
                 let total_size = measure_text(ui, &formatted, font_size, 900, -0.045);
-                let total_painted = egui::Align2::CENTER_CENTER
-                    .anchor_size(total_rect.center(), total_size);
-                let clicks_size = measure_text(
-                    ui,
-                    "CLICS",
-                    NORMAL_BADGE_CLICS_FONT_SIZE,
-                    900,
-                    0.18,
-                );
-                let clicks_painted = egui::Align2::CENTER_CENTER.anchor_size(
-                    normal_badge_clicks_center(counter),
-                    clicks_size,
-                );
+                let total_painted =
+                    egui::Align2::CENTER_CENTER.anchor_size(total_rect.center(), total_size);
+                let clicks_size =
+                    measure_text(ui, "CLICS", NORMAL_BADGE_CLICS_FONT_SIZE, 900, 0.18);
+                let clicks_painted = egui::Align2::CENTER_CENTER
+                    .anchor_size(normal_badge_clicks_center(counter), clicks_size);
                 assert!(
                     total_size.x <= total_rect.width() + 0.01,
                     "Total trop large : {total_size:?} dans {total_rect:?}"
