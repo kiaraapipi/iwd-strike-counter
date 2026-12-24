@@ -1,5 +1,5 @@
 use crate::{
-    core::SharedState,
+    core::{CounterError, SharedState, Snapshot},
     keystore::KeyStore,
     message::{AppEvent, SaveCommand},
     storage::Storage,
@@ -68,6 +68,7 @@ fn run<K: KeyStore>(
     loop {
         match commands.recv_timeout(interval) {
             Ok(SaveCommand::Reset) => reset(&storage, &shared, &events, &ctx),
+            Ok(SaveCommand::SetTotal(total)) => set_total(&storage, &shared, &events, &ctx, total),
             Ok(SaveCommand::Shutdown) => {
                 save_if_dirty(&storage, &shared, &events, &ctx);
                 break;
@@ -119,6 +120,43 @@ fn save_if_dirty<K: KeyStore>(
     }
 }
 
+fn set_total<K: KeyStore>(
+    storage: &Storage<K>,
+    shared: &Arc<Mutex<SharedState>>,
+    events: &Sender<AppEvent>,
+    ctx: &Context,
+    total: u64,
+) {
+    let result = {
+        let mut state = lock_shared(shared);
+        let sequence = match state.sequence.checked_add(1) {
+            Some(sequence) => sequence,
+            None => {
+                drop(state);
+                notify(
+                    events,
+                    ctx,
+                    AppEvent::TotalSetFinished(Err(CounterError::SequenceOverflow.to_string())),
+                );
+                return;
+            }
+        };
+        let snapshot = Snapshot {
+            epoch: state.epoch,
+            sequence,
+            total,
+        };
+        match storage.save(&snapshot) {
+            Ok(()) => {
+                state.apply_total(snapshot);
+                Ok(())
+            }
+            Err(error) => Err(error.to_string()),
+        }
+    };
+    notify(events, ctx, AppEvent::TotalSetFinished(result));
+}
+
 fn reset<K: KeyStore>(
     storage: &Storage<K>,
     shared: &Arc<Mutex<SharedState>>,
@@ -148,4 +186,71 @@ fn lock_shared(shared: &Arc<Mutex<SharedState>>) -> MutexGuard<'_, SharedState> 
     shared
         .lock()
         .unwrap_or_else(|poisoned| poisoned.into_inner())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::keystore::{generate_epoch, memory::MemoryKeyStore};
+    use std::{
+        fs,
+        path::{Path, PathBuf},
+        sync::mpsc::channel,
+    };
+
+    struct TestDir(PathBuf);
+
+    impl TestDir {
+        fn new() -> Self {
+            let path = std::env::temp_dir().join(format!(
+                "iwd-clicker-counter-saver-test-{}-{epoch:032x}",
+                std::process::id(),
+                epoch = generate_epoch()
+            ));
+            fs::create_dir_all(&path).unwrap();
+            Self(path)
+        }
+
+        fn path(&self) -> &Path {
+            &self.0
+        }
+    }
+
+    impl Drop for TestDir {
+        fn drop(&mut self) {
+            let _ = fs::remove_dir_all(&self.0);
+        }
+    }
+
+    #[test]
+    fn set_total_persists_replaces_dirty_clicks_and_notifies() {
+        let dir = TestDir::new();
+        let storage = Storage::new(dir.path().to_path_buf(), MemoryKeyStore::default());
+        let initial = storage.load_or_create().unwrap().snapshot;
+        let shared = Arc::new(Mutex::new(SharedState::new(initial)));
+        {
+            let mut state = lock_shared(&shared);
+            state.counter.register_click().unwrap();
+            state.dirty = true;
+        }
+        let (events, received) = channel();
+        let ctx = Context::default();
+
+        set_total(&storage, &shared, &events, &ctx, 499);
+
+        match received.try_recv().unwrap() {
+            AppEvent::TotalSetFinished(Ok(())) => {}
+            other => panic!("événement inattendu : {other:?}"),
+        }
+        {
+            let state = lock_shared(&shared);
+            assert_eq!(state.counter.total(), 499);
+            assert_eq!(state.sequence, initial.sequence + 1);
+            assert!(!state.dirty);
+        }
+        let persisted = storage.load_or_create().unwrap().snapshot;
+        assert_eq!(persisted.epoch, initial.epoch);
+        assert_eq!(persisted.sequence, initial.sequence + 1);
+        assert_eq!(persisted.total, 499);
+    }
 }

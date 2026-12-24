@@ -54,7 +54,7 @@ L’outil d’injection, le compte de test et le protocole seront approuvés sé
 - [ ] La conversion avec la mise à l’échelle Windows réelle est consignée.
 - [ ] Seule la roue ouvre les paramètres. Le sélecteur Compact/Normal fonctionne et aucun bouton `OPTIONS` additionnel n’apparaît.
 - [ ] En Compact, total et roue de **38 px** sont alignés horizontalement et centrés verticalement, sans `CLICS` ni graphisme.
-- [ ] En Normal, le total ne déborde pas et le graphisme reste sous le compteur.
+- [ ] En Normal avec badge, le total est à droite du badge et centré verticalement sur la fenêtre, avec `CLICS` juste en dessous ; sa police s’adapte aux totaux courts et longs, et le nom réduit reste tout en bas à droite sans débordement.
 - [ ] Seuls les quatre fichiers **Lato 400/700/800/900** sont embarqués. Les replis **650→700, 750→800, 850→900, 950→900** et les chiffres tabulaires sont contrôlés visuellement.
 - [ ] Les espacements, dégradés, bordures, coins arrondis et ombres sont comparés à la maquette.
 - [ ] La roue et l’icône Power sont bien les créations vectorielles originales du projet, sans reprise des contours ou assets **nucleo-sharp**. La coche reste vectorielle car **✓ U+2713 est absent de Lato**.
@@ -103,7 +103,7 @@ L’outil d’injection, le compte de test et le protocole seront approuvés sé
 - [ ] **Toujours-au-dessus est désactivé au lancement** : l’interrupteur et l’effet natif initial sont consignés séparément.
 - [ ] **La première activation suffit**, sans cycle préalable de l’option ; l’état visuel et l’effet réel sont consignés séparément.
 - [ ] Après décochage puis recochage, l’état visuel et l’effet réel sont consignés séparément.
-- [ ] Le comportement avec une autre application et avec un jeu fenêtré, borderless et plein écran est consigné sans garantie préalable.
+- [ ] Le comportement avec une autre application et avec un jeu fenêtré, borderless et plein écran exclusif est consigné séparément sans garantie préalable, notamment pour BG3.
 - [ ] Le focus initial et la performance du hook sont consignés.
 
 ## H. Ressources Windows

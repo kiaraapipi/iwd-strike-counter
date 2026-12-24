@@ -79,7 +79,7 @@ jobs:
       - name: Install native build dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install -y pkg-config libdbus-1-dev libx11-dev libxcursor-dev libxrandr-dev libxi-dev libxinerama-dev libwayland-dev libxkbcommon-dev libxkbcommon-x11-dev libxcb-render0-dev libxcb-shape0-dev libxcb-xfixes0-dev glslang-tools
+          sudo apt-get install -y pkg-config libdbus-1-dev libasound2-dev libx11-dev libxcursor-dev libxrandr-dev libxi-dev libxinerama-dev libwayland-dev libxkbcommon-dev libxkbcommon-x11-dev libxcb-render0-dev libxcb-shape0-dev libxcb-xfixes0-dev glslang-tools
       - name: Validate OpenGL 3.30 shaders
         run: |
           python3 scripts/check_render_shaders.py
@@ -157,12 +157,14 @@ jobs:
         shell: bash
         env:
           DEV_BRANCH: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.ref || github.ref_name }}
+          DEV_BASE_BRANCH: ${{ github.event.pull_request.base.ref }}
           DEV_COMMIT: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.sha || github.sha }}
           DEV_STEM: ${{ steps.dev_metadata.outputs.stem }}
         run: |
           set -euo pipefail
           docker run --rm \
             -e DEV_BRANCH \
+            -e DEV_BASE_BRANCH \
             -e DEV_COMMIT \
             -e DEV_STEM \
             -v "$PWD/feature-src:/work" \
@@ -229,6 +231,16 @@ jobs:
           "$binary" --help | tee "$RUNNER_TEMP/help-linux.log"
           grep -F "iWD Strike Counter ${version}" "$RUNNER_TEMP/help-linux.log"
           grep -F "300, 5 min" "$RUNNER_TEMP/help-linux.log"
+          if grep -F -- "--allow-total-edit" "$RUNNER_TEMP/help-linux.log"; then
+            printf 'Mode admin présent dans le packaging de release linux.\n' >&2
+            exit 1
+          fi
+          if "$binary" --allow-total-edit --data-dir "$RUNNER_TEMP/forbidden-admin" --help \
+            > "$RUNNER_TEMP/forbidden-admin-linux.log" 2>&1; then
+            printf 'Mode admin accepté dans le packaging de release linux.\n' >&2
+            exit 1
+          fi
+          grep -F 'allow-total-edit est' "$RUNNER_TEMP/forbidden-admin-linux.log"
           python3 scripts/package_test_release.py \
             --version "$version" \
             --platform linux \
@@ -350,6 +362,16 @@ jobs:
           "$binary" --help | tee "$RUNNER_TEMP/help-windows.log"
           grep -F "iWD Strike Counter ${version}" "$RUNNER_TEMP/help-windows.log"
           grep -F "300, 5 min" "$RUNNER_TEMP/help-windows.log"
+          if grep -F -- "--allow-total-edit" "$RUNNER_TEMP/help-windows.log"; then
+            printf 'Mode admin présent dans le packaging de release windows.\n' >&2
+            exit 1
+          fi
+          if "$binary" --allow-total-edit --data-dir "$RUNNER_TEMP/forbidden-admin" --help \
+            > "$RUNNER_TEMP/forbidden-admin-windows.log" 2>&1; then
+            printf 'Mode admin accepté dans le packaging de release windows.\n' >&2
+            exit 1
+          fi
+          grep -F 'allow-total-edit est' "$RUNNER_TEMP/forbidden-admin-windows.log"
           python3 scripts/package_test_release.py \
             --version "$version" \
             --platform windows \
@@ -409,7 +431,7 @@ jobs:
       - name: Install native build dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install -y pkg-config libdbus-1-dev libx11-dev libxcursor-dev libxrandr-dev libxi-dev libxinerama-dev libwayland-dev libxkbcommon-dev libxkbcommon-x11-dev libxcb-render0-dev libxcb-shape0-dev libxcb-xfixes0-dev
+          sudo apt-get install -y pkg-config libdbus-1-dev libasound2-dev libx11-dev libxcursor-dev libxrandr-dev libxi-dev libxinerama-dev libwayland-dev libxkbcommon-dev libxkbcommon-x11-dev libxcb-render0-dev libxcb-shape0-dev libxcb-xfixes0-dev
       - name: Run Rust 1.75 checks
         id: checks
         continue-on-error: true
