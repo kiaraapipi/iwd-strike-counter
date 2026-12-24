@@ -1484,6 +1484,7 @@ dependencies = [
  "egui",
  "evdev",
  "hex",
+ "image",
  "keyring",
  "rand",
  "serde",

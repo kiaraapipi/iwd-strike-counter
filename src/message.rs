@@ -7,10 +7,12 @@ pub enum AppEvent {
     CaptureStopped(String),
     SaveFailed(String),
     ResetFinished(Result<Option<String>, String>),
+    TotalSetFinished(Result<(), String>),
 }
 
 #[derive(Debug, Clone, Copy)]
 pub enum SaveCommand {
     Reset,
+    SetTotal(u64),
     Shutdown,
 }

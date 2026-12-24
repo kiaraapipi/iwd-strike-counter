@@ -1,5 +1,9 @@
 mod app;
 mod audio;
+mod badges;
+#[cfg(test)]
+#[path = "../build_mode.rs"]
+mod build_mode;
 mod capture;
 mod core;
 mod fonts;
@@ -10,7 +14,8 @@ mod saver;
 mod storage;
 
 use app::{
-    default_window_level, with_shadow_margins, ClickerApp, COMPACT_SIZE, NORMAL_SIZE, SETTINGS_SIZE,
+    default_window_level, with_shadow_margins, ClickerApp, COMPACT_SIZE, NORMAL_SIZE,
+    SETTINGS_CONFIRM_SIZE,
 };
 use capture::spawn_capture;
 use core::SharedState;
@@ -21,15 +26,22 @@ use saver::spawn_saver;
 use std::{
     env,
     error::Error,
-    path::PathBuf,
+    fs,
+    path::{Component, Path, PathBuf},
     sync::{atomic::AtomicBool, mpsc::channel, Arc, Mutex},
     time::Duration,
 };
 use storage::Storage;
 
+fn total_edit_compiled() -> bool {
+    matches!(option_env!("IWD_TOTAL_EDIT"), Some("1"))
+}
+
 #[derive(Debug)]
 struct Config {
     data_dir: PathBuf,
+    data_dir_explicit: bool,
+    allow_total_edit: bool,
     save_interval: Duration,
     capture_enabled: bool,
     #[cfg(target_os = "linux")]
@@ -40,6 +52,8 @@ impl Default for Config {
     fn default() -> Self {
         Self {
             data_dir: default_data_dir(),
+            data_dir_explicit: false,
+            allow_total_edit: false,
             save_interval: Duration::from_secs(300),
             capture_enabled: true,
             #[cfg(target_os = "linux")]
@@ -50,6 +64,13 @@ impl Default for Config {
 
 impl Config {
     fn parse<I>(args: I) -> Result<Option<Self>, String>
+    where
+        I: IntoIterator<Item = String>,
+    {
+        Self::parse_with_total_edit(args, total_edit_compiled())
+    }
+
+    fn parse_with_total_edit<I>(args: I, total_edit_compiled: bool) -> Result<Option<Self>, String>
     where
         I: IntoIterator<Item = String>,
     {
@@ -66,11 +87,21 @@ impl Config {
                     config.window_backend = WindowBackend::parse(&value)?;
                 }
                 "--no-capture" => config.capture_enabled = false,
+                "--allow-total-edit" => {
+                    if !total_edit_compiled {
+                        return Err(
+                            "--allow-total-edit est réservé aux binaires compilés depuis develop ou feature/*"
+                                .into(),
+                        );
+                    }
+                    config.allow_total_edit = true;
+                }
                 "--data-dir" => {
                     let value = args
                         .next()
                         .ok_or_else(|| "--data-dir attend un chemin".to_string())?;
                     config.data_dir = PathBuf::from(value);
+                    config.data_dir_explicit = true;
                 }
                 "--save-interval-secs" => {
                     let value = args.next().ok_or_else(|| {
@@ -87,8 +118,50 @@ impl Config {
                 _ => return Err(format!("Option inconnue : {argument}")),
             }
         }
+        if config.allow_total_edit {
+            if !config.data_dir_explicit {
+                return Err(
+                    "--allow-total-edit exige un --data-dir explicite vers un dossier jetable"
+                        .into(),
+                );
+            }
+            if paths_refer_to_same_location(&config.data_dir, &default_data_dir()) {
+                return Err(
+                    "--allow-total-edit refuse le dossier de sauvegarde réel ; choisis un dossier jetable avec --data-dir"
+                        .into(),
+                );
+            }
+        }
         Ok(Some(config))
     }
+}
+
+fn paths_refer_to_same_location(first: &Path, second: &Path) -> bool {
+    match (fs::canonicalize(first), fs::canonicalize(second)) {
+        (Ok(first), Ok(second)) => first == second,
+        _ => absolute_normalized(first) == absolute_normalized(second),
+    }
+}
+
+fn absolute_normalized(path: &Path) -> PathBuf {
+    let absolute = if path.is_absolute() {
+        path.to_path_buf()
+    } else {
+        env::current_dir()
+            .unwrap_or_else(|_| PathBuf::from("."))
+            .join(path)
+    };
+    let mut normalized = PathBuf::new();
+    for component in absolute.components() {
+        match component {
+            Component::CurDir => {}
+            Component::ParentDir => {
+                normalized.pop();
+            }
+            _ => normalized.push(component.as_os_str()),
+        }
+    }
+    normalized
 }
 
 #[cfg(target_os = "linux")]
@@ -198,6 +271,7 @@ fn run() -> Result<(), Box<dyn Error>> {
         eprintln!("iWD Strike Counter : {warning}");
     }
 
+    let allow_total_edit = config.allow_total_edit && total_edit_compiled();
     let storage = Storage::new(config.data_dir, SystemKeyStore);
     let loaded = storage.load_or_create()?;
     let startup_warning = loaded.warning;
@@ -211,7 +285,7 @@ fn run() -> Result<(), Box<dyn Error>> {
     let initial_viewport_size = with_shadow_margins(NORMAL_SIZE);
     let minimum_viewport_size = with_shadow_margins(COMPACT_SIZE);
     let maximum_viewport_size =
-        with_shadow_margins(Vec2::new(NORMAL_SIZE.x, NORMAL_SIZE.y + SETTINGS_SIZE.y));
+        with_shadow_margins(Vec2::new(NORMAL_SIZE.x, NORMAL_SIZE.y + SETTINGS_CONFIRM_SIZE.y));
     let viewport = eframe::egui::viewport::ViewportBuilder::default()
         .with_app_id("fr.iwd.clicker-counter")
         .with_title("iWD Strike Counter")
@@ -257,7 +331,15 @@ fn run() -> Result<(), Box<dyn Error>> {
                 }
             };
 
-            // Le rendu doit être valide avant de démarrer les threads de capture et de sauvegarde.
+            let badge_textures = match badges::BadgeTextures::new(&ctx) {
+                Ok(textures) => textures,
+                Err(error) => {
+                    eprintln!("iWD Strike Counter : {error}");
+                    return Box::new(GraphicsErrorApp::new(error)) as Box<dyn eframe::App>;
+                }
+            };
+
+            // Le rendu et les badges doivent être valides avant de démarrer les threads.
             let saver = spawn_saver(
                 storage,
                 Arc::clone(&shared),
@@ -286,6 +368,8 @@ fn run() -> Result<(), Box<dyn Error>> {
                 startup_warning,
                 native_wayland,
                 renderer,
+                badge_textures,
+                allow_total_edit,
             )) as Box<dyn eframe::App>
         }),
     )?;
@@ -343,20 +427,33 @@ fn default_data_dir() -> PathBuf {
 
 fn print_help() {
     println!(
-        "iWD Strike Counter {} : build de développement Linux et Windows\n\n\
+        "iWD Strike Counter {} : Linux et Windows\n\n\
          Options :\n\
            --data-dir CHEMIN          Dossier de sauvegarde de test\n\
            --save-interval-secs N     Sauvegarde groupée, de 1 à 3600 s (défaut : 300, 5 min)\n\
-           --no-capture               Interface sans capture native\n\
-           -h, --help                 Affiche cette aide\n\n\
-         Zones utiles : Normal 360 × 202 ; Compact 250 × 80 ; Paramètres 360 × 560.\n\
+           --no-capture               Interface sans capture native\n",
+        env!("CARGO_PKG_VERSION")
+    );
+    if total_edit_compiled() {
+        println!(
+            "           --allow-total-edit         Saisie du total dans Options, avec --data-dir jetable\n\
+             Mode test : utiliser un dossier neuf, jamais une copie de la sauvegarde réelle.\n\
+             La capture est suspendue pendant les Options en mode test."
+        );
+    }
+    println!(
+        "           -h, --help                 Affiche cette aide\n\n\
+         --data-dir isole les fichiers, pas les entrées du trousseau système.\n\n\
+         Zones utiles : Normal 360 × 202 ; Compact 250 × 80 ; Paramètres 360 × 614.\n\
+         Confirmation du Reset : Paramètres 360 × 720, tiroir mécanique de 240 px.\n\
          Marges transparentes : 64 px par côté pour les ombres externes.\n\
          Viewports natives : Normal 488 × 330 ; Compact 378 × 208.\n\
-         Ensemble Normal ouvert : zone utile 360 × 762, viewport 488 × 890.\n\
-         Ensemble Compact ouvert : zone utile 360 × 640, viewport 488 × 768.\n\
+         Normal ouvert : zone utile 360 × 816, viewport 488 × 944.\n\
+         Normal + confirmation : zone utile 360 × 922, viewport 488 × 1050.\n\
+         Compact ouvert : zone utile 360 × 694, viewport 488 × 822.\n\
+         Compact + confirmation : zone utile 360 × 800, viewport 488 × 928.\n\
          Cible graphique : OpenGL desktop 3.3 et GLSL 3.30 ou plus récents.\n\
-         La transparence, le positionnement et le toujours-au-dessus restent à valider sur machine.",
-        env!("CARGO_PKG_VERSION")
+         La transparence, le positionnement et le toujours-au-dessus restent à valider sur machine."
     );
     #[cfg(target_os = "linux")]
     println!(
@@ -366,7 +463,6 @@ fn print_help() {
          Wayland natif utilise des Options intégrées et ne garantit ni glissement ni toujours-au-dessus."
     );
 }
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -380,6 +476,8 @@ mod tests {
         let config = Config::parse(Vec::new()).unwrap().unwrap();
         assert_eq!(config.save_interval, Duration::from_secs(300));
         assert!(config.capture_enabled);
+        assert!(!config.data_dir_explicit);
+        assert!(!config.allow_total_edit);
     }
 
     #[test]
@@ -396,6 +494,56 @@ mod tests {
         assert_eq!(config.data_dir, PathBuf::from("/tmp/iwd-test"));
         assert_eq!(config.save_interval, Duration::from_secs(10));
         assert!(!config.capture_enabled);
+    }
+
+    #[test]
+    fn total_edit_requires_an_explicit_directory_other_than_the_real_one() {
+        assert!(Config::parse_with_total_edit(strings(&["--allow-total-edit"]), true).is_err());
+
+        let disposable = env::temp_dir()
+            .join("iwd-total-edit-config-test")
+            .to_string_lossy()
+            .into_owned();
+        let config = Config::parse_with_total_edit(
+            strings(&["--allow-total-edit", "--data-dir", &disposable]),
+            true,
+        )
+        .unwrap()
+        .unwrap();
+        assert!(config.allow_total_edit);
+        assert!(config.data_dir_explicit);
+        assert_eq!(config.data_dir, PathBuf::from(disposable.as_str()));
+
+        let default = default_data_dir();
+        let default_argument = default.to_string_lossy().into_owned();
+        assert!(Config::parse_with_total_edit(
+            strings(&["--allow-total-edit", "--data-dir", &default_argument,]),
+            true,
+        )
+        .is_err());
+        let alias = default
+            .join("..")
+            .join(default.file_name().expect("dossier par défaut nommé"));
+        let alias_argument = alias.to_string_lossy().into_owned();
+        assert!(Config::parse_with_total_edit(
+            strings(&["--allow-total-edit", "--data-dir", &alias_argument,]),
+            true,
+        )
+        .is_err());
+    }
+
+    #[test]
+    fn total_edit_is_rejected_when_the_binary_is_not_a_development_build() {
+        let disposable = env::temp_dir()
+            .join("iwd-total-edit-release-test")
+            .to_string_lossy()
+            .into_owned();
+        let error = Config::parse_with_total_edit(
+            strings(&["--allow-total-edit", "--data-dir", &disposable]),
+            false,
+        )
+        .unwrap_err();
+        assert!(error.contains("réservé"));
     }
 
     #[test]

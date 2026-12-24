@@ -1,10 +1,28 @@
 # Roadmap V1 de iWD Strike Counter
 
+## Chantier courant, `feature/sound-design`
+
+### Arbitrage du 2026-12-24
+
+- Conserver les **19 badges** et les seuils de `feature/badges`, sans modifier la table `BADGES` : **Nyarace à 1 000 000** et **iWD Transcendance à 2 000 000**. Le badge affiché est celui du plus haut palier atteint, sans cycle. Sous **500 clics**, le palier 00 n’a ni badge ni nom.
+- Conserver les zones utiles **250 × 80** et **360 × 202 px**. Les paramètres passent à **360 × 614 px** ; la confirmation du Reset mécanique conserve sa zone distincte de **360 × 720 px** et son tiroir de **240 px**. Les viewports ouvertes sont **488 × 944** en Normal et **488 × 822** en Compact ; celles avec confirmation du Reset sont **488 × 1050** et **488 × 928**.
+- En Compact avec badge : **badge 64 px | total adaptatif | roue 38 px**, centrés verticalement. En Normal : badge **128 px** à gauche, total à droite **centré verticalement sur la fenêtre**, `CLICS` juste en dessous et police adaptée à la longueur du total ; nom en plus petit tout en bas à droite.
+- Rangs 1 à 11 Classiques sans halo ajouté, rangs 12 à 18 Ultra Collector avec lumière blanche animée et intensité progressive de Hyoe à Nyarace, rang 19 Ultime avec lumière rose très brillante.
+- Conserver l’animation d’entrée de **360 ms** et le mode test intégré : il est compilé seulement depuis `develop` ou `feature/*`, jamais depuis `main`, `release/*` ou une source sans branche éligible. `--allow-total-edit` exige aussi un `--data-dir` explicite vers un dossier neuf et jetable. La saisie directe dans Options applique et sauvegarde le total, affiche le badge avec son animation, puis suspend la capture jusqu’à la fermeture des Options. Hors mode test, le comptage pendant les Options reste inchangé.
+- Jouer `homm3-levelup.wav` pour les badges **Classiques**, `win-battle.mp3` pour les **Ultra Collector** et `win-scenario.mp3` pour l’**Ultime**, uniquement lors du déblocage indiqué par `ClickOutcome.unlocked_badge`, y compris pour les clics saisis sur le clavier mécanique du Reset.
+- Ajouter sous le sélecteur Compact/Normal un interrupteur devant le libellé exact **« Activer les sons de passage de palier »**. Activé par défaut, il vaut pour la session et ne concerne pas l’alarme.
+- À l’ouverture du couvercle du Reset, jouer `softer-danger-alarm.mp3` **jusqu’au bout sans boucle** ; à sa fermeture, arrêter le son. Si un Reset réussit pendant la lecture, le détacher pour le laisser terminer sans boucle.
+- Conserver les anciens paliers logiques de **1 000** et **10 000 clics** sans leur ajouter de son.
+- Valider les rendus, les sons et le Reset mécanique sur machines Linux et Windows avant toute PR vers `develop`, avec [tests/ACCEPTATION-V1-BADGES.md](tests/ACCEPTATION-V1-BADGES.md) pour les badges. Aucun merge sans accord explicite.
+
+Les sections suivantes conservent l’historique et la référence v0.3 ; leurs anciens cycles de dix visuels décrivent cette base, pas le chantier courant.
+
 ## Base validée et état Git
 
 - La candidate `0.1.0-test.1` a été validée sur les essais explicitement cochés, puis fusionnée dans `main` par la [PR #6](https://github.com/kiaraapipi/iwd-strike-counter/pull/6). Les essais non réalisés ne sont pas considérés comme validés.
 - `release/0.2` a été intégrée dans `develop` par la [PR #18](https://github.com/kiaraapipi/iwd-strike-counter/pull/18), avec le commit de fusion `cc59805265e27a7ae419842c365ca90ee69d70fd`.
-- Le développement v0.3 de `feature/v0.3-ui` a été intégré dans `develop` par la [PR #19](https://github.com/kiaraapipi/iwd-strike-counter/pull/19) après les cinq checks verts sur sa tête exacte. `release/0.3` est créée depuis ce nouveau `develop` pour le second test, avec sa PR vers `main` maintenue en draft.
+- Le développement v0.3 de `feature/v0.3-ui` a été intégré dans `develop` par la [PR #19](https://github.com/kiaraapipi/iwd-strike-counter/pull/19) après les cinq checks verts sur sa tête exacte.
+- La candidate `release/0.3` a ensuite été fusionnée dans `main` par la [PR #20](https://github.com/kiaraapipi/iwd-strike-counter/pull/20) après le feu vert explicite. La [PR #21](https://github.com/kiaraapipi/iwd-strike-counter/pull/21) a synchronisé `develop` depuis `main`, base de la présente branche `feature/badges`.
 - Les anciennes dimensions **210 × 120**, **210 × 140** et **210 × 260** appartenaient à la candidate 0.2. Elles ne sont plus la référence de la v0.3.
 
 ## Référence IHM v0.3 validée dans la maquette
@@ -41,6 +59,9 @@ Ces points décrivent le code présent, pas leur validation sur machine :
 - Le 2026-12-24, valider le rendu général tout en demandant trois corrections : capture Linux, roue moins proche d’un gouvernail et toujours-au-dessus désactivé au démarrage. Après les cinq checks verts, l’utilisateur autorise la fusion dans `develop` et `release/0.3` pour un second test, pas la publication finale sur `main`.
 - Ajouter des marges transparentes plutôt que recadrer les ombres. L’implémentation retient **64 px par côté**, au-delà des débordements mesurés de 42 px latéralement, 56 px vers le haut et 60 px vers le bas.
 - Privilégier **X11/XWayland** pour les tests Bazzite, puis tester Wayland natif séparément.
+- Pour les essais V1, retenir une option de lancement avec dossier jetable explicite, intégrée à `feature/badges`, et une saisie du total accompagnée du badge et de son animation. Ne jamais utiliser une copie de la sauvegarde réelle.
+- Le 2026-12-24, déplacer le compteur Normal à droite du badge sur son axe horizontal, réduire et descendre le nom, fixer les deux derniers seuils à 1 000 000 et 2 000 000, animer les halos avec une progression de luminosité et réserver le mode admin aux builds `develop`/`feature/*`. Le comportement de BG3 en plein écran reste un point technique séparé, non validé.
+- Le 2026-12-24, après le retour interactif sur le build de badges, recentrer le chiffre Normal verticalement sur la fenêtre plutôt que sur le badge, placer `CLICS` juste en dessous et adapter la police à la longueur du total.
 - Figer les dix graphismes abstraits actuels pour la v0.3.
 - Jouer toutes les animations même lorsque le système demande leur réduction.
 
@@ -60,7 +81,7 @@ Chaque point doit être corrigé puis comparé sur machine, ou faire l’objet d
 
 La tête exacte de la PR #19 a obtenu les checks **Format**, **Linux stable**, **Windows stable**, **Linux Rust 1.75** et **Windows Rust 1.75**, tous avec le `Cargo.lock` commité et `--locked` pour les builds, avant sa fusion. La candidate `release/0.3` doit obtenir ces mêmes cinq checks sur sa propre tête avant la distribution de ses ZIP. Les résultats datés restent dans les checks des PR plutôt que dans ce document, pour ne pas les rendre obsolètes à chaque commit.
 
-## Validations interactives restant à exécuter
+## Validations interactives de référence v0.3
 
 - [ ] Corrections de capture, de roue et de toujours-au-dessus comparées interactivement sur Bazzite avec X11/XWayland lors du second test de `release/0.3`.
 - [ ] Diagnostic OpenGL, GPU, pilote, compositeur, DPI et backend réel consignés.
@@ -93,8 +114,8 @@ Cette autorisation ne déclare aucune correction validée sur machine. Aucune fo
 ## Limites transverses conservées
 
 - Sous Linux, `evdev` ne fournit pas un filtrage fiable des clics injectés et les souris ne sont pas réénumerées à chaud.
-- Sous Wayland natif, positionnement, glissement et toujours-au-dessus dépendent des capacités du compositeur. Une règle KWin `keepAbove` peut être nécessaire.
-- `DisabledAudio` ne joue aucun son. Les événements 1 000/10 000 restent logiques tant que les ressources audio ne sont pas fournies.
+- Sous Wayland natif, positionnement, glissement et toujours-au-dessus dépendent des capacités du compositeur. Une règle KWin `keepAbove` peut être nécessaire. Le niveau natif `AlwaysOnTop` ne garantit rien contre un jeu en plein écran exclusif ; BG3 en borderless doit être testé séparément.
+- Les événements logiques 1 000/10 000 sont conservés sans son ajouté ; les sons de badges utilisent `unlocked_badge` et `SoundBoard`.
 - Les mesures du processus ne couvrent ni FPS, ni frame times, ni latence en jeu. Sous Windows, `WorkingSet64` n’est pas assimilé silencieusement au RSS Linux.
 - V2 reste la compétition en réseau local avec découverte des instances, progression, snapshots datés et signés, podium, pseudonymes et anti-triche à concevoir.
 - V3 reste les pouvoirs liés aux paliers, avec coût, durée, cumul, équilibrage et anti-triche à définir.

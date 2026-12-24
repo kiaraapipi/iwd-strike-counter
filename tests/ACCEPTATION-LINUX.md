@@ -37,7 +37,7 @@ bash scripts/build-bazzite.sh
 - [ ] Seule la roue dentée ouvre les paramètres. Aucun bouton `OPTIONS` additionnel n’apparaît.
 - [ ] Le sélecteur **Compact / Normal** fonctionne dans les paramètres et le Reset reste dans les paramètres.
 - [ ] En Compact, le total et la roue de **38 px** sont alignés horizontalement et centrés verticalement, sans `CLICS` ni graphisme.
-- [ ] En Normal, le total ne déborde pas, `CLICS` reste visible et le graphisme est placé sous le compteur.
+- [ ] En Normal avec badge, le total est à droite du badge et centré verticalement sur la fenêtre, avec `CLICS` juste en dessous ; sa police s’adapte aux totaux courts et longs, et le nom réduit reste tout en bas à droite sans débordement.
 - [ ] Seuls les quatre fichiers **Lato 400/700/800/900** sont embarqués. Les replis **650→700, 750→800, 850→900, 950→900** et les chiffres tabulaires sont contrôlés visuellement.
 - [ ] Les espacements, dégradés, coins arrondis, bordures et compositions alpha sont comparés à la maquette de référence.
 - [ ] La roue et l’icône Power sont bien les créations vectorielles originales du projet, sans reprise des contours ou assets **nucleo-sharp**. La coche reste vectorielle car **✓ U+2713 est absent de Lato**.
@@ -149,7 +149,7 @@ Pour éviter des milliers de clics manuels, utiliser un jeu de données de test 
 - [ ] **La première activation suffit**, sans cycle préalable désactivation/réactivation ; l’état visuel et l’effet natif réel sont consignés séparément.
 - [ ] Après décochage puis recochage, l’état visuel et l’effet natif réel sont consignés séparément.
 - [ ] Sous Wayland natif, l’effet de toute règle KWin `keepAbove` est testé séparément. Aucune réussite n’est déduite du seul interrupteur.
-- [ ] Le comportement est consigné avec un jeu fenêtré, borderless et plein écran lorsque ces modes sont disponibles.
+- [ ] Le comportement est consigné séparément avec un jeu fenêtré, borderless et plein écran exclusif lorsque ces modes sont disponibles. BG3 ne doit pas être déclarée compatible sur la seule activation de `AlwaysOnTop`.
 - [ ] Le démarrage ne vole pas le focus : résultat observé et consigné.
 
 ## I. Ressources du processus

@@ -1,8 +1,18 @@
 # iWD Strike Counter : développement Linux et Windows
 
-## Statut de `release/0.3`
+## Statut de `feature/sound-design`, V1 en développement
 
-Cette branche part du `develop` intégrant la [PR #19](https://github.com/kiaraapipi/iwd-strike-counter/pull/19), après les cinq checks verts sur sa tête exacte. Elle prépare la candidate **0.3** pour le second test des trois corrections demandées le 2026-12-24 : capture Linux, dessin de la roue et toujours-au-dessus désactivé au démarrage. Sa PR vers `main` reste en **draft** pendant les essais. La publication finale sur `main`, tout tag et toute release GitHub attendront le feu vert explicite de l’utilisateur.
+Cette branche conserve les **19 badges** de `feature/badges` et ajoute leurs sons selon la rareté : **Classique** → `homm3-levelup.wav`, **Ultra Collector** → `win-battle.mp3` et **Ultime** → `win-scenario.mp3`. Les seuils restent ceux de `feature/badges`, notamment **Nyarace à 1 000 000 clics** et **iWD Transcendance à 2 000 000 clics**.
+
+Un **mode test de préparation des totaux** permet de saisir directement un total dans Options pour essayer les badges, leur animation et leurs sons. Il est compilé uniquement pour `develop` et `feature/*`, puis activé par `--allow-total-edit` avec un `--data-dir` explicite vers un dossier neuf et jetable. Les binaires de `main`, de `release/*` ou sans branche éligible refusent l’option et ne l’affichent pas dans `--help`. La capture est suspendue pendant les Options en mode test ; hors mode test, le comportement de comptage reste inchangé.
+
+Sous le sélecteur Compact/Normal, l’interrupteur **« Activer les sons de passage de palier »** est activé par défaut pour la session et ne concerne pas l’alarme. L’ouverture du couvercle du Reset joue `softer-danger-alarm.mp3` une seule fois ; sa fermeture arrête le son, tandis qu’un Reset réussi le laisse terminer sans boucle. Le code et les tests unitaires ne constituent pas une validation à l’oreille : les essais Linux et Windows et le feu vert explicite de l’utilisateur restent requis avant toute fusion.
+
+Les ressources sont documentées dans [assets/visuals/README.md](assets/visuals/README.md) et [assets/sounds/README.md](assets/sounds/README.md), et le protocole des badges dans [tests/ACCEPTATION-V1-BADGES.md](tests/ACCEPTATION-V1-BADGES.md). Les sections qui mentionnent `release/0.3` ci-dessous décrivent la **base historique**, pas une release en cours de création sur cette branche.
+
+## Référence historique de `release/0.3`
+
+Le développement v0.3 a été intégré dans `develop` par la [PR #19](https://github.com/kiaraapipi/iwd-strike-counter/pull/19), puis la candidate `release/0.3` a été fusionnée dans `main` par la [PR #20](https://github.com/kiaraapipi/iwd-strike-counter/pull/20) après le feu vert explicite. La [PR #21](https://github.com/kiaraapipi/iwd-strike-counter/pull/21) a ensuite synchronisé `develop` depuis `main`, base de `feature/badges`, dont est issue la présente branche `feature/sound-design`. Les sections ci-dessous conservent le contexte et les arbitrages de cette version historique.
 
 Le choix de rendu est **Rust + OpenGL**, avec `eframe`, `egui`, `glow` et des callbacks de peinture. La cible est **OpenGL desktop 3.3 / GLSL 3.30 ou plus récent**, sur des PC de 2020 ou plus récents sous Linux et Windows. Ce n’est pas une promesse de compatibilité avec toutes les cartes graphiques : le contexte et les versions exposées dépendent du GPU, du pilote et du système. Le diagnostic de démarrage affiche les versions, le vendeur et le renderer, puis refuse explicitement un contexte insuffisant avant de démarrer la capture et la sauvegarde. Références : [registre Khronos OpenGL](https://registry.khronos.org/OpenGL/index_gl.php), [implémentations OpenGL documentées par Microsoft](https://learn.microsoft.com/en-us/windows/win32/opengl/generic-implementation-and-hardware-implementations), [pilotes et rendu Mesa](https://docs.mesa3d.org/).
 
@@ -18,35 +28,36 @@ La cible de compilation reste **Rust 1.75**. Le `Cargo.lock` de l’application 
 
 La candidate sert au **second test utilisateur** des trois corrections. Les cinq checks verts de sa PR de release sont requis avant de proposer ses ZIP, puis les essais interactifs restent obligatoires. Aucune fusion vers `main`, aucun tag et aucune publication finale ne sont autorisés avant le feu vert explicite suivant ce test. Les essais Windows et les mesures restent obligatoires avant de déclarer la candidate validée.
 
-La CI publie des ZIP de release uniquement pour une PR dont la branche source commence par `release/`. Pour une PR dont la branche source commence par `feature/`, le job Linux stable construit également, après ses checks, une archive de développement dans un conteneur **Fedora 45**, à partir du **commit exact de la branche** et non du commit temporaire de fusion. Le nom de l’artefact contient la branche et le commit. L’archive contient `DEV-BUILD.txt`, ses sommes SHA-256 et les licences, et reste explicitement **non validée** : sa construction ne prouve ni la compatibilité du PC cible, ni la fidélité visuelle, ni la capture ou les ressources. Elle se télécharge depuis le run GitHub Actions, sans compilation locale. Sur toute PR, les jobs Linux et Windows stables exécutent aussi un test réel de création et de vérification de ZIP temporaires, avec leurs SHA-256, les licences Lato et `METADATA.pb`, afin de détecter les erreurs de packaging avant la release.
+La CI publie des ZIP de release uniquement pour une PR dont la branche source commence par `release/`. Pour une PR dont la branche source commence par `feature/`, le job Linux stable construit également, après ses checks, une archive de développement dans un conteneur **Fedora 45**, à partir du **commit exact de la branche** et non du commit temporaire de fusion. Le nom de l’artefact contient la branche et le commit. L’archive contient `DEV-BUILD.txt`, les protocoles d’acceptation applicables, ses sommes SHA-256 et les licences, et reste explicitement **non validée** : sa construction ne prouve ni la compatibilité du PC cible, ni la fidélité visuelle, ni la capture ou les ressources. Elle se télécharge depuis le run GitHub Actions, sans compilation locale. Sur toute PR, les jobs Linux et Windows stables exécutent aussi un test réel de création et de vérification de ZIP temporaires, avec leurs SHA-256, les licences Lato et `METADATA.pb`, afin de détecter les erreurs de packaging avant la release.
 
 ## Fonctionnalités écrites dans la branche
 
 Les éléments suivants sont implémentés et couverts par des tests unitaires lorsque cela est possible. **Leur présence dans le code ne constitue pas une validation interactive.**
 
 - Capture Linux `evdev` en lecture passive et capture Windows `WH_MOUSE_LL`, avec un total commun pour les boutons gauche et droit. Sous Linux, les nœuds déclarant `BTN_LEFT` ou `BTN_RIGHT` sont capturés même sans axes de déplacement sur le même nœud ; les ouvertures refusées et les captures actives sont journalisées pour distinguer défaut applicatif et permissions.
-- Comptage dans les threads de capture, indépendant de la boucle graphique. Le comptage continue pendant les Options et les changements de mode.
+- Comptage dans les threads de capture, indépendant de la boucle graphique. Hors mode test, le comptage continue pendant les Options et les changements de mode. En mode test, la capture est suspendue tant que les Options restent ouvertes, puis reprise après drainage des événements à leur fermeture.
 - Double-clic compté comme deux appuis. Les clics injectés Windows sont filtrés par les indicateurs du hook. Sous Linux, la limite `evdev` reste documentée : aucun filtrage fiable des clics injectés n’est déclaré.
 - Nom visible **iWD Strike Counter** et signature **iWD!**, sans renommer les identifiants techniques, chemins, clés, binaires ou sauvegardes.
-- Quatre fichiers **Lato 400/700/800/900** embarqués, chiffres tabulaires et replis **650→700, 750→800, 850→900, 950→900**. Roue, Power et coche sont des créations vectorielles originales, sans reprise des assets **nucleo-sharp**. La roue conserve **38 px**, avec huit dents et une couronne épaisse sans rayons de gouvernail ; son nouveau rendu reste à valider visuellement. La coche vectorielle évite le glyphe **✓ U+2713**, absent de Lato.
-- Zones utiles : mode Normal **360 × 202 px**, mode Compact **250 × 80 px**, paramètres **360 × 560 px**, dans la même viewport native.
-- Marges transparentes de **64 px par côté** pour les ombres : viewports natives **488 × 330** en Normal fermé, **378 × 208** en Compact fermé, **488 × 890** en Normal ouvert et **488 × 768** en Compact ouvert.
-- En Compact, total et roue de **38 px** alignés horizontalement, sans libellé `CLICS` ni graphisme. Le panneau centré déborde de **55 px** de chaque côté dans la zone utile et le compteur visible reste ancré.
+- Quatre fichiers **Lato 400/700/800/900** embarqués, chiffres tabulaires et replis **650→700, 750→800, 850→900, 950→900**. Roue et Power sont des créations vectorielles originales, sans reprise des assets **nucleo-sharp**. La roue conserve **38 px**, avec huit dents et une couronne épaisse sans rayons de gouvernail.
+- Zones utiles : mode Normal **360 × 202 px**, mode Compact **250 × 80 px**, paramètres **360 × 614 px**, dans la même viewport native.
+- Marges transparentes de **64 px par côté** pour les ombres : viewports natives **488 × 330** en Normal fermé, **378 × 208** en Compact fermé, **488 × 944** en Normal ouvert et **488 × 822** en Compact ouvert.
+- En Compact sous 500 clics, total et roue de **38 px** conservent la disposition v0.3, sans libellé `CLICS`. Avec un badge, la ligne centrée verticalement devient **badge 64 px | total adaptatif | roue 38 px**. Le panneau centré déborde toujours de **55 px** de chaque côté dans la zone utile et le compteur visible reste ancré.
 - Position initiale calculée pour conserver **16 px entre le compteur visible et les bords droit et inférieur de l’écran**. Les marges transparentes peuvent dépasser de l’écran.
-- Ouverture des paramètres uniquement par la roue dentée, sélecteur **Compact / Normal**, Reset dans les paramètres et aucun bouton `OPTIONS` additionnel.
-- Transitions écrites de **180 ms** pour le panneau et le mode, **160 ms** pour l’interrupteur et **360 ms** pour l’entrée du graphisme. Toutes les animations sont jouées même si le système demande une réduction des animations, conformément à l’arbitrage utilisateur.
-- Dix représentations abstraites sous le compteur en Normal uniquement : Béret, Counter Spell, Pince de defuse, Stubba, Épée, FAMAS, Logo I Will Deny, Patch iWD, San Paro et Delicia. Le cycle change toutes les **2 000 clics** et revient au premier après le dixième.
-- Paliers logiques de **1 000** et **10 000 clics** conservés. `DisabledAudio` ne joue toujours aucun son.
-- Toujours-au-dessus **désactivé au lancement**, avec commutation pendant la session et resynchronisation du niveau natif à la configuration initiale. La première activation doit suffire, mais son effet réel reste à tester sous X11, XWayland, Wayland, Windows et en jeu.
+- Ouverture des paramètres uniquement par la roue dentée, sélecteur **Compact / Normal**, interrupteur **« Activer les sons de passage de palier »** sous ce sélecteur, Reset dans les paramètres et aucun bouton `OPTIONS` additionnel.
+- Transitions écrites de **180 ms** pour le panneau et le mode, **160 ms** pour les interrupteurs et **360 ms** pour l’entrée du badge. Toutes les animations sont jouées même si le système demande une réduction des animations, conformément à l’arbitrage utilisateur.
+- **19 badges** sélectionnés selon le plus haut palier atteint, sans cycle ni retour au premier. En Normal, le PNG de **128 px** reste à gauche, le total est à droite et **centré verticalement sur la fenêtre**, avec `CLICS` juste en dessous. Sa police s’adapte à la longueur du total : plus grande pour les totaux courts, réduite pour les totaux longs. Le nom utilise une police plus petite dans une bande tout en bas à droite. Les rangs 12 à 18 ont un halo blanc animé, progressif de Hyoe à Nyarace ; le rang 19 a un double halo rose très lumineux. La table complète est dans [assets/visuals/README.md](assets/visuals/README.md).
+- Mode test `--allow-total-edit`, réservé à la compilation depuis `develop` ou `feature/*` : champ numérique strict dans le bas des Options, application par bouton ou Entrée, sauvegarde immédiate sérialisée avec les autres écritures, message de succès ou d’erreur dans le panneau et animation lors d’un changement de badge. Les contrôles de Reset, de mode et de fermeture sont verrouillés pendant l’écriture. Les totaux jusqu’à `u64::MAX` sont acceptés et leur police est ajustée sans modifier les dimensions v0.3. La politique de branche est partagée par `build.rs` et `build_mode.rs`, et les packagings de release vérifient le refus effectif de l’option.
+- Paliers logiques de **1 000** et **10 000 clics** conservés sans leur ajouter de son. Seuls les **19 déblocages de badges** utilisent `ClickOutcome.unlocked_badge` pour choisir le son de leur rareté.
+- Toujours-au-dessus **désactivé au lancement**, avec commutation pendant la session et resynchronisation du niveau natif à la configuration initiale. La première activation doit suffire, mais son effet réel reste à tester sous X11, XWayland, Wayland, Windows et en jeu. `WindowLevel::AlwaysOnTop` ne garantit pas le passage au-dessus d’un jeu en **plein écran exclusif** : le cas BG3 doit être distingué du mode borderless et n’est pas déclaré corrigé.
 - Reset protégé par un couvercle en verre, deux charnières et le bouton **open here** de **104 × 32 px**. Le rendu candidat utilise une rotation 3D de **0 à 105°**, une perspective de **900**, une durée de **700 ms**, la courbe `cubic-bezier(.2,.8,.2,1)` et un flou de **3 px**.
-- Ouverture du couvercle avec illumination rouge et gyrophare. Le bouton Reset ouvre ensuite une confirmation dans la même fenêtre, avec flou candidat de **7 px** et saisie de la valeur courante exacte.
-- Capture suspendue uniquement pendant cette confirmation sensible, puis reprise après annulation ou traitement du Reset. Les clics continuent dans les autres parties des Options.
+- Ouverture du couvercle avec illumination rouge, gyrophare et `softer-danger-alarm.mp3` joué **une seule fois, sans boucle**. Fermer le couvercle arrête l’alarme ; un Reset réussi la détache pour la laisser terminer. Le bouton Reset ouvre ensuite une confirmation dans la même fenêtre, avec flou candidat de **7 px** et saisie de la valeur courante exacte.
+- Hors mode test, capture suspendue uniquement pendant cette confirmation sensible, puis reprise après annulation ou traitement du Reset. Les clics continuent dans les autres parties des Options. En mode test, elle est également suspendue pendant toute l’ouverture des Options.
 - Sauvegarde groupée toutes les **300 secondes** par défaut, uniquement si le compteur a changé, avec tentative de sauvegarde finale lors d’une fermeture normale.
 - AES-256-GCM, clé dans le trousseau système, écriture atomique, copie `counter.v1.bak`, nouvelle époque et nouvelle clé lors du Reset.
 
 ## Fidélité visuelle et limites connues
 
-La reproduction **n’est pas encore déclarée exacte**. Le couvercle et la confirmation sont prévus dans un panneau opaque : leurs callbacks copient le framebuffer applicatif après le contenu sous-jacent et avant le verre ou le formulaire. Une capture du bureau n’est donc pas a priori nécessaire pour cette maquette, mais l’invariant et le flou restent à comparer visuellement. Les marges transparentes de 64 px sont écrites pour éviter le clipping des ombres externes ; leur rendu et le comportement natif DWM/KWin restent à valider. Le flou à 17 échantillons et le tri par profondeur moyenne approchent le CSS sans équivalence pixel par pixel démontrée. Les vignettes, dégradés et compositions alpha restent à comparer visuellement. Le formulaire utilise une hauteur calculée à partir des textes Lato, et non une hauteur fixe.
+La reproduction **n’est pas encore déclarée exacte**. Le couvercle et la confirmation sont prévus dans un panneau opaque : leurs callbacks copient le framebuffer applicatif après le contenu sous-jacent et avant le verre ou le formulaire. Une capture du bureau n’est donc pas a priori nécessaire pour cette maquette, mais l’invariant et le flou restent à comparer visuellement. Les marges transparentes de 64 px sont écrites pour éviter le clipping des ombres externes ; leur rendu et le comportement natif DWM/KWin restent à valider. Le flou à 17 échantillons et le tri par profondeur moyenne approchent le CSS sans équivalence pixel par pixel démontrée. Les badges, halos, dégradés et compositions alpha restent à comparer visuellement. Le formulaire utilise une hauteur calculée à partir des textes Lato, et non une hauteur fixe.
 
 Le détail et les arbitrages requis sont consignés dans [docs/v0.3-rendering-spike.md](docs/v0.3-rendering-spike.md). Aucun écart ne doit être silencieusement présenté comme fidèle. Les vérifications visuelles et les mesures sur machine restent obligatoires.
 
@@ -54,8 +65,9 @@ Autres limites conservées :
 
 - pas de branchement à chaud des souris sous Linux : les périphériques sont énumérés au démarrage ;
 - sous Wayland natif, le glissement et le positionnement natif ne sont pas garantis, et le toujours-au-dessus peut dépendre d’une règle KWin `keepAbove` ;
+- aucun overlay système spécifique à BG3 n’est implémenté : un plein écran exclusif peut rester au-dessus du widget malgré l’option, tandis qu’un mode borderless offre une piste de test différente ;
 - la position initiale du compteur visible, le DPI, les écrans multiples, la transparence des marges, leur comportement de clic et le comportement près des bords restent à mesurer ;
-- aucun son n’est joué à ce jalon ;
+- la validation auditive des quatre sons, du toggle et de l’alarme reste à effectuer sur Linux et Windows ; sans périphérique de sortie, le repli est silencieux ;
 - les cibles **RSS ≤ 40 Mo** et **CPU ≤ 0,5 %** ne sont pas déclarées atteintes sans mesures sur les machines cibles ;
 - un crash ou un arrêt forcé peut perdre jusqu’à l’intervalle de sauvegarde configuré, plus l’écriture en cours.
 
@@ -129,12 +141,35 @@ Options :
 --data-dir CHEMIN          utilise un autre dossier de sauvegarde
 --save-interval-secs N     intervalle de 1 à 3600 secondes, défaut 300
 --no-capture               désactive la capture native
+--allow-total-edit         builds develop/feature/* seulement, avec --data-dir jetable
 --window-backend auto|x11|wayland
                            backend graphique sous Linux, défaut auto
 -h, --help                 affiche l’aide
 ```
 
 `--data-dir` isole les fichiers, pas les entrées du trousseau. Les clés restent nommées par époque dans le service technique `fr.iwd.clicker-counter`.
+
+### Mode test des totaux et des badges
+
+Cette option n’existe que dans les binaires compilés depuis `develop` ou `feature/*`. Sur `main` et `release/*`, elle est absente de l’aide et son utilisation est refusée, même avec un `--data-dir`. Le packaging vérifie ces deux comportements.
+
+Depuis le dossier extrait d’un build de développement éligible, créer un dossier neuf puis lancer avec la capture :
+
+```bash
+TEST_DIR="$(mktemp -d /tmp/iwd-badges-admin.XXXXXX)"
+./iwd-clicker-counter \
+  --window-backend x11 \
+  --data-dir "$TEST_DIR" \
+  --allow-total-edit
+```
+
+Dans **Options**, saisir le total dans le champ **Mode test** en bas du panneau, puis cliquer sur **Appliquer** ou appuyer sur **Entrée**. Le badge correspondant et son animation apparaissent directement lorsque le palier change. La capture est suspendue pendant les Options : les fermer, puis cliquer dans le compteur pour reprendre le comptage. Pour vérifier un seuil, saisir **499**, fermer les Options et effectuer un clic pour atteindre **500**. Reproduire aussi **999 999 → 1 000 000** pour Nyarace et **1 999 999 → 2 000 000** pour iWD Transcendance.
+
+Conserver `TEST_DIR` et relancer la même commande avec cette même valeur pour vérifier la persistance après fermeture. Pour un nouveau scénario isolé, recréer un dossier avec `mktemp -d`.
+
+**Sécurité :** ne jamais copier `counter.v1` ou `counter.v1.bak` depuis la sauvegarde réelle et ne jamais utiliser le dossier réel. L’option refuse le dossier par défaut, mais elle ne peut pas déterminer si un autre dossier est jetable. `--data-dir` isole les fichiers, pas le trousseau système : un nouveau dossier peut créer une nouvelle entrée de clé par époque. Le Reset ne doit être essayé que dans ce dossier de test.
+
+Sans `--allow-total-edit`, le champ est absent et le comptage pendant les Options reste inchangé. Avec `--no-capture`, la saisie reste utilisable mais aucun clic physique n’est compté.
 
 Sous Linux, `auto` privilégie X11/XWayland si `DISPLAY` est disponible, sinon Wayland natif. Pour comparer les deux chemins :
 
@@ -174,7 +209,7 @@ Références : [règles uaccess de systemd](https://cgit.freedesktop.org/systemd
 
 ## 4. Tests et mesures
 
-Les protocoles à exécuter sont dans [tests/ACCEPTATION-LINUX.md](tests/ACCEPTATION-LINUX.md) et [tests/ACCEPTATION-WINDOWS.md](tests/ACCEPTATION-WINDOWS.md). Aucune case n’est cochée par l’environnement de rédaction.
+Le protocole des badges est dans [tests/ACCEPTATION-V1-BADGES.md](tests/ACCEPTATION-V1-BADGES.md). Les protocoles transverses conservés de la v0.3 sont dans [tests/ACCEPTATION-LINUX.md](tests/ACCEPTATION-LINUX.md) et [tests/ACCEPTATION-WINDOWS.md](tests/ACCEPTATION-WINDOWS.md), à adapter aux nouveaux badges plutôt qu’à leur ancien cycle. Aucune case n’est cochée par l’environnement de rédaction.
 
 Sous Linux, mesurer le processus pendant une session :
 
@@ -187,22 +222,25 @@ Le script produit du CSV avec RSS et CPU, puis les moyennes, les maxima et le no
 ## 5. Organisation
 
 ```text
-src/core.rs               total, paliers, cycle visuel, état partagé
+src/core.rs               total, 19 paliers de badges, état partagé
+src/badges.rs             38 PNG embarqués, décodage et textures 64/128 px
 src/fonts.rs              quatre graisses Lato, replis et contrôles typographiques
 src/capture.rs            cycle de vie commun et choix du backend
 src/capture/linux.rs      énumération et lecture evdev passive
 src/capture/windows.rs    hook WH_MOUSE_LL, thread et filtrage Windows
 src/storage.rs            AES-GCM, format, atomicité, copie et récupération
 src/keystore.rs           trousseau système et clés par époque
-src/saver.rs              thread de sauvegarde groupée et Reset
-src/app.rs                IHM Compact/Normal, Options et Reset sécurisé
+src/saver.rs              sauvegardes groupées, Reset et total de test sérialisés
+src/app.rs                IHM Compact/Normal, Options, Reset et mode test
 src/rendering.rs          diagnostic OpenGL, shaders, verre et rotation 3D
-src/audio.rs              point d’extension audio, actuellement silencieux
+src/audio.rs              quatre sons embarqués, toggle de session et alarme du Reset
 src/main.rs               configuration, viewport et assemblage
+build.rs                  détection de branche et constante de compilation du mode test
+build_mode.rs             allowlist partagée develop et feature/*
 ```
 
 ## 6. Prochaine étape
 
-Télécharger les ZIP **0.3** depuis la section **Artifacts** du run de la PR de release après ses cinq checks verts, puis suivre [RELEASE-NOTES-0.3.md](RELEASE-NOTES-0.3.md). Le second test devra vérifier la capture physique et ses journaux avec un lancement sans `--no-capture`, le nouveau dessin de la roue, le toujours-au-dessus éteint au lancement puis sa première activation. Exécuter les protocoles restants et mesurer les ressources avant de déclarer une candidate validée. Toute fusion vers `main` reste soumise au feu vert explicite après ce second test.
+Exécuter [tests/ACCEPTATION-V1-BADGES.md](tests/ACCEPTATION-V1-BADGES.md) sur la tête exacte de `feature/sound-design`, en consignant séparément Linux et Windows. Vérifier notamment les 19 seuils et leur correspondance sonore, le toggle de session, les trois raretés, l’alarme à l’ouverture/fermeture du couvercle, sa poursuite après un Reset réussi, les nouvelles dimensions, le mode test et sa persistance, les halos sur GPU, les transitions et la reprise de capture. Toute ouverture de PR vers `develop` attend la validation interactive et l’autorisation explicite de l’utilisateur.
 
 La règle de version reste **0.1, 0.2, 0.3, etc.** La version **1.0** ne sera créée que sur demande explicite après de nombreux essais.

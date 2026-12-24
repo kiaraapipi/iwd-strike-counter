@@ -1,3 +1,5 @@
+mod build_mode;
+
 use std::{env, fs, path::PathBuf};
 
 const FONTS: [(&str, usize, u16); 4] = [
@@ -90,7 +92,84 @@ fn weight_class(bytes: &[u8]) -> Result<u16, String> {
     Err("Table OS/2 absente".into())
 }
 
+fn env_value(name: &str) -> Option<String> {
+    env::var(name)
+        .ok()
+        .map(|value| value.trim().to_owned())
+        .filter(|value| !value.is_empty())
+}
+
+fn local_branch() -> Option<String> {
+    let head = fs::read_to_string(".git/HEAD").ok()?;
+    let reference = head.trim().strip_prefix("ref: ")?;
+    build_mode::branch_from_ref(reference).map(str::to_owned)
+}
+
+fn github_branch() -> Option<String> {
+    if env_value("GITHUB_ACTIONS").as_deref() != Some("true") {
+        return None;
+    }
+    let reference = env_value("GITHUB_REF")?;
+    build_mode::branch_from_ref(&reference).map(str::to_owned)
+}
+
+fn development_base_allows_total_edit() -> bool {
+    env_value("DEV_BASE_BRANCH")
+        .map_or(true, |branch| build_mode::branch_allows_total_edit(&branch))
+}
+
+fn total_edit_compiled() -> bool {
+    let github_actions = env_value("GITHUB_ACTIONS").as_deref() == Some("true");
+    let event = env_value("GITHUB_EVENT_NAME").unwrap_or_default();
+    if github_actions && (event == "pull_request" || event == "pull_request_target") {
+        // Une PR vers main ou release ne doit jamais activer le mode test,
+        // même lorsque sa branche source est une feature.
+        let head = env_value("GITHUB_HEAD_REF").unwrap_or_default();
+        let base = env_value("GITHUB_BASE_REF").unwrap_or_default();
+        return build_mode::branch_allows_total_edit(&head)
+            && build_mode::branch_allows_total_edit(&base);
+    }
+
+    // Une branche locale réelle est prioritaire sur les variables d’ambiance.
+    if let Some(branch) = local_branch() {
+        return development_base_allows_total_edit()
+            && build_mode::branch_allows_total_edit(&branch);
+    }
+    // Les checkouts GitHub sont généralement detached : la ref de l’événement
+    // est alors la source de vérité, avant le fallback de packaging DEV_BRANCH.
+    if let Some(branch) = github_branch() {
+        return development_base_allows_total_edit()
+            && build_mode::branch_allows_total_edit(&branch);
+    }
+    if let Some(branch) = env_value("DEV_BRANCH") {
+        return development_base_allows_total_edit()
+            && build_mode::branch_allows_total_edit(&branch);
+    }
+    false
+}
+
+fn emit_total_edit_cfg() {
+    for name in [
+        "DEV_BRANCH",
+        "DEV_BASE_BRANCH",
+        "GITHUB_ACTIONS",
+        "GITHUB_EVENT_NAME",
+        "GITHUB_REF",
+        "GITHUB_HEAD_REF",
+        "GITHUB_BASE_REF",
+    ] {
+        println!("cargo:rerun-if-env-changed={name}");
+    }
+    println!("cargo:rerun-if-changed=.git/HEAD");
+    println!("cargo:rerun-if-changed=build_mode.rs");
+    // Émettre les deux valeurs évite qu’une variable externe puisse activer
+    // le mode sur une branche interdite.
+    let enabled = if total_edit_compiled() { "1" } else { "0" };
+    println!("cargo:rustc-env=IWD_TOTAL_EDIT={enabled}");
+}
+
 fn main() {
+    emit_total_edit_cfg();
     let out_dir = PathBuf::from(env::var_os("OUT_DIR").expect("OUT_DIR absent"));
     let font_dir = out_dir.join("fonts");
     fs::create_dir_all(&font_dir).expect("Création du dossier de polices impossible");
