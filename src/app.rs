@@ -830,8 +830,8 @@ impl eframe::App for ClickerApp {
             || (0.0..1.0).contains(&toggle_animation)
             || badge_animating
             || beacon_animating;
-        let halo_animating = badge_for_total(self.total)
-            .is_some_and(|badge| badge.rarity != BadgeRarity::Classic);
+        let halo_animating =
+            badge_for_total(self.total).is_some_and(|badge| badge.rarity != BadgeRarity::Classic);
         if fast_animation {
             ctx.request_repaint_after(Duration::from_millis(16));
         } else if halo_animating {
@@ -1178,9 +1178,8 @@ fn normal_badge_counter_rect(main_rect: Rect, badge_rect: Rect) -> Rect {
     let width = (right - left).max(0.0);
     let top = main_rect.top() + NORMAL_BADGE_TOP_OFFSET;
     let bottom = normal_badge_name_rect(main_rect, badge_rect).top() - 6.0;
-    let height = NORMAL_BADGE_TOTAL_HEIGHT
-        + NORMAL_BADGE_COUNTER_SECTION_GAP
-        + NORMAL_BADGE_CLICS_HEIGHT;
+    let height =
+        NORMAL_BADGE_TOTAL_HEIGHT + NORMAL_BADGE_COUNTER_SECTION_GAP + NORMAL_BADGE_CLICS_HEIGHT;
     if width <= 0.0 || bottom - top < height {
         return Rect::from_min_size(Pos2::new(left, top), Vec2::ZERO);
     }
@@ -1213,10 +1212,7 @@ fn normal_badge_name_rect(main_rect: Rect, badge_rect: Rect) -> Rect {
     let width = (main_rect.right() - NORMAL_BADGE_MARGIN_X - left).max(0.0);
     let bottom = main_rect.bottom() - NORMAL_BADGE_MARGIN_BOTTOM;
     let height = NORMAL_BADGE_NAME_HEIGHT.min((bottom - main_rect.top()).max(0.0));
-    Rect::from_min_size(
-        Pos2::new(left, bottom - height),
-        Vec2::new(width, height),
-    )
+    Rect::from_min_size(Pos2::new(left, bottom - height), Vec2::new(width, height))
 }
 
 fn normal_badge_rect(main_rect: Rect) -> Rect {
@@ -2591,9 +2587,7 @@ fn paint_badge_halo(
     if matches!(badge.rarity, BadgeRarity::Ultimate) {
         paint_gradient_points_around(ui.painter(), &points, center, |point| {
             let falloff = (1.0 - point.distance(center) / (radius * 0.72)).clamp(0.0, 1.0);
-            PINK_LIGHT.gamma_multiply(
-                (0.42 * pulse * falloff * falloff * eased).clamp(0.0, 1.0),
-            )
+            PINK_LIGHT.gamma_multiply((0.42 * pulse * falloff * falloff * eased).clamp(0.0, 1.0))
         });
     }
 
@@ -3484,10 +3478,8 @@ mod tests {
                         "Nom trop large : {} {measured:?}",
                         badge.name
                     );
-                    let painted = egui::Align2::LEFT_BOTTOM.anchor_size(
-                        Pos2::new(name_rect.left(), name_rect.bottom()),
-                        measured,
-                    );
+                    let painted = egui::Align2::LEFT_BOTTOM
+                        .anchor_size(Pos2::new(name_rect.left(), name_rect.bottom()), measured);
                     assert!(painted.top() >= name_rect.top() - 1.0);
                     assert!(painted.bottom() <= name_rect.bottom() + 0.01);
                 }

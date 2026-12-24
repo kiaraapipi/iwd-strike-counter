@@ -30,7 +30,12 @@ mod tests {
 
     #[test]
     fn only_develop_and_nonempty_feature_branches_are_allowed() {
-        for branch in ["develop", "feature/badges", "feature/v2-lan-network", "feature/a.b"] {
+        for branch in [
+            "develop",
+            "feature/badges",
+            "feature/v2-lan-network",
+            "feature/a.b",
+        ] {
             assert!(branch_allows_total_edit(branch), "refusé : {branch}");
         }
         for branch in [

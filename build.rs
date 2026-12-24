@@ -114,9 +114,8 @@ fn github_branch() -> Option<String> {
 }
 
 fn development_base_allows_total_edit() -> bool {
-    env_value("DEV_BASE_BRANCH").map_or(true, |branch| {
-        build_mode::branch_allows_total_edit(&branch)
-    })
+    env_value("DEV_BASE_BRANCH")
+        .map_or(true, |branch| build_mode::branch_allows_total_edit(&branch))
 }
 
 fn total_edit_compiled() -> bool {

@@ -1,9 +1,9 @@
 mod app;
+mod audio;
+mod badges;
 #[cfg(test)]
 #[path = "../build_mode.rs"]
 mod build_mode;
-mod audio;
-mod badges;
 mod capture;
 mod core;
 mod fonts;
@@ -67,10 +67,7 @@ impl Config {
         Self::parse_with_total_edit(args, TOTAL_EDIT_COMPILED)
     }
 
-    fn parse_with_total_edit<I>(
-        args: I,
-        total_edit_compiled: bool,
-    ) -> Result<Option<Self>, String>
+    fn parse_with_total_edit<I>(args: I, total_edit_compiled: bool) -> Result<Option<Self>, String>
     where
         I: IntoIterator<Item = String>,
     {
@@ -514,11 +511,7 @@ mod tests {
         let default = default_data_dir();
         let default_argument = default.to_string_lossy().into_owned();
         assert!(Config::parse_with_total_edit(
-            strings(&[
-                "--allow-total-edit",
-                "--data-dir",
-                &default_argument,
-            ]),
+            strings(&["--allow-total-edit", "--data-dir", &default_argument,]),
             true,
         )
         .is_err());
@@ -527,11 +520,7 @@ mod tests {
             .join(default.file_name().expect("dossier par défaut nommé"));
         let alias_argument = alias.to_string_lossy().into_owned();
         assert!(Config::parse_with_total_edit(
-            strings(&[
-                "--allow-total-edit",
-                "--data-dir",
-                &alias_argument,
-            ]),
+            strings(&["--allow-total-edit", "--data-dir", &alias_argument,]),
             true,
         )
         .is_err());
