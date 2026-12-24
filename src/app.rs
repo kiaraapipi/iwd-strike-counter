@@ -838,10 +838,9 @@ fn show_compact_counter(
         COMPACT_CONTENT_GAP
     };
     let text_right = gear_rect.left() - content_gap;
-    let text_left = badge_rect.map_or(
-        main_rect.left() + 1.0 + COMPACT_PADDING_LEFT,
-        |rect| rect.right() + content_gap,
-    );
+    let text_left = badge_rect.map_or(main_rect.left() + 1.0 + COMPACT_PADDING_LEFT, |rect| {
+        rect.right() + content_gap
+    });
     let text_rect = Rect::from_min_max(
         Pos2::new(text_left, main_rect.top()),
         Pos2::new(text_right, main_rect.bottom()),
@@ -904,10 +903,8 @@ fn show_normal_counter(
     } else {
         44.0
     };
-    let header_rect = Rect::from_min_size(
-        main_rect.min,
-        Vec2::new(main_rect.width(), header_height),
-    );
+    let header_rect =
+        Rect::from_min_size(main_rect.min, Vec2::new(main_rect.width(), header_height));
     paint_text(
         ui,
         Pos2::new(header_rect.left() + 16.0, header_rect.center().y),
@@ -948,12 +945,7 @@ fn show_normal_counter(
             Pos2::new(counter_rect.left() + 25.0, counter_rect.top()),
             Vec2::new((counter_rect.width() - 50.0).max(0.0), 24.0),
         );
-        let font_size = fitted_font_size(
-            ui,
-            &formatted,
-            (main_rect.width() - 50.0).max(0.0),
-            26.0,
-        );
+        let font_size = fitted_font_size(ui, &formatted, (main_rect.width() - 50.0).max(0.0), 26.0);
         paint_fitted_total(ui, total_rect, &formatted, font_size);
         paint_text(
             ui,
@@ -966,12 +958,7 @@ fn show_normal_counter(
             0.18,
         );
     } else {
-        let font_size = fitted_font_size(
-            ui,
-            &formatted,
-            (main_rect.width() - 50.0).max(0.0),
-            52.0,
-        );
+        let font_size = fitted_font_size(ui, &formatted, (main_rect.width() - 50.0).max(0.0), 52.0);
         let total_rect = Rect::from_min_size(
             Pos2::new(counter_rect.left() + 25.0, counter_rect.top() + 4.0),
             Vec2::new((counter_rect.width() - 50.0).max(0.0), 56.0),
@@ -2108,12 +2095,7 @@ fn badge_ease(animation: f32) -> f32 {
     1.0 - (1.0 - opacity).powi(3)
 }
 
-fn paint_badge(
-    ui: &mut egui::Ui,
-    rect: Rect,
-    texture: &egui::TextureHandle,
-    animation: f32,
-) {
+fn paint_badge(ui: &mut egui::Ui, rect: Rect, texture: &egui::TextureHandle, animation: f32) {
     let eased = badge_ease(animation);
     if eased <= 0.0 || rect.width() <= 0.0 || rect.height() <= 0.0 {
         return;
