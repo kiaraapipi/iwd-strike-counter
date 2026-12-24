@@ -23,6 +23,7 @@ use std::time::Duration;
 pub const NORMAL_SIZE: Vec2 = Vec2::new(360.0, 202.0);
 pub const COMPACT_SIZE: Vec2 = Vec2::new(250.0, 80.0);
 pub const SETTINGS_SIZE: Vec2 = Vec2::new(360.0, 560.0);
+pub const SETTINGS_CONFIRM_SIZE: Vec2 = Vec2::new(360.0, 720.0);
 // La maquette déborde au maximum de 42 px latéralement, 56 px vers le haut
 // et 60 px vers le bas. Une marge uniforme de 64 px couvre ces trois cas.
 pub const SHADOW_MARGIN: f32 = 64.0;
@@ -62,6 +63,9 @@ const HINGE_SCREW_OFFSETS: [f32; 2] = [9.5, 32.5];
 const HINGE_SCREW_CENTER_Y: f32 = 8.5;
 
 const PANEL_ANIMATION_SECONDS: f32 = 0.18;
+const RESET_TRAY_ANIMATION_SECONDS: f32 = 0.44;
+const RESET_TRAY_HEIGHT: f32 = 240.0;
+const RESET_MAX_DIGITS: usize = 20;
 const MODE_ANIMATION_SECONDS: f32 = 0.18;
 const TOGGLE_ANIMATION_SECONDS: f32 = 0.16;
 const BADGE_ANIMATION_SECONDS: f64 = 0.36;
@@ -100,6 +104,13 @@ const METAL: Color32 = Color32::from_rgb(148, 163, 184);
 const BORDER: Color32 = Color32::from_rgb(83, 97, 126);
 const TOGGLE_OFF: Color32 = Color32::from_rgb(38, 51, 78);
 const ERROR: Color32 = Color32::from_rgb(255, 110, 130);
+const BRASS: Color32 = Color32::from_rgb(143, 106, 55);
+const BRASS_LIGHT: Color32 = Color32::from_rgb(215, 183, 122);
+const GUNMETAL: Color32 = Color32::from_rgb(25, 29, 34);
+const KEY_FACE: Color32 = Color32::from_rgb(74, 75, 71);
+const AMBER: Color32 = Color32::from_rgb(255, 179, 92);
+const WARNING_YELLOW: Color32 = Color32::from_rgb(247, 198, 0);
+const TYPEWRITER_INK: Color32 = Color32::from_rgb(244, 232, 193);
 
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 enum DisplayMode {
@@ -120,17 +131,27 @@ struct Layout {
     main_size: Vec2,
     main_offset: Vec2,
     panel_offset: Vec2,
+    panel_size: Vec2,
     panel_present: bool,
 }
 
 impl Layout {
     fn compute(mode_animation: f32, panel_present: bool) -> Self {
+        Self::compute_with_reset(mode_animation, panel_present, 0.0)
+    }
+
+    fn compute_with_reset(mode_animation: f32, panel_present: bool, reset_animation: f32) -> Self {
         let mode_animation = mode_animation.clamp(0.0, 1.0);
+        let reset_animation = reset_animation.clamp(0.0, 1.0);
         let main_size = Vec2::new(
             lerp(COMPACT_SIZE.x, NORMAL_SIZE.x, mode_animation),
             lerp(COMPACT_SIZE.y, NORMAL_SIZE.y, mode_animation),
         );
-        let panel_height = if panel_present { SETTINGS_SIZE.y } else { 0.0 };
+        let panel_size = Vec2::new(
+            SETTINGS_SIZE.x,
+            lerp(SETTINGS_SIZE.y, SETTINGS_CONFIRM_SIZE.y, reset_animation),
+        );
+        let panel_height = if panel_present { panel_size.y } else { 0.0 };
         let content_size = Vec2::new(
             if panel_present {
                 SETTINGS_SIZE.x.max(main_size.x)
@@ -153,6 +174,7 @@ impl Layout {
             main_size,
             main_offset,
             panel_offset,
+            panel_size: Vec2::new(panel_size.x, panel_height),
             panel_present,
         }
     }
@@ -168,6 +190,8 @@ struct InterfaceActions {
     toggle_cover: bool,
     request_reset: bool,
     cancel_reset: bool,
+    reset_digit: Option<u8>,
+    reset_backspace: bool,
     confirm_reset: bool,
     apply_total: bool,
 }
@@ -186,6 +210,10 @@ impl InterfaceActions {
         self.toggle_cover |= other.toggle_cover;
         self.request_reset |= other.request_reset;
         self.cancel_reset |= other.cancel_reset;
+        if other.reset_digit.is_some() {
+            self.reset_digit = other.reset_digit;
+        }
+        self.reset_backspace |= other.reset_backspace;
         self.confirm_reset |= other.confirm_reset;
         self.apply_total |= other.apply_total;
     }
@@ -202,6 +230,7 @@ struct MainView<'a> {
     badge_textures: &'a BadgeTextures,
     compact: bool,
     options_animation: f32,
+    options_locked: bool,
     badge_animation: f32,
     now: f64,
     native_wayland: bool,
@@ -215,6 +244,7 @@ struct SettingsView {
     cover_open: bool,
     cover_angle: f32,
     confirming: bool,
+    reset_in_flight: bool,
     pulse: f32,
     native_wayland: bool,
     allow_total_edit: bool,
@@ -224,6 +254,10 @@ struct SettingsView {
 impl SettingsView {
     fn interaction_locked(&self) -> bool {
         self.confirming || self.total_edit_in_flight
+    }
+
+    fn cover_locked(&self) -> bool {
+        self.reset_in_flight || self.total_edit_in_flight
     }
 }
 
@@ -264,6 +298,7 @@ pub struct ClickerApp {
     applied_layout: Option<Layout>,
     main_anchor: Option<MainAnchor>,
     last_options_target: bool,
+    last_reset_target: bool,
     last_mode: DisplayMode,
     status: Option<String>,
     warning: Option<String>,
@@ -334,6 +369,7 @@ impl ClickerApp {
             applied_layout: None,
             main_anchor: None,
             last_options_target: false,
+            last_reset_target: false,
             last_mode: DisplayMode::Normal,
             status: None,
             warning: startup_warning,
@@ -353,8 +389,8 @@ impl ClickerApp {
         self.cover_open = false;
         self.confirming = false;
         self.reset_in_flight = false;
-        self.confirmation_value.clear();
-        self.confirmation_error = None;
+        // Conserver la saisie pendant la rentrée du tiroir évite un clignotement.
+        // enter_confirmation la réinitialise avant chaque nouvelle tentative.
     }
 
     fn close_options(&mut self) {
@@ -369,6 +405,57 @@ impl ClickerApp {
 
     fn capture_suspension_required(&self) -> bool {
         self.confirming || self.total_edit_in_flight || (self.allow_total_edit && self.show_options)
+    }
+
+    fn register_reset_command_click(&mut self) -> Result<u64, String> {
+        let outcome = {
+            let mut state = lock_shared(&self.shared);
+            let outcome = state
+                .counter
+                .register_click()
+                .map_err(|error| error.to_string())?;
+            state.dirty = true;
+            outcome
+        };
+        self.total = outcome.total;
+        self.badge_key = badge_animation_key(self.total);
+        if let Some(milestone) = outcome.milestone {
+            self.audio.play(milestone);
+        }
+        Ok(outcome.total)
+    }
+
+    fn push_confirmation_digit(&mut self, digit: u8) {
+        if !self.confirming || self.reset_in_flight {
+            return;
+        }
+        match self.register_reset_command_click() {
+            Ok(_) if self.confirmation_value.len() < RESET_MAX_DIGITS => {
+                self.confirmation_value.push(char::from(b'0' + digit));
+                self.confirmation_error = None;
+            }
+            Ok(_) => {
+                self.confirmation_error = Some("20 chiffres maximum sur l’afficheur.".into());
+            }
+            Err(error) => {
+                self.confirmation_error = Some(format!("Clic impossible : {error}"));
+            }
+        }
+    }
+
+    fn backspace_confirmation(&mut self) {
+        if !self.confirming || self.reset_in_flight {
+            return;
+        }
+        match self.register_reset_command_click() {
+            Ok(_) => {
+                self.confirmation_value.pop();
+                self.confirmation_error = None;
+            }
+            Err(error) => {
+                self.confirmation_error = Some(format!("Clic impossible : {error}"));
+            }
+        }
     }
 
     fn apply_total_edit(&mut self) {
@@ -409,11 +496,22 @@ impl ClickerApp {
     }
 
     fn confirm_reset(&mut self) {
-        if self.reset_in_flight {
+        if self.reset_in_flight || !self.confirming {
             return;
         }
-        if !confirmation_matches(&self.confirmation_value, self.total) {
-            self.confirmation_error = Some("Valeur incorrecte. Le compteur n’a pas changé.".into());
+        // Le clic sur CONFIRMER est enregistré avant la comparaison. La capture
+        // matérielle est suspendue : ce clic ne peut donc pas être compté deux fois.
+        let total_after_click = match self.register_reset_command_click() {
+            Ok(total) => total,
+            Err(error) => {
+                self.confirmation_error = Some(format!("Clic impossible : {error}"));
+                return;
+            }
+        };
+        if !confirmation_matches(&self.confirmation_value, total_after_click) {
+            self.confirmation_error = Some(
+                "Valeur incorrecte. Utilise BACKSPACE ou referme le couvercle.".into(),
+            );
             return;
         }
         self.reset_in_flight = true;
@@ -429,7 +527,8 @@ impl ClickerApp {
         self.ignore_clicks = true;
         self.unsuspend_after_drain = false;
         // Prendre le verrou après le drapeau attend les captures déjà en cours.
-        // Le total affiché et celui exigé pour confirmation sont ainsi figés ensemble.
+        // Pendant la confirmation, seules les touches du clavier sont ensuite
+        // enregistrées explicitement, dans l'ordre exact des actions de l'IHM.
         self.sync_total_from_shared();
     }
 
@@ -518,7 +617,7 @@ impl ClickerApp {
             COMPACT_SIZE,
         )));
         ctx.send_viewport_cmd(ViewportCommand::MaxInnerSize(with_shadow_margins(
-            Vec2::new(NORMAL_SIZE.x, NORMAL_SIZE.y + SETTINGS_SIZE.y),
+            Vec2::new(NORMAL_SIZE.x, NORMAL_SIZE.y + SETTINGS_CONFIRM_SIZE.y),
         )));
         // Synchroniser le niveau natif après la création de la viewport évite
         // de conserver un état visuel différent du niveau réellement appliqué.
@@ -579,7 +678,7 @@ impl ClickerApp {
         if actions.start_drag && !self.native_wayland {
             ctx.send_viewport_cmd(ViewportCommand::StartDrag);
         }
-        if actions.toggle_options && !self.total_edit_in_flight {
+        if actions.toggle_options && !self.total_edit_in_flight && !self.confirming {
             if self.show_options {
                 self.close_options();
             } else {
@@ -594,17 +693,17 @@ impl ClickerApp {
                 }
             }
         }
-        if actions.close_options && !self.total_edit_in_flight {
+        if actions.close_options && !self.total_edit_in_flight && !self.confirming {
             self.close_options();
         }
         if let Some(mode) = actions.mode {
-            if mode != self.mode && !self.total_edit_in_flight {
+            if mode != self.mode && !self.total_edit_in_flight && !self.confirming {
                 self.clear_reset_flow();
                 self.mode = mode;
             }
         }
         if let Some(always_on_top) = actions.always_on_top {
-            if !self.total_edit_in_flight {
+            if !self.total_edit_in_flight && !self.confirming {
                 self.always_on_top = always_on_top;
                 ctx.send_viewport_cmd(ViewportCommand::WindowLevel(window_level(always_on_top)));
             }
@@ -614,14 +713,15 @@ impl ClickerApp {
         }
         if actions.request_reset && !self.total_edit_in_flight {
             self.enter_confirmation();
-            if self.confirming {
-                ctx.memory_mut(|memory| {
-                    memory.request_focus(Id::new("v03_confirmation_input"));
-                });
-            }
         }
         if actions.cancel_reset && !self.reset_in_flight && !self.total_edit_in_flight {
             self.clear_reset_flow();
+        }
+        if let Some(digit) = actions.reset_digit {
+            self.push_confirmation_digit(digit);
+        }
+        if actions.reset_backspace {
+            self.backspace_confirmation();
         }
         if actions.confirm_reset && !self.reset_in_flight && !self.total_edit_in_flight {
             self.confirm_reset();
@@ -637,6 +737,7 @@ impl ClickerApp {
         ctx: &egui::Context,
         layout: Layout,
         options_animation: f32,
+        reset_tray_animation: f32,
         cover_linear: f32,
         toggle_animation: f32,
         badge_animation: f32,
@@ -656,6 +757,7 @@ impl ClickerApp {
             badge_textures: &self.badge_textures,
             compact: self.mode == DisplayMode::Compact,
             options_animation,
+            options_locked: self.confirming || reset_tray_animation > 0.001,
             badge_animation,
             now,
             native_wayland: self.native_wayland,
@@ -668,12 +770,13 @@ impl ClickerApp {
             cover_open: self.cover_open,
             cover_angle: rendering::COVER_ANGLE_DEGREES * rendering::cover_ease(cover_linear),
             confirming: self.confirming,
+            reset_in_flight: self.reset_in_flight,
             pulse,
             native_wayland: self.native_wayland,
             allow_total_edit: self.allow_total_edit,
             total_edit_in_flight: self.total_edit_in_flight,
         };
-        let mut confirmation_value = self.confirmation_value.clone();
+        let confirmation_value = self.confirmation_value.clone();
         let confirmation_error = self.confirmation_error.clone();
         let mut total_edit_value = self.total_edit_value.clone();
         let total_edit_error = self.total_edit_error.clone();
@@ -692,7 +795,11 @@ impl ClickerApp {
                         })
                         .inner;
                     actions.merge(settings_actions);
-                    if settings_view.allow_total_edit && !self.confirming && !self.cover_open {
+                    if settings_view.allow_total_edit
+                        && !self.confirming
+                        && !self.cover_open
+                        && reset_tray_animation <= 0.001
+                    {
                         let total_edit_actions = ui
                             .scope(|ui| {
                                 ui.set_opacity(options_animation.clamp(0.0, 1.0));
@@ -713,15 +820,23 @@ impl ClickerApp {
                 }
                 let main_actions = show_main_ui(ui, main_rect, main_view);
                 actions.merge(main_actions);
-                if self.confirming {
-                    let confirmation_actions = show_confirmation_ui(
-                        ui,
-                        panel_rect,
-                        &mut confirmation_value,
-                        confirmation_error.as_deref(),
-                        self.reset_in_flight,
-                        &self.renderer,
-                    );
+                if reset_tray_animation > 0.0 {
+                    let confirmation_actions = ui
+                        .scope(|ui| {
+                            let clip_rect = ui.clip_rect().intersect(panel_rect);
+                            ui.set_clip_rect(clip_rect);
+                            ui.set_opacity(reset_tray_animation.clamp(0.0, 1.0));
+                            show_reset_tray_ui(
+                                ui,
+                                panel_rect,
+                                &confirmation_value,
+                                confirmation_error.as_deref(),
+                                self.reset_in_flight,
+                                self.confirming,
+                                reset_tray_animation,
+                            )
+                        })
+                        .inner;
                     actions.merge(confirmation_actions);
                 }
             });
@@ -758,9 +873,14 @@ impl eframe::App for ClickerApp {
         self.position_once(ctx);
 
         let options_target = self.show_options;
-        if options_target != self.last_options_target || self.mode != self.last_mode {
+        let reset_target = self.confirming;
+        if options_target != self.last_options_target
+            || reset_target != self.last_reset_target
+            || self.mode != self.last_mode
+        {
             self.capture_main_anchor(ctx);
             self.last_options_target = options_target;
+            self.last_reset_target = reset_target;
             self.last_mode = self.mode;
         }
 
@@ -770,6 +890,12 @@ impl eframe::App for ClickerApp {
             PANEL_ANIMATION_SECONDS,
         );
         let options_animation = rendering::css_ease(options_linear);
+        let reset_tray_linear = ctx.animate_bool_with_time(
+            Id::new("v04_reset_tray"),
+            reset_target,
+            RESET_TRAY_ANIMATION_SECONDS,
+        );
+        let reset_tray_animation = rendering::reset_tray_ease(reset_tray_linear);
         let mode_target = self.mode == DisplayMode::Normal;
         let mode_linear = ctx.animate_bool_with_time(
             Id::new("v03_display_mode"),
@@ -789,7 +915,11 @@ impl eframe::App for ClickerApp {
         );
         let toggle_animation = rendering::css_ease(toggle_linear);
         let panel_present = options_target || options_linear > 0.0;
-        let layout = Layout::compute(mode_animation, panel_present);
+        let layout = Layout::compute_with_reset(
+            mode_animation,
+            panel_present,
+            reset_tray_animation,
+        );
         self.sync_viewport(ctx, layout);
 
         let now = ctx.input(|input| input.time);
@@ -808,6 +938,7 @@ impl eframe::App for ClickerApp {
             ctx,
             layout,
             options_animation,
+            reset_tray_animation,
             cover_linear,
             toggle_animation,
             badge_animation,
@@ -815,16 +946,18 @@ impl eframe::App for ClickerApp {
         );
 
         let options_settled = options_linear == if options_target { 1.0 } else { 0.0 };
+        let reset_settled = reset_tray_linear == if reset_target { 1.0 } else { 0.0 };
         let mode_settled = mode_linear == if mode_target { 1.0 } else { 0.0 };
-        if options_settled && mode_settled {
+        if options_settled && reset_settled && mode_settled {
             self.main_anchor = None;
         }
 
         let badge_animating = self
             .badge_started_at
             .is_some_and(|started| now - started < BADGE_ANIMATION_SECONDS);
-        let beacon_animating = self.cover_open && !self.confirming;
+        let beacon_animating = self.cover_open;
         let fast_animation = !options_settled
+            || !reset_settled
             || !mode_settled
             || (0.0..1.0).contains(&cover_linear)
             || (0.0..1.0).contains(&toggle_animation)
@@ -1016,6 +1149,7 @@ fn show_compact_counter(
         ui,
         gear_rect,
         view.options_animation,
+        view.options_locked,
         &mut actions.toggle_options,
     );
 }
@@ -1074,6 +1208,7 @@ fn show_normal_counter(
         ui,
         gear_rect,
         view.options_animation,
+        view.options_locked,
         &mut actions.toggle_options,
     );
 
@@ -1229,11 +1364,26 @@ fn normal_badge_rect(main_rect: Rect) -> Rect {
     )
 }
 
-fn show_gear(ui: &mut egui::Ui, rect: Rect, options_animation: f32, toggle_options: &mut bool) {
+fn show_gear(
+    ui: &mut egui::Ui,
+    rect: Rect,
+    options_animation: f32,
+    options_locked: bool,
+    toggle_options: &mut bool,
+) {
+    let sense = if options_locked {
+        Sense::hover()
+    } else {
+        Sense::click()
+    };
     let response = ui
-        .interact(rect, Id::new("v03_options_gear"), Sense::click())
-        .on_hover_cursor(CursorIcon::PointingHand);
-    *toggle_options |= response.clicked();
+        .interact(rect, Id::new("v03_options_gear"), sense)
+        .on_hover_cursor(if options_locked {
+            CursorIcon::Default
+        } else {
+            CursorIcon::PointingHand
+        });
+    *toggle_options |= response.clicked() && !options_locked;
     let open = options_animation > 0.001;
     let fill = if open {
         alpha(PINK, 0x28)
@@ -1322,7 +1472,7 @@ fn show_settings_ui(
         Stroke::new(1.0_f32, border),
     );
 
-    if view.cover_open && !view.confirming {
+    if view.cover_open {
         let beacon_opacity = 0.35 + view.pulse * 0.55;
         paint_gradient_rect(
             ui,
@@ -1491,8 +1641,13 @@ fn show_settings_ui(
         0.0,
     );
     let description_y = reset_title_y + reset_title_height + 4.0;
+    let description = if view.confirming {
+        "Referme le couvercle pour annuler."
+    } else {
+        "Ouvre la protection avant d’accéder au bouton."
+    };
     let mut description_job = text_job(
-        "Ouvre la protection avant d’accéder au bouton.",
+        description,
         12.0,
         400,
         MUTED,
@@ -1763,7 +1918,7 @@ fn show_reset_assembly(
         actions.request_reset = true;
     }
 
-    let disabled_opacity = if reset_enabled { 1.0 } else { 0.72 };
+    let disabled_opacity = if view.cover_open { 1.0 } else { 0.72 };
     let pulse = view.pulse.clamp(0.0, 1.0);
     if view.cover_open {
         paint_control_shadow(
@@ -1912,22 +2067,26 @@ fn show_reset_assembly(
         ),
         OPEN_HERE_SIZE,
     );
-    let button_sense = if view.interaction_locked() {
+    let button_sense = if view.cover_locked() {
         Sense::hover()
     } else {
         Sense::click()
     };
     let button_response = ui
         .interact(button_rect, Id::new("v03_open_here"), button_sense)
-        .on_hover_cursor(if view.interaction_locked() {
+        .on_hover_cursor(if view.cover_locked() {
             CursorIcon::Default
         } else {
             CursorIcon::PointingHand
         });
-    if button_response.clicked() && !view.interaction_locked() {
-        actions.toggle_cover = true;
+    if button_response.clicked() && !view.cover_locked() {
+        if view.confirming {
+            actions.cancel_reset = true;
+        } else {
+            actions.toggle_cover = true;
+        }
     }
-    let button_opacity = if view.interaction_locked() { 0.72 } else { 1.0 };
+    let button_opacity = if view.cover_locked() { 0.72 } else { 1.0 };
     let button_rect_painted =
         button_rect.translate(Vec2::new(0.0, if view.cover_open { 3.0 } else { 0.0 }));
     paint_control_shadow(
@@ -2014,263 +2173,607 @@ fn show_reset_assembly(
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
-struct ConfirmationLayout {
-    form_height: f32,
-    kicker_y: f32,
-    title_y: f32,
-    label_y: f32,
-    input_y: f32,
-    message_y: f32,
-    buttons_y: f32,
+struct ResetTrayLayout {
+    viewport: Rect,
+    tray: Rect,
+    message: Rect,
+    display: Rect,
+    keypad: Rect,
+    confirm: Rect,
 }
 
-fn confirmation_layout(
-    kicker_height: f32,
-    title_height: f32,
-    label_height: f32,
-    message_height: f32,
-) -> ConfirmationLayout {
-    // Formulaire CSS : bordure 1 + padding 22, largeur de contenu 254 px.
-    // Les hauteurs de lignes viennent des galley Lato, pas d'une hauteur fixe.
-    let kicker_y = 23.0;
-    let title_y = kicker_y + kicker_height + 8.0;
-    let label_y = title_y + title_height + 18.0;
-    let input_y = label_y + label_height + 9.0;
-    let message_y = input_y + 52.0;
-    let message_block_height = 8.0 + 38.0_f32.max(message_height);
-    let buttons_y = message_y + message_block_height + 12.0;
-    let form_height = buttons_y + 42.0 + 23.0;
-    ConfirmationLayout {
-        form_height,
-        kicker_y,
-        title_y,
-        label_y,
-        input_y,
-        message_y,
-        buttons_y,
+fn reset_tray_layout(panel_rect: Rect, animation: f32) -> ResetTrayLayout {
+    let animation = animation.clamp(0.0, 1.0);
+    let viewport = Rect::from_min_size(
+        Pos2::new(panel_rect.left(), panel_rect.bottom() - RESET_TRAY_HEIGHT),
+        Vec2::new(panel_rect.width(), RESET_TRAY_HEIGHT),
+    );
+    // Le tiroir est clippé par le bord inférieur du panneau. Il semble ainsi
+    // sortir de la jonction avec le compteur, sans fente ni fenêtre popup.
+    let tray = Rect::from_min_size(
+        viewport.min + Vec2::new(19.0, 250.0 * (1.0 - animation)),
+        Vec2::new((panel_rect.width() - 38.0).max(0.0), RESET_TRAY_HEIGHT),
+    );
+    let content_x = tray.left() + 8.0;
+    let content_width = (tray.width() - 16.0).max(0.0);
+    let message = Rect::from_min_size(
+        Pos2::new(content_x, tray.top() + 7.0),
+        Vec2::new(content_width, 13.0),
+    );
+    let display = Rect::from_min_size(
+        Pos2::new(content_x, message.bottom() + 3.0),
+        Vec2::new(content_width, 45.0),
+    );
+    let keyboard_y = display.bottom() + 7.0;
+    let confirm_width = 90.0;
+    let gap = 10.0;
+    let keypad = Rect::from_min_size(
+        Pos2::new(content_x, keyboard_y),
+        Vec2::new((content_width - gap - confirm_width).max(0.0), 154.0),
+    );
+    let confirm = Rect::from_min_size(
+        Pos2::new(keypad.right() + gap, keyboard_y),
+        Vec2::new(confirm_width, 154.0),
+    );
+    ResetTrayLayout {
+        viewport,
+        tray,
+        message,
+        display,
+        keypad,
+        confirm,
     }
 }
 
-fn wrapping_text_job(
-    text: &str,
-    size: f32,
-    weight: u16,
-    color: Color32,
-    letter_spacing_em: f32,
-    wrap_width: f32,
-    line_height: Option<f32>,
-) -> egui::text::LayoutJob {
-    let mut job =
-        egui::text::LayoutJob::simple(text.to_owned(), font(size, weight), color, wrap_width);
-    job.sections[0].format.extra_letter_spacing = size * letter_spacing_em;
-    job.sections[0].format.line_height = line_height;
-    job
+fn reset_key_rect(layout: &ResetTrayLayout, index: usize) -> Rect {
+    assert!(index < 11);
+    let gap = 6.0;
+    let key_width = (layout.keypad.width() - 2.0 * gap) / 3.0;
+    let key_height = (layout.keypad.height() - 3.0 * gap) / 4.0;
+    let (column, row, column_span) = match index {
+        0..=8 => (index % 3, index / 3, 1),
+        9 => (0, 3, 2),
+        10 => (2, 3, 1),
+        _ => unreachable!(),
+    };
+    Rect::from_min_size(
+        layout.keypad.min
+            + Vec2::new(
+                column as f32 * (key_width + gap),
+                row as f32 * (key_height + gap),
+            ),
+        Vec2::new(
+            key_width * column_span as f32 + gap * (column_span - 1) as f32,
+            key_height,
+        ),
+    )
 }
 
-#[allow(clippy::too_many_arguments)]
-fn show_confirmation_ui(
+fn show_reset_tray_ui(
     ui: &mut egui::Ui,
     panel_rect: Rect,
-    value: &mut String,
+    value: &str,
     error: Option<&str>,
     reset_in_flight: bool,
-    renderer: &Arc<Mutex<GlassRenderer>>,
+    confirming: bool,
+    animation: f32,
 ) -> InterfaceActions {
     let mut actions = InterfaceActions::default();
-    ui.interact(
-        panel_rect,
-        Id::new("v03_confirmation_blocker"),
-        Sense::click(),
-    );
-    let callback_renderer = Arc::clone(renderer);
-    let callback = egui_glow::CallbackFn::new(move |info, painter| {
-        rendering::lock_renderer(&callback_renderer).paint_confirmation(
-            painter.gl(),
-            &info,
-            panel_rect,
-        );
-    });
-    ui.painter().add(egui::PaintCallback {
-        rect: panel_rect,
-        callback: Arc::new(callback),
-    });
-
-    let form_width = 300.0;
-    let content_width = 254.0;
-    let kicker_job = text_job("RESET SÉCURISÉ", 12.0, 900, PINK_LIGHT, 0.12);
-    let mut title_job = text_job("Confirmer le Reset", 23.0, 700, WHITE, 0.0);
-    title_job.sections[0].format.line_height = Some(23.0 * 1.2);
-    let mut label_job = text_job("Entrez votre nombre de clics", 15.0, 400, TEXT, 0.0);
-    label_job.sections[0].format.line_height = Some(15.0 * 1.4);
-    let message = error.unwrap_or("La valeur actuelle exacte est requise.");
-    let message_color = if error.is_some() { PINK_LIGHT } else { MUTED };
-    let message_job = wrapping_text_job(
-        message,
-        12.0,
-        400,
-        message_color,
-        0.0,
-        content_width,
-        Some(12.0 * 1.45),
-    );
-    let kicker_galley = ui.painter().layout_job(kicker_job);
-    let title_galley = ui.painter().layout_job(title_job);
-    let label_galley = ui.painter().layout_job(label_job);
-    let message_galley = ui.painter().layout_job(message_job);
-    let layout = confirmation_layout(
-        kicker_galley.size().y,
-        title_galley.size().y,
-        label_galley.size().y,
-        message_galley.size().y,
-    );
-    let form_rect = Rect::from_center_size(
-        panel_rect.center(),
-        Vec2::new(form_width, layout.form_height),
-    );
-    let content_x = form_rect.left() + 23.0;
+    let layout = reset_tray_layout(panel_rect, animation);
+    let clip_rect = ui.clip_rect().intersect(layout.viewport);
+    ui.set_clip_rect(clip_rect);
+    let interactive = confirming && !reset_in_flight && animation >= 0.999;
+    let sense = if interactive {
+        Sense::click()
+    } else {
+        Sense::hover()
+    };
 
     paint_control_shadow(
         ui,
-        form_rect,
-        Rounding::same(18.0),
+        layout.tray,
+        Rounding {
+            nw: 13.0,
+            ne: 13.0,
+            sw: 0.0,
+            se: 0.0,
+        },
         alpha(Color32::BLACK, 0x99),
-        50.0,
-        Vec2::new(0.0, 18.0),
-    );
-    paint_control_shadow(
-        ui,
-        form_rect,
-        Rounding::same(18.0),
-        alpha(RED, 0x33),
-        28.0,
-        Vec2::ZERO,
+        20.0,
+        Vec2::new(0.0, -12.0),
     );
     paint_gradient_rect(
         ui,
-        form_rect,
-        Rounding::same(18.0),
-        155.0,
+        layout.tray,
+        Rounding {
+            nw: 13.0,
+            ne: 13.0,
+            sw: 0.0,
+            se: 0.0,
+        },
+        145.0,
         &[
             GradientStop {
                 at: 0.0,
-                color: PANEL_LIGHT,
+                color: Color32::from_rgb(58, 51, 40),
+            },
+            GradientStop {
+                at: 0.42,
+                color: GUNMETAL,
             },
             GradientStop {
                 at: 1.0,
-                color: NAVY,
+                color: Color32::from_rgb(44, 37, 29),
             },
         ],
         None,
-        Stroke::new(1.0_f32, alpha(PINK_LIGHT, 0x88)),
+        Stroke::new(1.0_f32, BRASS),
     );
+    ui.scope(|ui| {
+        let clip_rect = ui.clip_rect().intersect(layout.tray);
+        ui.set_clip_rect(clip_rect);
+        let mut y = layout.tray.top() + 2.0;
+        while y < layout.tray.bottom() {
+            ui.painter().line_segment(
+                [
+                    Pos2::new(layout.tray.left(), y),
+                    Pos2::new(layout.tray.right(), y),
+                ],
+                Stroke::new(1.0_f32, alpha(WHITE, 0x05)),
+            );
+            y += 3.0;
+        }
+    });
+    paint_inner_shadow(
+        ui,
+        layout.tray,
+        Rounding {
+            nw: 13.0,
+            ne: 13.0,
+            sw: 0.0,
+            se: 0.0,
+        },
+        alpha(Color32::BLACK, 0x66),
+        12.0,
+        Vec2::new(0.0, -8.0),
+    );
+    paint_tray_screw(ui, Pos2::new(layout.tray.left() + 5.0, layout.tray.top() + 5.0));
+    paint_tray_screw(ui, Pos2::new(layout.tray.right() - 5.0, layout.tray.top() + 5.0));
 
-    ui.painter().galley(
-        Pos2::new(content_x, form_rect.top() + layout.kicker_y),
-        kicker_galley,
-        PINK_LIGHT,
-    );
-    ui.painter().galley(
-        Pos2::new(content_x, form_rect.top() + layout.title_y),
-        title_galley,
-        WHITE,
-    );
-    ui.painter().galley(
-        Pos2::new(content_x, form_rect.top() + layout.label_y),
-        label_galley,
-        TEXT,
-    );
+    let message = error.unwrap_or("entrer le nombre de clique actuel pour confirmer");
+    let message_color = if error.is_some() { ERROR } else { BRASS_LIGHT };
+    paint_typewriter_text(ui, layout.message, message, 9.0, 700, message_color);
+    paint_seven_segment_display(ui, layout.display, value, error.is_some());
 
-    let input_rect = Rect::from_min_size(
-        Pos2::new(content_x, form_rect.top() + layout.input_y),
-        Vec2::new(content_width, 52.0),
-    );
-    ui.painter().rect(
-        input_rect,
-        Rounding::same(11.0),
-        alpha(INK, 0xcc),
-        Stroke::new(2.0_f32, if error.is_some() { RED_BRIGHT } else { BLUE }),
-    );
-    let input_response = ui.put(
-        Rect::from_min_size(
-            input_rect.min + Vec2::new(16.0, 2.0),
-            Vec2::new(content_width - 32.0, 48.0),
-        ),
-        egui::TextEdit::singleline(value)
-            .id(Id::new("v03_confirmation_input"))
-            .font(font(24.0, 800))
-            .text_color(WHITE)
-            .horizontal_align(egui::Align::Center)
-            .frame(false)
-            .hint_text("Nombre de clics")
-            .desired_width(content_width - 32.0),
-    );
-    if ui.input(|input| input.key_pressed(egui::Key::Enter))
-        && (input_response.has_focus() || input_response.lost_focus())
-    {
+    // Ce bloqueur reste présent pendant la rentrée du tiroir afin qu’aucun clic
+    // ne traverse vers les anciens contrôles pendant la transition.
+    let blocker_rect = layout.tray.intersect(layout.viewport);
+    if blocker_rect.is_positive() {
+        ui.interact(
+            blocker_rect,
+            Id::new("v04_reset_tray_blocker"),
+            Sense::click(),
+        );
+    }
+
+    for index in 0..11 {
+        let rect = reset_key_rect(&layout, index);
+        let response = ui
+            .interact(rect, Id::new(("v04_reset_key", index)), sense)
+            .on_hover_cursor(if interactive {
+                CursorIcon::PointingHand
+            } else if reset_in_flight {
+                CursorIcon::NotAllowed
+            } else {
+                CursorIcon::Default
+            });
+        if response.clicked() && interactive {
+            if index < 10 {
+                actions.reset_digit = Some(if index == 9 { 0 } else { index as u8 + 1 });
+            } else {
+                actions.reset_backspace = true;
+            }
+        }
+        let label = if index < 9 {
+            (index + 1).to_string()
+        } else if index == 9 {
+            "0".to_owned()
+        } else {
+            "BACKSPACE".to_owned()
+        };
+        paint_reset_key(ui, rect, &label, index == 10, interactive, &response);
+    }
+
+    let confirm_response = ui
+        .interact(layout.confirm, Id::new("v04_confirm_reset"), sense)
+        .on_hover_cursor(if interactive {
+            CursorIcon::PointingHand
+        } else if reset_in_flight {
+            CursorIcon::NotAllowed
+        } else {
+            CursorIcon::Default
+        });
+    if confirm_response.clicked() && interactive {
         actions.confirm_reset = true;
     }
-    paint_focus(ui, input_rect, &input_response, Rounding::same(11.0));
-
-    ui.painter().galley(
-        Pos2::new(content_x, form_rect.top() + layout.message_y + 8.0),
-        message_galley,
-        message_color,
-    );
-
-    let buttons_y = form_rect.top() + layout.buttons_y;
-    let gap = 10.0;
-    let button_width = (content_width - gap) * 0.5;
-    let cancel_rect = Rect::from_min_size(
-        Pos2::new(content_x, buttons_y),
-        Vec2::new(button_width, 42.0),
-    );
-    let confirm_rect = Rect::from_min_size(
-        Pos2::new(cancel_rect.right() + gap, buttons_y),
-        Vec2::new(button_width, 42.0),
-    );
-    let sense = if reset_in_flight {
-        Sense::hover()
-    } else {
-        Sense::click()
-    };
-    let cancel_response = ui
-        .interact(cancel_rect, Id::new("v03_cancel_reset"), sense)
-        .on_hover_cursor(if reset_in_flight {
-            CursorIcon::NotAllowed
-        } else {
-            CursorIcon::PointingHand
-        });
-    let confirm_response = ui
-        .interact(confirm_rect, Id::new("v03_confirm_reset"), sense)
-        .on_hover_cursor(if reset_in_flight {
-            CursorIcon::NotAllowed
-        } else {
-            CursorIcon::PointingHand
-        });
-    actions.cancel_reset = cancel_response.clicked() && !reset_in_flight;
-    actions.confirm_reset |= confirm_response.clicked() && !reset_in_flight;
-    paint_action_button(
-        ui,
-        cancel_rect,
-        "Annuler",
-        Color32::from_rgb(34, 48, 77),
-        alpha(HAIR, 0x55),
-        TEXT,
-        750,
-    );
-    paint_action_button(
-        ui,
-        confirm_rect,
-        if reset_in_flight { "…" } else { "Confirmer" },
-        RED,
-        PINK_LIGHT,
-        WHITE,
-        850,
-    );
-    paint_focus(ui, cancel_rect, &cancel_response, Rounding::same(10.0));
-    paint_focus(ui, confirm_rect, &confirm_response, Rounding::same(10.0));
-
+    paint_confirm_button(ui, layout.confirm, interactive, &confirm_response);
     actions
+}
+
+fn paint_tray_screw(ui: &mut egui::Ui, center: Pos2) {
+    ui.painter()
+        .circle_filled(center, 2.2, Color32::from_rgb(117, 98, 63));
+    ui.painter().line_segment(
+        [
+            center + Vec2::new(-1.4, -1.4),
+            center + Vec2::new(1.4, 1.4),
+        ],
+        Stroke::new(0.7, alpha(INK, 0xaa)),
+    );
+}
+
+fn typewriter_advance(size: f32) -> f32 {
+    // Lato reste la police embarquée. Ce pas fixe et ces micro-décalages
+    // évoquent une machine à écrire sans ajouter une dépendance de police.
+    size * 0.655
+}
+
+fn paint_typewriter_text(
+    ui: &mut egui::Ui,
+    rect: Rect,
+    text: &str,
+    preferred_size: f32,
+    weight: u16,
+    color: Color32,
+) {
+    let count = text.chars().count();
+    if count == 0 || rect.width() <= 0.0 {
+        return;
+    }
+    let preferred_width = count as f32 * typewriter_advance(preferred_size);
+    let size = if preferred_width > rect.width() {
+        (preferred_size * rect.width() / preferred_width).max(5.0)
+    } else {
+        preferred_size
+    };
+    let advance = typewriter_advance(size);
+    let start_x = rect.center().x - (count as f32 * advance) * 0.5 + advance * 0.5;
+    for (index, character) in text.chars().enumerate() {
+        let offset_y = match index % 4 {
+            0 => -0.45,
+            1 => 0.30,
+            2 => -0.15,
+            _ => 0.45,
+        };
+        paint_text(
+            ui,
+            Pos2::new(start_x + index as f32 * advance, rect.center().y + offset_y),
+            egui::Align2::CENTER_CENTER,
+            &character.to_string(),
+            size,
+            weight,
+            color,
+            0.0,
+        );
+    }
+}
+
+fn reset_display_metrics(value_length: usize) -> (usize, f32, f32) {
+    let count = 6_usize.max(value_length.min(RESET_MAX_DIGITS));
+    let gap = if count > 12 {
+        2.0
+    } else if count > 8 {
+        3.0
+    } else {
+        8.0
+    };
+    let scale = (1.0_f32).min((286.0 - gap * (count - 1) as f32) / (count as f32 * 28.0));
+    (count, gap, scale)
+}
+
+fn paint_seven_segment_display(ui: &mut egui::Ui, rect: Rect, value: &str, error: bool) {
+    paint_gradient_rect(
+        ui,
+        rect,
+        Rounding::same(7.0),
+        180.0,
+        &[
+            GradientStop {
+                at: 0.0,
+                color: Color32::from_rgb(42, 28, 19),
+            },
+            GradientStop {
+                at: 1.0,
+                color: Color32::from_rgb(9, 11, 13),
+            },
+        ],
+        None,
+        Stroke::new(2.0_f32, Color32::from_rgb(10, 12, 14)),
+    );
+    paint_inner_shadow(
+        ui,
+        rect,
+        Rounding::same(7.0),
+        alpha(Color32::BLACK, 0xaa),
+        14.0,
+        Vec2::ZERO,
+    );
+
+    let value = sanitize_confirmation_value(value);
+    let (count, gap, scale) = reset_display_metrics(value.len());
+    let digit_size = Vec2::new(28.0 * scale, 38.0 * scale);
+    let total_width = count as f32 * digit_size.x + (count - 1) as f32 * gap;
+    let start_x = rect.center().x - total_width * 0.5;
+    let color = if error { RED_BRIGHT } else { AMBER };
+    let bytes = value.as_bytes();
+    let leading = count - value.len();
+    for index in 0..count {
+        let digit_rect = Rect::from_min_size(
+            Pos2::new(
+                start_x + index as f32 * (digit_size.x + gap),
+                rect.center().y - digit_size.y * 0.5,
+            ),
+            digit_size,
+        );
+        let digit = if value.is_empty() {
+            None
+        } else if index < leading {
+            Some(0)
+        } else {
+            Some(bytes[index - leading] - b'0')
+        };
+        let dim = !value.is_empty() && index < leading;
+        paint_seven_digit(ui, digit_rect, digit, color, dim);
+    }
+
+    // Reflet de verre et deux vis, comme sur la maquette validée.
+    ui.painter().add(egui::Shape::convex_polygon(
+        vec![
+            rect.left_top() + Vec2::new(8.0, 2.0),
+            rect.left_top() + Vec2::new(rect.width() * 0.42, 2.0),
+            rect.left_bottom() + Vec2::new(rect.width() * 0.20, -2.0),
+            rect.left_bottom() + Vec2::new(3.0, -2.0),
+        ],
+        alpha(WHITE, 0x12),
+        Stroke::NONE,
+    ));
+    paint_tray_screw(ui, Pos2::new(rect.left() + 5.0, rect.top() + 5.0));
+    paint_tray_screw(ui, Pos2::new(rect.right() - 5.0, rect.top() + 5.0));
+}
+
+fn paint_seven_digit(ui: &mut egui::Ui, rect: Rect, digit: Option<u8>, color: Color32, dim: bool) {
+    const SEGMENTS: [[bool; 7]; 10] = [
+        [true, true, true, true, true, true, false],       // 0
+        [false, true, true, false, false, false, false],   // 1
+        [true, true, false, true, true, false, true],      // 2
+        [true, true, true, true, false, false, true],      // 3
+        [false, true, true, false, false, true, true],     // 4
+        [true, false, true, true, false, true, true],      // 5
+        [true, false, true, true, true, true, true],       // 6
+        [true, true, true, false, false, false, false],    // 7
+        [true, true, true, true, true, true, true],        // 8
+        [true, true, true, true, false, true, true],       // 9
+    ];
+    let unit = rect.width() / 28.0;
+    let segment_rects = [
+        Rect::from_min_size(
+            rect.min + Vec2::new(5.0 * unit, 0.0),
+            Vec2::new(18.0 * unit, 4.0 * unit),
+        ),
+        Rect::from_min_size(
+            rect.min + Vec2::new(24.0 * unit, 4.0 * unit),
+            Vec2::new(4.0 * unit, 14.0 * unit),
+        ),
+        Rect::from_min_size(
+            rect.min + Vec2::new(24.0 * unit, 20.0 * unit),
+            Vec2::new(4.0 * unit, 14.0 * unit),
+        ),
+        Rect::from_min_size(
+            rect.min + Vec2::new(5.0 * unit, 34.0 * unit),
+            Vec2::new(18.0 * unit, 4.0 * unit),
+        ),
+        Rect::from_min_size(
+            rect.min + Vec2::new(0.0, 20.0 * unit),
+            Vec2::new(4.0 * unit, 14.0 * unit),
+        ),
+        Rect::from_min_size(
+            rect.min + Vec2::new(0.0, 4.0 * unit),
+            Vec2::new(4.0 * unit, 14.0 * unit),
+        ),
+        Rect::from_min_size(
+            rect.min + Vec2::new(5.0 * unit, 17.0 * unit),
+            Vec2::new(18.0 * unit, 4.0 * unit),
+        ),
+    ];
+    let opacity = if dim { 0.13 } else { 1.0 };
+    for (index, segment_rect) in segment_rects.into_iter().enumerate() {
+        let active = digit.is_some_and(|digit| SEGMENTS[digit as usize][index]);
+        let segment_color = if active {
+            color.gamma_multiply(0.92 * opacity)
+        } else {
+            alpha(color, 0x0e).gamma_multiply(opacity)
+        };
+        if active && !dim {
+            paint_segment(ui, segment_rect.expand(1.2), index, alpha(color, 0x24));
+        }
+        paint_segment(ui, segment_rect, index, segment_color);
+    }
+}
+
+fn paint_segment(ui: &mut egui::Ui, rect: Rect, index: usize, color: Color32) {
+    let horizontal = matches!(index, 0 | 3 | 6);
+    let thickness = if horizontal { rect.height() } else { rect.width() };
+    let inset = (thickness * 0.55).min(rect.width() * 0.25).min(rect.height() * 0.25);
+    let points = if horizontal {
+        vec![
+            Pos2::new(rect.left() + inset, rect.top()),
+            Pos2::new(rect.right() - inset, rect.top()),
+            Pos2::new(rect.right(), rect.center().y),
+            Pos2::new(rect.right() - inset, rect.bottom()),
+            Pos2::new(rect.left() + inset, rect.bottom()),
+            Pos2::new(rect.left(), rect.center().y),
+        ]
+    } else {
+        vec![
+            Pos2::new(rect.center().x, rect.top()),
+            Pos2::new(rect.right(), rect.top() + inset),
+            Pos2::new(rect.right(), rect.bottom() - inset),
+            Pos2::new(rect.center().x, rect.bottom()),
+            Pos2::new(rect.left(), rect.bottom() - inset),
+            Pos2::new(rect.left(), rect.top() + inset),
+        ]
+    };
+    ui.painter()
+        .add(egui::Shape::convex_polygon(points, color, Stroke::NONE));
+}
+
+fn paint_reset_key(
+    ui: &mut egui::Ui,
+    rect: Rect,
+    label: &str,
+    backspace: bool,
+    interactive: bool,
+    response: &egui::Response,
+) {
+    let pressed = interactive && response.is_pointer_button_down_on();
+    let painted = rect.translate(Vec2::new(0.0, if pressed { 3.0 } else { 0.0 }));
+    let opacity = if interactive { 1.0 } else { 0.62 };
+    ui.painter().rect(
+        Rect::from_min_size(
+            painted.min + Vec2::new(0.0, if pressed { 0.0 } else { 3.0 }),
+            painted.size(),
+        ),
+        Rounding::same(5.0),
+        alpha(Color32::BLACK, 0xbb).gamma_multiply(opacity),
+        Stroke::NONE,
+    );
+    let hovered = interactive && response.hovered();
+    let top = if hovered {
+        Color32::from_rgb(90, 87, 75)
+    } else {
+        KEY_FACE
+    };
+    paint_gradient_rect(
+        ui,
+        painted,
+        Rounding::same(5.0),
+        180.0,
+        &[
+            GradientStop {
+                at: 0.0,
+                color: top.gamma_multiply(opacity),
+            },
+            GradientStop {
+                at: 0.58,
+                color: Color32::from_rgb(36, 40, 42).gamma_multiply(opacity),
+            },
+            GradientStop {
+                at: 1.0,
+                color: Color32::from_rgb(23, 27, 29).gamma_multiply(opacity),
+            },
+        ],
+        None,
+        Stroke::new(
+            1.0_f32,
+            if hovered { BRASS_LIGHT } else { BRASS }.gamma_multiply(opacity),
+        ),
+    );
+    paint_inner_shadow(
+        ui,
+        painted,
+        Rounding::same(5.0),
+        alpha(WHITE, 0x38).gamma_multiply(opacity),
+        1.0,
+        Vec2::new(0.0, 1.0),
+    );
+    paint_typewriter_text(
+        ui,
+        painted,
+        label,
+        if backspace { 8.0 } else { 16.0 },
+        700,
+        if backspace { AMBER } else { TYPEWRITER_INK }.gamma_multiply(opacity),
+    );
+    paint_focus(ui, rect, response, Rounding::same(5.0));
+}
+
+fn paint_confirm_button(
+    ui: &mut egui::Ui,
+    rect: Rect,
+    interactive: bool,
+    response: &egui::Response,
+) {
+    let pressed = interactive && response.is_pointer_button_down_on();
+    let painted = rect.translate(Vec2::new(0.0, if pressed { 4.0 } else { 0.0 }));
+    let opacity = if interactive { 1.0 } else { 0.62 };
+    paint_control_shadow(
+        ui,
+        painted,
+        Rounding::same(8.0),
+        alpha(Color32::BLACK, 0x88).gamma_multiply(opacity),
+        14.0,
+        Vec2::new(0.0, 8.0),
+    );
+    ui.painter().rect(
+        painted,
+        Rounding::same(8.0),
+        WARNING_YELLOW.gamma_multiply(opacity),
+        Stroke::NONE,
+    );
+    let hovered = interactive && response.hovered();
+    let offset = if hovered {
+        (ui.input(|input| input.time) as f32 * 26.0) % 26.0
+    } else {
+        0.0
+    };
+    ui.scope(|ui| {
+        let clip_rect = ui.clip_rect().intersect(painted);
+        ui.set_clip_rect(clip_rect);
+        for index in -8..16 {
+            let x = painted.left() + index as f32 * 26.0 + offset;
+            ui.painter().line_segment(
+                [
+                    Pos2::new(x, painted.bottom() + 12.0),
+                    Pos2::new(x + painted.height() + 24.0, painted.top() - 12.0),
+                ],
+                Stroke::new(13.0, Color32::from_rgb(23, 25, 29).gamma_multiply(opacity)),
+            );
+        }
+    });
+    ui.painter().rect(
+        painted,
+        Rounding::same(8.0),
+        Color32::TRANSPARENT,
+        Stroke::new(3.0, WARNING_YELLOW.gamma_multiply(opacity)),
+    );
+    ui.painter().rect(
+        painted.shrink(4.0),
+        Rounding::same(5.0),
+        Color32::TRANSPARENT,
+        Stroke::new(2.0, alpha(INK, 0xee).gamma_multiply(opacity)),
+    );
+    let label_rect = Rect::from_center_size(
+        painted.center(),
+        Vec2::new((painted.width() - 10.0).max(0.0), 48.0),
+    );
+    ui.painter().rect(
+        label_rect,
+        Rounding::same(2.0),
+        alpha(Color32::from_rgb(10, 11, 12), 0xee).gamma_multiply(opacity),
+        Stroke::new(
+            1.0,
+            alpha(Color32::from_rgb(255, 225, 105), 0x6b).gamma_multiply(opacity),
+        ),
+    );
+    paint_typewriter_text(
+        ui,
+        label_rect,
+        "CONFIRMER",
+        12.0,
+        900,
+        Color32::from_rgb(255, 225, 105).gamma_multiply(opacity),
+    );
+    paint_focus(ui, rect, response, Rounding::same(8.0));
 }
 
 fn paint_action_button(
@@ -2782,7 +3285,7 @@ fn main_rect_at(origin: Pos2, layout: Layout) -> Rect {
 fn panel_rect_at(origin: Pos2, layout: Layout, options_animation: f32) -> Rect {
     Rect::from_min_size(
         origin + layout.panel_offset + Vec2::new(0.0, 12.0 * (1.0 - options_animation)),
-        SETTINGS_SIZE,
+        layout.panel_size,
     )
 }
 
@@ -2816,6 +3319,7 @@ fn sanitize_confirmation_value(value: &str) -> String {
     value
         .chars()
         .filter(|character| character.is_ascii_digit())
+        .take(RESET_MAX_DIGITS)
         .collect()
 }
 
@@ -3197,12 +3701,23 @@ mod tests {
         assert_eq!(NORMAL_SIZE, Vec2::new(360.0, 202.0));
         assert_eq!(COMPACT_SIZE, Vec2::new(250.0, 80.0));
         assert_eq!(SETTINGS_SIZE, Vec2::new(360.0, 560.0));
+        assert_eq!(SETTINGS_CONFIRM_SIZE, Vec2::new(360.0, 720.0));
+        assert_eq!(RESET_TRAY_HEIGHT, 240.0);
+        assert_eq!(RESET_MAX_DIGITS, 20);
         assert_eq!(SHADOW_MARGIN, 64.0);
         assert_eq!(with_shadow_margins(NORMAL_SIZE), Vec2::new(488.0, 330.0));
         assert_eq!(with_shadow_margins(COMPACT_SIZE), Vec2::new(378.0, 208.0));
         assert_eq!(
             with_shadow_margins(Vec2::new(360.0, 762.0)),
             Vec2::new(488.0, 890.0)
+        );
+        assert_eq!(
+            with_shadow_margins(Vec2::new(360.0, 922.0)),
+            Vec2::new(488.0, 1050.0)
+        );
+        assert_eq!(
+            with_shadow_margins(Vec2::new(360.0, 800.0)),
+            Vec2::new(488.0, 928.0)
         );
         assert_eq!(GEAR_SIZE, 38.0);
         assert_eq!(OPEN_HERE_SIZE, Vec2::new(104.0, 32.0));
@@ -3272,6 +3787,27 @@ mod tests {
     }
 
     #[test]
+    fn reset_layout_extends_the_panel_without_moving_the_counter() {
+        for (mode_animation, expected_viewport) in [
+            (1.0, Vec2::new(488.0, 1050.0)),
+            (0.0, Vec2::new(488.0, 928.0)),
+        ] {
+            let opened = Layout::compute(mode_animation, true);
+            let confirming = Layout::compute_with_reset(mode_animation, true, 1.0);
+            let origin = Pos2::new(500.0, 100.0);
+            let opened_main = main_rect_at(origin, opened);
+            let anchor = MainAnchor {
+                center_x: opened_main.center().x,
+                bottom_y: opened_main.bottom(),
+            };
+            let confirming_origin = viewport_origin(anchor, confirming);
+            assert_eq!(main_rect_at(confirming_origin, confirming), opened_main);
+            assert_eq!(confirming.panel_size, SETTINGS_CONFIRM_SIZE);
+            assert_eq!(confirming.viewport_size, expected_viewport);
+        }
+    }
+
+    #[test]
     fn compact_panel_overflows_fifty_five_pixels_on_each_side() {
         let layout = Layout::compute(0.0, true);
         assert_eq!(layout.viewport_size, Vec2::new(488.0, 768.0));
@@ -3328,14 +3864,89 @@ mod tests {
     }
 
     #[test]
+    fn reset_tray_matches_the_validated_mockup_and_clips_closed() {
+        let closed_panel = Rect::from_min_size(Pos2::ZERO, SETTINGS_SIZE);
+        let closed = reset_tray_layout(closed_panel, 0.0);
+        assert!(closed.tray.top() >= closed_panel.bottom());
+
+        let panel = Rect::from_min_size(Pos2::ZERO, SETTINGS_CONFIRM_SIZE);
+        let layout = reset_tray_layout(panel, 1.0);
+        assert_eq!(layout.viewport.min, Pos2::new(0.0, 480.0));
+        assert_eq!(layout.viewport.size(), Vec2::new(360.0, 240.0));
+        assert_eq!(layout.tray.min, Pos2::new(19.0, 480.0));
+        assert_eq!(layout.tray.size(), Vec2::new(322.0, 240.0));
+        assert_eq!(layout.message.min, Pos2::new(27.0, 487.0));
+        assert_eq!(layout.message.size(), Vec2::new(306.0, 13.0));
+        assert_eq!(layout.display.min, Pos2::new(27.0, 503.0));
+        assert_eq!(layout.display.size(), Vec2::new(306.0, 45.0));
+        assert_eq!(layout.keypad.min, Pos2::new(27.0, 555.0));
+        assert_eq!(layout.keypad.size(), Vec2::new(206.0, 154.0));
+        assert_eq!(layout.confirm.min, Pos2::new(243.0, 555.0));
+        assert_eq!(layout.confirm.size(), Vec2::new(90.0, 154.0));
+        for index in 0..11 {
+            let key = reset_key_rect(&layout, index);
+            assert!(key.left() >= layout.keypad.left() - 0.001);
+            assert!(key.right() <= layout.keypad.right() + 0.001);
+            assert!(key.top() >= layout.keypad.top() - 0.001);
+            assert!(key.bottom() <= layout.keypad.bottom() + 0.001);
+        }
+        let zero = reset_key_rect(&layout, 9);
+        let backspace = reset_key_rect(&layout, 10);
+        assert!((zero.width() - 135.333_33).abs() < 0.001);
+        assert!((zero.right() + 6.0 - backspace.left()).abs() < 0.001);
+        assert!((backspace.right() - layout.keypad.right()).abs() < 0.001);
+    }
+
+    #[test]
+    fn reset_display_compresses_from_six_to_twenty_digits() {
+        for length in 0..=RESET_MAX_DIGITS {
+            let (count, gap, scale) = reset_display_metrics(length);
+            assert_eq!(count, 6_usize.max(length));
+            assert!(scale > 0.0 && scale <= 1.0);
+            let width = count as f32 * 28.0 * scale + (count - 1) as f32 * gap;
+            assert!(width <= 286.001, "longueur {length}, largeur {width}");
+        }
+        let (count, gap, scale) = reset_display_metrics(RESET_MAX_DIGITS);
+        assert_eq!(count, 20);
+        assert_eq!(gap, 2.0);
+        assert!((scale - 248.0 / 560.0).abs() < 0.0001);
+        assert_eq!(
+            sanitize_confirmation_value("123456789012345678901234"),
+            "12345678901234567890"
+        );
+    }
+
+    #[test]
     fn reset_confirmation_requires_the_exact_current_total() {
         assert_eq!(sanitize_confirmation_value("12a-3 4"), "1234");
         assert!(confirmation_matches("12345", 12_345));
         assert!(confirmation_matches("00123", 123));
+        assert!(confirmation_matches("18446744073709551615", u64::MAX));
         assert!(!confirmation_matches("", 0));
         assert!(!confirmation_matches("123", 124));
         assert!(!confirmation_matches("18446744073709551616", u64::MAX));
         assert!(!confirmation_matches("12x", 12));
+    }
+
+    #[test]
+    fn confirm_click_is_counted_before_comparing_the_entered_total() {
+        let mut counter = crate::core::Counter::new(504);
+        assert!(!confirmation_matches("505", counter.total()));
+        let outcome = counter.register_click().unwrap();
+        assert_eq!(outcome.total, 505);
+        assert!(confirmation_matches("505", outcome.total));
+        assert!(!confirmation_matches("504", outcome.total));
+    }
+
+    #[test]
+    fn backspace_is_also_a_counted_command_click() {
+        let mut counter = crate::core::Counter::new(324);
+        let mut value = "3255".to_owned();
+        value.pop();
+        let outcome = counter.register_click().unwrap();
+        assert_eq!(value, "325");
+        assert_eq!(outcome.total, 325);
+        assert!(confirmation_matches(&value, outcome.total));
     }
 
     #[test]

@@ -9,7 +9,6 @@ pub const COVER_ANGLE_DEGREES: f32 = 105.0;
 pub const COVER_ANIMATION_SECONDS: f32 = 0.7;
 pub const PERSPECTIVE: f32 = 900.0;
 pub const COVER_BLUR_RADIUS: f32 = 3.0;
-pub const CONFIRMATION_BLUR_RADIUS: f32 = 7.0;
 pub const COVER_FACE_RADIUS: f32 = 17.0;
 pub const COVER_FRONT_Z: f32 = 7.0;
 pub const COVER_BACK_Z: f32 = -7.0;
@@ -355,7 +354,6 @@ enum PassKind {
     Back,
     Side,
     Front,
-    Confirmation,
     Shadow,
 }
 
@@ -365,7 +363,6 @@ impl PassKind {
             Self::Back => 0.0,
             Self::Side => 1.0,
             Self::Front => 2.0,
-            Self::Confirmation => 3.0,
             Self::Shadow => 4.0,
         }
     }
@@ -673,35 +670,6 @@ impl GlassRenderer {
             let replace = blur_ready && pass.kind == PassKind::Front && pass.order == 1;
             self.draw_pass(gl, info, &pass, replace);
         }
-        self.end_paint(gl, info);
-    }
-
-    pub fn paint_confirmation(
-        &mut self,
-        gl: &glow::Context,
-        info: &egui::PaintCallbackInfo,
-        panel_rect: Rect,
-    ) {
-        if !self.begin_paint(gl, info, panel_rect, 0.0) {
-            return;
-        }
-        let blur_ready = self.prepare_blur(gl, info, CONFIRMATION_BLUR_RADIUS);
-        let size = [panel_rect.width(), panel_rect.height()];
-        let minimum = [-size[0] * 0.5, 0.0];
-        let mut pass = RenderPass::new(
-            PassKind::Confirmation,
-            minimum,
-            size,
-            minimum,
-            size,
-            0.0,
-            false,
-            0.0,
-            0.0,
-            0,
-        );
-        pass.tint = [8.0 / 255.0, 15.0 / 255.0, 34.0 / 255.0, 232.0 / 255.0];
-        self.draw_pass(gl, info, &pass, blur_ready);
         self.end_paint(gl, info);
     }
 
@@ -1191,6 +1159,10 @@ pub fn css_ease(value: f32) -> f32 {
     cubic_bezier_ease(value, 0.25, 0.1, 0.25, 1.0)
 }
 
+pub fn reset_tray_ease(value: f32) -> f32 {
+    cubic_bezier_ease(value, 0.22, 1.0, 0.36, 1.0)
+}
+
 pub struct GraphicsErrorApp {
     error: String,
     configured: bool,
@@ -1278,12 +1250,24 @@ mod tests {
     }
 
     #[test]
+    fn reset_tray_animation_has_exact_endpoints_and_is_monotonic() {
+        assert_eq!(reset_tray_ease(0.0), 0.0);
+        assert_eq!(reset_tray_ease(1.0), 1.0);
+        let mut previous = 0.0_f32;
+        for step in 0..=100 {
+            let value = reset_tray_ease(step as f32 / 100.0);
+            assert!((0.0..=1.0).contains(&value));
+            assert!(value >= previous);
+            previous = value;
+        }
+    }
+
+    #[test]
     fn callback_geometry_uses_validated_sizes() {
         let rect = Rect::from_min_size(Pos2::new(8.0, 293.0), Vec2::new(344.0, 94.0));
         assert_eq!(rect.width(), 344.0);
         assert_eq!(rect.height(), 94.0);
         assert_eq!(COVER_BLUR_RADIUS, 3.0);
-        assert_eq!(CONFIRMATION_BLUR_RADIUS, 7.0);
         assert_eq!(COVER_FACE_RADIUS, 17.0);
         assert_eq!(COVER_FRONT_Z, 7.0);
         assert_eq!(COVER_BACK_Z, -7.0);

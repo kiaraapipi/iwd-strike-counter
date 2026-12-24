@@ -138,6 +138,9 @@ mod tests {
             "sans espace ni signe. Total trop grand ; maximum : 18446744073709551615. ",
             "Sauvegarde dans le dossier de test… Total appliqué et sauvegardé dans le dossier de test. ",
             "Application impossible : Sauvegarde impossible : ",
+            "entrer le nombre de clique actuel pour confirmer BACKSPACE CONFIRMER ",
+            "Valeur incorrecte. Utilise BACKSPACE ou referme le couvercle. ",
+            "20 chiffres maximum sur l’afficheur. Clic impossible : Reset impossible : ",
             "Pince de defuse Stubba Épée FAMAS Logo I Will Deny Patch iWD San Paro Delicia ",
             "0123456789  …ÉéÈèÀàÇçÙùÛûÔôÎîÂâËëÏïÜüœŒæÆ«»’"
         );
