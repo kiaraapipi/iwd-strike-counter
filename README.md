@@ -1,18 +1,18 @@
 # iWD Strike Counter : développement Linux et Windows
 
-## Statut de `feature/badges`, V1 en développement
+## Statut de `feature/sound-design`, V1 en développement
 
-Cette branche ajoute les **19 badges débloqués par paliers de clics**, avec les PNG **64 × 64** en Compact et **128 × 128** en Normal. Le palier 00 sous **500 clics** n’a aucun badge. **Nyarace** se débloque à **1 000 000 clics** et **iWD Transcendance** à **2 000 000 clics**. Les rangs 12 à 18 ont un halo blanc animé dont la luminosité progresse de Hyoe à Nyarace ; le rang 19 ajoute une lumière rose très intense. Les dimensions validées de la v0.3 sont conservées.
+Cette branche conserve les **19 badges** de `feature/badges` et ajoute leurs sons selon la rareté : **Classique** → `homm3-levelup.wav`, **Ultra Collector** → `win-battle.mp3` et **Ultime** → `win-scenario.mp3`. Les seuils restent ceux de `feature/badges`, notamment **Nyarace à 1 000 000 clics** et **iWD Transcendance à 2 000 000 clics**.
 
-Un **mode test de préparation des totaux** permet de saisir directement un total dans Options pour essayer les badges et leur animation. Il est compilé uniquement pour `develop` et `feature/*`, puis activé par `--allow-total-edit` avec un `--data-dir` explicite vers un dossier neuf et jetable. Les binaires de `main`, de `release/*` ou sans branche éligible refusent l’option et ne l’affichent pas dans `--help`. La capture est suspendue pendant les Options en mode test ; hors mode test, le comportement de comptage reste inchangé.
+Un **mode test de préparation des totaux** permet de saisir directement un total dans Options pour essayer les badges, leur animation et leurs sons. Il est compilé uniquement pour `develop` et `feature/*`, puis activé par `--allow-total-edit` avec un `--data-dir` explicite vers un dossier neuf et jetable. Les binaires de `main`, de `release/*` ou sans branche éligible refusent l’option et ne l’affichent pas dans `--help`. La capture est suspendue pendant les Options en mode test ; hors mode test, le comportement de comptage reste inchangé.
 
-Le code et les tests unitaires ne constituent pas une validation interactive. La branche ne doit pas être fusionnée dans `develop` avant les essais et le feu vert explicite de l’utilisateur. Aucun déclencheur sonore n’est ajouté ici. Après validation et fusion des badges, `feature/soundDesign` sera rebasée sur le nouveau `develop` avant l’implémentation des sons.
+Sous le sélecteur Compact/Normal, l’interrupteur **« Activer les sons de passage de palier »** est activé par défaut pour la session et ne concerne pas l’alarme. L’ouverture du couvercle du Reset joue `softer-danger-alarm.mp3` une seule fois ; sa fermeture arrête le son, tandis qu’un Reset réussi le laisse terminer sans boucle. Le code et les tests unitaires ne constituent pas une validation à l’oreille : les essais Linux et Windows et le feu vert explicite de l’utilisateur restent requis avant toute fusion.
 
-Les ressources sont documentées dans [assets/visuals/README.md](assets/visuals/README.md) et le protocole dédié dans [tests/ACCEPTATION-V1-BADGES.md](tests/ACCEPTATION-V1-BADGES.md). Les sections qui mentionnent `release/0.3` ci-dessous décrivent la **base historique**, pas une release en cours de création sur cette branche.
+Les ressources sont documentées dans [assets/visuals/README.md](assets/visuals/README.md) et [assets/sounds/README.md](assets/sounds/README.md), et le protocole des badges dans [tests/ACCEPTATION-V1-BADGES.md](tests/ACCEPTATION-V1-BADGES.md). Les sections qui mentionnent `release/0.3` ci-dessous décrivent la **base historique**, pas une release en cours de création sur cette branche.
 
 ## Référence historique de `release/0.3`
 
-Le développement v0.3 a été intégré dans `develop` par la [PR #19](https://github.com/kiaraapipi/iwd-strike-counter/pull/19), puis la candidate `release/0.3` a été fusionnée dans `main` par la [PR #20](https://github.com/kiaraapipi/iwd-strike-counter/pull/20) après le feu vert explicite. La [PR #21](https://github.com/kiaraapipi/iwd-strike-counter/pull/21) a ensuite synchronisé `develop` depuis `main`, base de la présente branche `feature/badges`. Les sections ci-dessous conservent le contexte et les arbitrages de cette version historique.
+Le développement v0.3 a été intégré dans `develop` par la [PR #19](https://github.com/kiaraapipi/iwd-strike-counter/pull/19), puis la candidate `release/0.3` a été fusionnée dans `main` par la [PR #20](https://github.com/kiaraapipi/iwd-strike-counter/pull/20) après le feu vert explicite. La [PR #21](https://github.com/kiaraapipi/iwd-strike-counter/pull/21) a ensuite synchronisé `develop` depuis `main`, base de `feature/badges`, dont est issue la présente branche `feature/sound-design`. Les sections ci-dessous conservent le contexte et les arbitrages de cette version historique.
 
 Le choix de rendu est **Rust + OpenGL**, avec `eframe`, `egui`, `glow` et des callbacks de peinture. La cible est **OpenGL desktop 3.3 / GLSL 3.30 ou plus récent**, sur des PC de 2020 ou plus récents sous Linux et Windows. Ce n’est pas une promesse de compatibilité avec toutes les cartes graphiques : le contexte et les versions exposées dépendent du GPU, du pilote et du système. Le diagnostic de démarrage affiche les versions, le vendeur et le renderer, puis refuse explicitement un contexte insuffisant avant de démarrer la capture et la sauvegarde. Références : [registre Khronos OpenGL](https://registry.khronos.org/OpenGL/index_gl.php), [implémentations OpenGL documentées par Microsoft](https://learn.microsoft.com/en-us/windows/win32/opengl/generic-implementation-and-hardware-implementations), [pilotes et rendu Mesa](https://docs.mesa3d.org/).
 
@@ -39,18 +39,18 @@ Les éléments suivants sont implémentés et couverts par des tests unitaires l
 - Double-clic compté comme deux appuis. Les clics injectés Windows sont filtrés par les indicateurs du hook. Sous Linux, la limite `evdev` reste documentée : aucun filtrage fiable des clics injectés n’est déclaré.
 - Nom visible **iWD Strike Counter** et signature **iWD!**, sans renommer les identifiants techniques, chemins, clés, binaires ou sauvegardes.
 - Quatre fichiers **Lato 400/700/800/900** embarqués, chiffres tabulaires et replis **650→700, 750→800, 850→900, 950→900**. Roue et Power sont des créations vectorielles originales, sans reprise des assets **nucleo-sharp**. La roue conserve **38 px**, avec huit dents et une couronne épaisse sans rayons de gouvernail.
-- Zones utiles : mode Normal **360 × 202 px**, mode Compact **250 × 80 px**, paramètres **360 × 560 px**, dans la même viewport native.
-- Marges transparentes de **64 px par côté** pour les ombres : viewports natives **488 × 330** en Normal fermé, **378 × 208** en Compact fermé, **488 × 890** en Normal ouvert et **488 × 768** en Compact ouvert.
+- Zones utiles : mode Normal **360 × 202 px**, mode Compact **250 × 80 px**, paramètres **360 × 614 px**, dans la même viewport native.
+- Marges transparentes de **64 px par côté** pour les ombres : viewports natives **488 × 330** en Normal fermé, **378 × 208** en Compact fermé, **488 × 944** en Normal ouvert et **488 × 822** en Compact ouvert.
 - En Compact sous 500 clics, total et roue de **38 px** conservent la disposition v0.3, sans libellé `CLICS`. Avec un badge, la ligne centrée verticalement devient **badge 64 px | total adaptatif | roue 38 px**. Le panneau centré déborde toujours de **55 px** de chaque côté dans la zone utile et le compteur visible reste ancré.
 - Position initiale calculée pour conserver **16 px entre le compteur visible et les bords droit et inférieur de l’écran**. Les marges transparentes peuvent dépasser de l’écran.
-- Ouverture des paramètres uniquement par la roue dentée, sélecteur **Compact / Normal**, Reset dans les paramètres et aucun bouton `OPTIONS` additionnel.
-- Transitions écrites de **180 ms** pour le panneau et le mode, **160 ms** pour l’interrupteur et **360 ms** pour l’entrée du badge. Toutes les animations sont jouées même si le système demande une réduction des animations, conformément à l’arbitrage utilisateur.
+- Ouverture des paramètres uniquement par la roue dentée, sélecteur **Compact / Normal**, interrupteur **« Activer les sons de passage de palier »** sous ce sélecteur, Reset dans les paramètres et aucun bouton `OPTIONS` additionnel.
+- Transitions écrites de **180 ms** pour le panneau et le mode, **160 ms** pour les interrupteurs et **360 ms** pour l’entrée du badge. Toutes les animations sont jouées même si le système demande une réduction des animations, conformément à l’arbitrage utilisateur.
 - **19 badges** sélectionnés selon le plus haut palier atteint, sans cycle ni retour au premier. En Normal, le PNG de **128 px** reste à gauche, le bloc **total + `CLICS`** est à droite et centré sur l’axe horizontal du badge, et le nom utilise une police plus petite dans une bande tout en bas à droite. Les rangs 12 à 18 ont un halo blanc animé, progressif de Hyoe à Nyarace ; le rang 19 a un double halo rose très lumineux. La table complète est dans [assets/visuals/README.md](assets/visuals/README.md).
 - Mode test `--allow-total-edit`, réservé à la compilation depuis `develop` ou `feature/*` : champ numérique strict dans le bas des Options, application par bouton ou Entrée, sauvegarde immédiate sérialisée avec les autres écritures, message de succès ou d’erreur dans le panneau et animation lors d’un changement de badge. Les contrôles de Reset, de mode et de fermeture sont verrouillés pendant l’écriture. Les totaux jusqu’à `u64::MAX` sont acceptés et leur police est ajustée sans modifier les dimensions v0.3. La politique de branche est partagée par `build.rs` et `build_mode.rs`, et les packagings de release vérifient le refus effectif de l’option.
-- Paliers logiques de **1 000** et **10 000 clics** conservés. `DisabledAudio` ne joue toujours aucun son.
+- Paliers logiques de **1 000** et **10 000 clics** conservés sans leur ajouter de son. Seuls les **19 déblocages de badges** utilisent `ClickOutcome.unlocked_badge` pour choisir le son de leur rareté.
 - Toujours-au-dessus **désactivé au lancement**, avec commutation pendant la session et resynchronisation du niveau natif à la configuration initiale. La première activation doit suffire, mais son effet réel reste à tester sous X11, XWayland, Wayland, Windows et en jeu. `WindowLevel::AlwaysOnTop` ne garantit pas le passage au-dessus d’un jeu en **plein écran exclusif** : le cas BG3 doit être distingué du mode borderless et n’est pas déclaré corrigé.
 - Reset protégé par un couvercle en verre, deux charnières et le bouton **open here** de **104 × 32 px**. Le rendu candidat utilise une rotation 3D de **0 à 105°**, une perspective de **900**, une durée de **700 ms**, la courbe `cubic-bezier(.2,.8,.2,1)` et un flou de **3 px**.
-- Ouverture du couvercle avec illumination rouge et gyrophare. Le bouton Reset ouvre ensuite une confirmation dans la même fenêtre, avec flou candidat de **7 px** et saisie de la valeur courante exacte.
+- Ouverture du couvercle avec illumination rouge, gyrophare et `softer-danger-alarm.mp3` joué **une seule fois, sans boucle**. Fermer le couvercle arrête l’alarme ; un Reset réussi la détache pour la laisser terminer. Le bouton Reset ouvre ensuite une confirmation dans la même fenêtre, avec flou candidat de **7 px** et saisie de la valeur courante exacte.
 - Hors mode test, capture suspendue uniquement pendant cette confirmation sensible, puis reprise après annulation ou traitement du Reset. Les clics continuent dans les autres parties des Options. En mode test, elle est également suspendue pendant toute l’ouverture des Options.
 - Sauvegarde groupée toutes les **300 secondes** par défaut, uniquement si le compteur a changé, avec tentative de sauvegarde finale lors d’une fermeture normale.
 - AES-256-GCM, clé dans le trousseau système, écriture atomique, copie `counter.v1.bak`, nouvelle époque et nouvelle clé lors du Reset.
@@ -67,7 +67,7 @@ Autres limites conservées :
 - sous Wayland natif, le glissement et le positionnement natif ne sont pas garantis, et le toujours-au-dessus peut dépendre d’une règle KWin `keepAbove` ;
 - aucun overlay système spécifique à BG3 n’est implémenté : un plein écran exclusif peut rester au-dessus du widget malgré l’option, tandis qu’un mode borderless offre une piste de test différente ;
 - la position initiale du compteur visible, le DPI, les écrans multiples, la transparence des marges, leur comportement de clic et le comportement près des bords restent à mesurer ;
-- aucun son n’est joué à ce jalon ;
+- la validation auditive des quatre sons, du toggle et de l’alarme reste à effectuer sur Linux et Windows ; sans périphérique de sortie, le repli est silencieux ;
 - les cibles **RSS ≤ 40 Mo** et **CPU ≤ 0,5 %** ne sont pas déclarées atteintes sans mesures sur les machines cibles ;
 - un crash ou un arrêt forcé peut perdre jusqu’à l’intervalle de sauvegarde configuré, plus l’écriture en cours.
 
@@ -233,7 +233,7 @@ src/keystore.rs           trousseau système et clés par époque
 src/saver.rs              sauvegardes groupées, Reset et total de test sérialisés
 src/app.rs                IHM Compact/Normal, Options, Reset et mode test
 src/rendering.rs          diagnostic OpenGL, shaders, verre et rotation 3D
-src/audio.rs              point d’extension audio, actuellement silencieux
+src/audio.rs              quatre sons embarqués, toggle de session et alarme du Reset
 src/main.rs               configuration, viewport et assemblage
 build.rs                  détection de branche et constante de compilation du mode test
 build_mode.rs             allowlist partagée develop et feature/*
@@ -241,6 +241,6 @@ build_mode.rs             allowlist partagée develop et feature/*
 
 ## 6. Prochaine étape
 
-Exécuter [tests/ACCEPTATION-V1-BADGES.md](tests/ACCEPTATION-V1-BADGES.md) sur la tête exacte de `feature/badges`, en consignant séparément Linux et Windows. Vérifier notamment les 19 seuils, la nouvelle disposition Normal, le mode test et sa persistance, les grands totals, les halos animés et progressifs sur GPU, le verrou de compilation, les transitions, la reprise de capture et le Reset. Toute ouverture de PR vers `develop` attend la validation interactive et l’autorisation explicite de l’utilisateur. Après fusion des badges, rebaser `feature/soundDesign` sur le nouveau `develop` avant de coder les deux déclencheurs sonores.
+Exécuter [tests/ACCEPTATION-V1-BADGES.md](tests/ACCEPTATION-V1-BADGES.md) sur la tête exacte de `feature/sound-design`, en consignant séparément Linux et Windows. Vérifier notamment les 19 seuils et leur correspondance sonore, le toggle de session, les trois raretés, l’alarme à l’ouverture/fermeture du couvercle, sa poursuite après un Reset réussi, les nouvelles dimensions, le mode test et sa persistance, les halos sur GPU, les transitions et la reprise de capture. Toute ouverture de PR vers `develop` attend la validation interactive et l’autorisation explicite de l’utilisateur.
 
 La règle de version reste **0.1, 0.2, 0.3, etc.** La version **1.0** ne sera créée que sur demande explicite après de nombreux essais.

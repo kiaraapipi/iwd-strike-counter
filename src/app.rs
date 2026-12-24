@@ -1,8 +1,8 @@
 use crate::{
-    audio::{AudioPlayer, DisabledAudio},
+    audio::SoundBoard,
     badges::BadgeTextures,
     capture::CaptureHandle,
-    core::{badge_for_total, badge_index_for_total, Badge, BadgeRarity, SharedState},
+    core::{badge_for_total, badge_index_for_total, Badge, BadgeRarity, SharedState, BADGES},
     fonts::font,
     message::{AppEvent, SaveCommand},
     rendering::{self, GlassRenderer},
@@ -22,7 +22,7 @@ use std::time::Duration;
 
 pub const NORMAL_SIZE: Vec2 = Vec2::new(360.0, 202.0);
 pub const COMPACT_SIZE: Vec2 = Vec2::new(250.0, 80.0);
-pub const SETTINGS_SIZE: Vec2 = Vec2::new(360.0, 560.0);
+pub const SETTINGS_SIZE: Vec2 = Vec2::new(360.0, 614.0);
 // La maquette déborde au maximum de 42 px latéralement, 56 px vers le haut
 // et 60 px vers le bas. Une marge uniforme de 64 px couvre ces trois cas.
 pub const SHADOW_MARGIN: f32 = 64.0;
@@ -165,6 +165,7 @@ struct InterfaceActions {
     start_drag: bool,
     mode: Option<DisplayMode>,
     always_on_top: Option<bool>,
+    tier_sounds: Option<bool>,
     toggle_cover: bool,
     request_reset: bool,
     cancel_reset: bool,
@@ -182,6 +183,9 @@ impl InterfaceActions {
         }
         if other.always_on_top.is_some() {
             self.always_on_top = other.always_on_top;
+        }
+        if other.tier_sounds.is_some() {
+            self.tier_sounds = other.tier_sounds;
         }
         self.toggle_cover |= other.toggle_cover;
         self.request_reset |= other.request_reset;
@@ -212,6 +216,8 @@ struct SettingsView {
     mode: DisplayMode,
     always_on_top: bool,
     toggle_animation: f32,
+    tier_sounds: bool,
+    tier_sounds_animation: f32,
     cover_open: bool,
     cover_angle: f32,
     confirming: bool,
@@ -245,7 +251,7 @@ pub struct ClickerApp {
     rendered_badge_key: usize,
     badge_started_at: Option<f64>,
     badge_textures: BadgeTextures,
-    audio: DisabledAudio,
+    audio: SoundBoard,
     capture_error: Option<String>,
     capture_ignore: Arc<AtomicBool>,
     ignore_clicks: bool,
@@ -315,7 +321,7 @@ impl ClickerApp {
             rendered_badge_key: usize::MAX,
             badge_started_at: None,
             badge_textures,
-            audio: DisabledAudio,
+            audio: SoundBoard::new(),
             capture_error,
             capture_ignore,
             ignore_clicks: false,
@@ -350,6 +356,7 @@ impl ClickerApp {
         if self.confirming {
             self.unsuspend_after_drain = true;
         }
+        self.audio.stop_alarm();
         self.cover_open = false;
         self.confirming = false;
         self.reset_in_flight = false;
@@ -447,8 +454,8 @@ impl ClickerApp {
                 }
                 let current_epoch = lock_shared(&self.shared).epoch;
                 if current_epoch == epoch {
-                    if let Some(milestone) = outcome.milestone {
-                        self.audio.play(milestone);
+                    if let Some(index) = outcome.unlocked_badge {
+                        self.audio.play_tier(BADGES[index].rarity);
                     }
                 }
             }
@@ -462,6 +469,7 @@ impl ClickerApp {
                         self.sync_total_from_shared();
                         self.warning = warning;
                         self.status = None;
+                        self.audio.let_alarm_finish();
                         self.close_options();
                     }
                     Err(error) => {
@@ -609,8 +617,18 @@ impl ClickerApp {
                 ctx.send_viewport_cmd(ViewportCommand::WindowLevel(window_level(always_on_top)));
             }
         }
+        if let Some(enabled) = actions.tier_sounds {
+            if !self.total_edit_in_flight {
+                self.audio.set_tier_enabled(enabled);
+            }
+        }
         if actions.toggle_cover && !self.confirming && !self.total_edit_in_flight {
             self.cover_open = !self.cover_open;
+            if self.cover_open {
+                self.audio.start_alarm();
+            } else {
+                self.audio.stop_alarm();
+            }
         }
         if actions.request_reset && !self.total_edit_in_flight {
             self.enter_confirmation();
@@ -639,6 +657,7 @@ impl ClickerApp {
         options_animation: f32,
         cover_linear: f32,
         toggle_animation: f32,
+        tier_sounds_animation: f32,
         badge_animation: f32,
         now: f64,
     ) {
@@ -665,6 +684,8 @@ impl ClickerApp {
             mode: self.mode,
             always_on_top: self.always_on_top,
             toggle_animation,
+            tier_sounds: self.audio.tier_enabled(),
+            tier_sounds_animation,
             cover_open: self.cover_open,
             cover_angle: rendering::COVER_ANGLE_DEGREES * rendering::cover_ease(cover_linear),
             confirming: self.confirming,
@@ -788,6 +809,12 @@ impl eframe::App for ClickerApp {
             TOGGLE_ANIMATION_SECONDS,
         );
         let toggle_animation = rendering::css_ease(toggle_linear);
+        let tier_sounds_linear = ctx.animate_bool_with_time(
+            Id::new("v03_tier_sounds"),
+            self.audio.tier_enabled(),
+            TOGGLE_ANIMATION_SECONDS,
+        );
+        let tier_sounds_animation = rendering::css_ease(tier_sounds_linear);
         let panel_present = options_target || options_linear > 0.0;
         let layout = Layout::compute(mode_animation, panel_present);
         self.sync_viewport(ctx, layout);
@@ -810,6 +837,7 @@ impl eframe::App for ClickerApp {
             options_animation,
             cover_linear,
             toggle_animation,
+            tier_sounds_animation,
             badge_animation,
             now,
         );
@@ -828,6 +856,7 @@ impl eframe::App for ClickerApp {
             || !mode_settled
             || (0.0..1.0).contains(&cover_linear)
             || (0.0..1.0).contains(&toggle_animation)
+            || (0.0..1.0).contains(&tier_sounds_linear)
             || badge_animating
             || beacon_animating;
         let halo_animating =
@@ -1470,7 +1499,58 @@ fn show_settings_ui(
     );
     show_mode_switch(ui, mode_rect, view, &mut actions);
 
-    let separator_y = mode_rect.bottom() + 12.0;
+    let tier_sounds_rect = Rect::from_min_size(
+        Pos2::new(body_x, mode_rect.bottom() + 12.0),
+        Vec2::new(body_width, 42.0),
+    );
+    let tier_toggle_rect = Rect::from_center_size(
+        Pos2::new(tier_sounds_rect.left() + 24.0, tier_sounds_rect.center().y),
+        Vec2::new(48.0, 28.0),
+    );
+    let tier_toggle_sense = if view.interaction_locked() {
+        Sense::hover()
+    } else {
+        Sense::click()
+    };
+    let tier_toggle_response = ui
+        .interact(
+            tier_toggle_rect,
+            Id::new("v03_tier_sounds_switch"),
+            tier_toggle_sense,
+        )
+        .on_hover_cursor(if view.interaction_locked() {
+            CursorIcon::Default
+        } else {
+            CursorIcon::PointingHand
+        });
+    if tier_toggle_response.clicked() && !view.interaction_locked() {
+        actions.tier_sounds = Some(!view.tier_sounds);
+    }
+    paint_toggle(ui, tier_toggle_rect, view.tier_sounds_animation);
+    paint_focus(
+        ui,
+        tier_toggle_rect,
+        &tier_toggle_response,
+        Rounding::same(14.0),
+    );
+    let tier_label = "Activer les sons de passage de palier";
+    let tier_text_x = tier_toggle_rect.right() + 12.0;
+    let tier_text_width = (tier_sounds_rect.right() - tier_text_x).max(0.0);
+    let tier_font_size = fit_font_size_with_min(tier_text_width, 15.0, 10.0, |size| {
+        measure_text(ui, tier_label, size, 750, 0.0).x
+    });
+    paint_text(
+        ui,
+        Pos2::new(tier_text_x, tier_sounds_rect.center().y),
+        egui::Align2::LEFT_CENTER,
+        tier_label,
+        tier_font_size,
+        750,
+        TEXT,
+        0.0,
+    );
+
+    let separator_y = tier_sounds_rect.bottom() + 12.0;
     ui.painter().line_segment(
         [
             Pos2::new(body_x, separator_y),
@@ -3196,13 +3276,13 @@ mod tests {
     fn validated_dimensions_are_exact() {
         assert_eq!(NORMAL_SIZE, Vec2::new(360.0, 202.0));
         assert_eq!(COMPACT_SIZE, Vec2::new(250.0, 80.0));
-        assert_eq!(SETTINGS_SIZE, Vec2::new(360.0, 560.0));
+        assert_eq!(SETTINGS_SIZE, Vec2::new(360.0, 614.0));
         assert_eq!(SHADOW_MARGIN, 64.0);
         assert_eq!(with_shadow_margins(NORMAL_SIZE), Vec2::new(488.0, 330.0));
         assert_eq!(with_shadow_margins(COMPACT_SIZE), Vec2::new(378.0, 208.0));
         assert_eq!(
-            with_shadow_margins(Vec2::new(360.0, 762.0)),
-            Vec2::new(488.0, 890.0)
+            with_shadow_margins(Vec2::new(360.0, 816.0)),
+            Vec2::new(488.0, 944.0)
         );
         assert_eq!(GEAR_SIZE, 38.0);
         assert_eq!(OPEN_HERE_SIZE, Vec2::new(104.0, 32.0));
@@ -3266,16 +3346,16 @@ mod tests {
             );
         }
         let normal = Layout::compute(1.0, true);
-        assert_eq!(normal.viewport_size, Vec2::new(488.0, 890.0));
-        assert_eq!(normal.main_offset, Vec2::new(64.0, 624.0));
+        assert_eq!(normal.viewport_size, Vec2::new(488.0, 944.0));
+        assert_eq!(normal.main_offset, Vec2::new(64.0, 678.0));
         assert_eq!(normal.panel_offset, Vec2::new(64.0, 64.0));
     }
 
     #[test]
     fn compact_panel_overflows_fifty_five_pixels_on_each_side() {
         let layout = Layout::compute(0.0, true);
-        assert_eq!(layout.viewport_size, Vec2::new(488.0, 768.0));
-        assert_eq!(layout.main_offset, Vec2::new(119.0, 624.0));
+        assert_eq!(layout.viewport_size, Vec2::new(488.0, 822.0));
+        assert_eq!(layout.main_offset, Vec2::new(119.0, 678.0));
         assert_eq!(layout.panel_offset, Vec2::splat(SHADOW_MARGIN));
         assert_eq!(layout.main_offset.x - SHADOW_MARGIN, 55.0);
         assert_eq!(
@@ -3314,14 +3394,14 @@ mod tests {
     fn total_edit_stays_inside_the_validated_settings_panel() {
         let panel = Rect::from_min_size(Pos2::ZERO, SETTINGS_SIZE);
         let layout = total_edit_layout(panel);
-        assert_eq!(layout.label_y, 477.0);
-        assert_eq!(layout.input.min, Pos2::new(19.0, 496.0));
+        assert_eq!(layout.label_y, 531.0);
+        assert_eq!(layout.input.min, Pos2::new(19.0, 550.0));
         assert_eq!(layout.input.size(), Vec2::new(210.0, 34.0));
-        assert_eq!(layout.apply.min, Pos2::new(237.0, 496.0));
+        assert_eq!(layout.apply.min, Pos2::new(237.0, 550.0));
         assert_eq!(layout.apply.size(), Vec2::new(104.0, 34.0));
         assert_eq!(
             layout.message,
-            Rect::from_min_size(Pos2::new(19.0, 536.0), Vec2::new(322.0, 16.0))
+            Rect::from_min_size(Pos2::new(19.0, 590.0), Vec2::new(322.0, 16.0))
         );
         assert!(layout.input.bottom() <= layout.message.top());
         assert!(layout.message.bottom() <= panel.bottom() - 8.0);
