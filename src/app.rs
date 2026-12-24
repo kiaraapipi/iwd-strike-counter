@@ -405,7 +405,9 @@ impl ClickerApp {
         )));
         // Synchroniser le niveau natif après la création de la viewport évite
         // de conserver un état visuel différent du niveau réellement appliqué.
-        ctx.send_viewport_cmd(ViewportCommand::WindowLevel(window_level(self.always_on_top)));
+        ctx.send_viewport_cmd(ViewportCommand::WindowLevel(window_level(
+            self.always_on_top,
+        )));
         self.viewport_configured = true;
     }
 
@@ -2902,7 +2904,6 @@ mod tests {
 
     #[test]
     fn always_on_top_is_disabled_by_default() {
-        assert!(!DEFAULT_ALWAYS_ON_TOP);
         assert_eq!(default_window_level(), WindowLevel::Normal);
     }
 

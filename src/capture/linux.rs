@@ -31,7 +31,9 @@ pub fn spawn_capture(
     let paths = match event_paths(Path::new(INPUT_DIRECTORY)) {
         Ok(paths) => paths,
         Err(error) => {
-            status.errors.push(format!("Impossible de parcourir {INPUT_DIRECTORY} : {error}"));
+            status.errors.push(format!(
+                "Impossible de parcourir {INPUT_DIRECTORY} : {error}"
+            ));
             Vec::new()
         }
     };
