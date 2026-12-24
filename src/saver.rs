@@ -68,9 +68,7 @@ fn run<K: KeyStore>(
     loop {
         match commands.recv_timeout(interval) {
             Ok(SaveCommand::Reset) => reset(&storage, &shared, &events, &ctx),
-            Ok(SaveCommand::SetTotal(total)) => {
-                set_total(&storage, &shared, &events, &ctx, total)
-            }
+            Ok(SaveCommand::SetTotal(total)) => set_total(&storage, &shared, &events, &ctx, total),
             Ok(SaveCommand::Shutdown) => {
                 save_if_dirty(&storage, &shared, &events, &ctx);
                 break;

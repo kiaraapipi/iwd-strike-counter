@@ -473,13 +473,9 @@ mod tests {
             .join("iwd-total-edit-config-test")
             .to_string_lossy()
             .into_owned();
-        let config = Config::parse(strings(&[
-            "--allow-total-edit",
-            "--data-dir",
-            &disposable,
-        ]))
-        .unwrap()
-        .unwrap();
+        let config = Config::parse(strings(&["--allow-total-edit", "--data-dir", &disposable]))
+            .unwrap()
+            .unwrap();
         assert!(config.allow_total_edit);
         assert!(config.data_dir_explicit);
         assert_eq!(config.data_dir, PathBuf::from(disposable.as_str()));

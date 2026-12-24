@@ -360,9 +360,7 @@ impl ClickerApp {
     }
 
     fn capture_suspension_required(&self) -> bool {
-        self.confirming
-            || self.total_edit_in_flight
-            || (self.allow_total_edit && self.show_options)
+        self.confirming || self.total_edit_in_flight || (self.allow_total_edit && self.show_options)
     }
 
     fn apply_total_edit(&mut self) {
@@ -475,8 +473,7 @@ impl ClickerApp {
                         self.status = None;
                     }
                     Err(error) => {
-                        self.total_edit_error =
-                            Some(format!("Sauvegarde impossible : {error}"));
+                        self.total_edit_error = Some(format!("Sauvegarde impossible : {error}"));
                         self.total_edit_notice = None;
                     }
                 }
@@ -601,9 +598,7 @@ impl ClickerApp {
         if let Some(always_on_top) = actions.always_on_top {
             if !self.total_edit_in_flight {
                 self.always_on_top = always_on_top;
-                ctx.send_viewport_cmd(ViewportCommand::WindowLevel(window_level(
-                    always_on_top,
-                )));
+                ctx.send_viewport_cmd(ViewportCommand::WindowLevel(window_level(always_on_top)));
             }
         }
         if actions.toggle_cover && !self.confirming && !self.total_edit_in_flight {
@@ -1369,7 +1364,8 @@ fn show_settings_ui(
         ui.ctx()
             .output_mut(|output| output.cursor_icon = CursorIcon::Grab);
     }
-    actions.start_drag = drag_response.drag_started() && !view.native_wayland && !view.interaction_locked();
+    actions.start_drag =
+        drag_response.drag_started() && !view.native_wayland && !view.interaction_locked();
 
     let body_x = panel_rect.left() + 19.0;
     let body_width = panel_rect.width() - 38.0;
@@ -1568,14 +1564,13 @@ fn show_total_edit_ui(
     {
         actions.apply_total = true;
     }
-    paint_focus(
-        ui,
-        layout.input,
-        &input_response,
-        Rounding::same(9.0),
-    );
+    paint_focus(ui, layout.input, &input_response, Rounding::same(9.0));
 
-    let apply_sense = if in_flight { Sense::hover() } else { Sense::click() };
+    let apply_sense = if in_flight {
+        Sense::hover()
+    } else {
+        Sense::click()
+    };
     let apply_response = ui
         .interact(layout.apply, Id::new("v03_apply_total"), apply_sense)
         .on_hover_cursor(if in_flight {
@@ -1598,12 +1593,7 @@ fn show_total_edit_ui(
         text,
         800,
     );
-    paint_focus(
-        ui,
-        layout.apply,
-        &apply_response,
-        Rounding::same(10.0),
-    );
+    paint_focus(ui, layout.apply, &apply_response, Rounding::same(10.0));
 
     let (message, color) = if let Some(error) = error {
         (error, ERROR)
@@ -3170,10 +3160,7 @@ mod tests {
     fn total_edit_is_strict_and_covers_the_full_u64_range() {
         assert_eq!(parse_total_edit("0"), Ok(0));
         assert_eq!(parse_total_edit("000500"), Ok(500));
-        assert_eq!(
-            parse_total_edit("18446744073709551615"),
-            Ok(u64::MAX)
-        );
+        assert_eq!(parse_total_edit("18446744073709551615"), Ok(u64::MAX));
         for invalid in ["", "-1", "+1", " 1", "1 ", "1.0", "1_000", "１２"] {
             assert!(parse_total_edit(invalid).is_err(), "accepté : {invalid:?}");
         }
