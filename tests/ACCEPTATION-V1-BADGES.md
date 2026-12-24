@@ -8,7 +8,7 @@
 ## A. Contrôles automatisés et dimensions
 
 - [ ] `cargo fmt --all -- --check` réussit sur la tête exacte testée.
-- [ ] `cargo test --all-targets --locked` réussit, y compris les 19 seuils et le décodage des 38 PNG.
+- [ ] `cargo test --all-targets --locked` réussit, y compris les 19 seuils, la saisie stricte, `u64::MAX`, la persistance du total de test et le décodage des 38 PNG.
 - [ ] `cargo clippy --all-targets --locked -- -D warnings` réussit.
 - [ ] `cargo build --release --locked` réussit avec Rust stable et Rust 1.75.0.
 - [ ] Le ZIP de développement contient `DEV-BUILD.txt`, `SHA256SUMS.txt`, les licences et `tests/ACCEPTATION-V1-BADGES.md`, et son fichier `.zip.sha256` est vérifié.
@@ -18,7 +18,7 @@
 
 ## B. Palier 00 et progression
 
-Utiliser uniquement une sauvegarde jetable avec `--data-dir` et une méthode de préparation approuvée. Ne jamais modifier la sauvegarde réelle.
+Utiliser uniquement un dossier neuf et jetable avec `--data-dir`, de préférence préparé par le mode test ci-dessous. Ne jamais modifier la sauvegarde réelle ni en copier les fichiers dans le dossier de test.
 
 - [ ] Aux totaux **0 à 499**, aucun badge ni nom n’apparaît.
 - [ ] En Compact sous 500 clics, la disposition v0.3 du total et de la roue est conservée, sans espace réservé au badge.
@@ -52,7 +52,7 @@ Utiliser uniquement une sauvegarde jetable avec `--data-dir` et une méthode de 
 
 - [ ] Pour chaque ligne, le badge précédent est visible juste avant le seuil et le badge attendu apparaît exactement au seuil.
 - [ ] Le nom **Milamber** est bien associé au fichier `iWD_16_0400000_Evilsmile.png`.
-- [ ] Le total reste lisible après **1 000 000 clics** et ne déborde pas de sa zone.
+- [ ] Le total reste lisible après **1 000 000 clics** et jusqu’à **18 446 744 073 709 551 615** en mode test, sans déborder de sa zone en Compact ou en Normal.
 
 ## C. Compact
 
@@ -63,7 +63,7 @@ Utiliser uniquement une sauvegarde jetable avec `--data-dir` et une méthode de 
 - [ ] Les rangs Classiques sont intégrés sans halo ajouté.
 - [ ] Les rangs **12 à 18** produisent une lumière blanche diffuse qui illumine discrètement l’IHM sans masquer le total ou la roue.
 - [ ] Le rang **19** produit une lumière rose nettement plus forte, sans rendre le total illisible.
-- [ ] Les transitions Compact/Normal ne clippent pas durablement le badge et ne bloquent pas le comptage.
+- [ ] Les transitions Compact/Normal ne clippent pas durablement le badge et ne bloquent pas le comptage hors mode test.
 
 ## D. Normal
 
@@ -74,9 +74,33 @@ Utiliser uniquement une sauvegarde jetable avec `--data-dir` et une méthode de 
 - [ ] La signature, le total, `CLICS` et la roue restent lisibles.
 - [ ] Les halos Ultra Collector et Ultime sont comparés visuellement sur un GPU réel, en Compact et en Normal.
 - [ ] Les messages d’erreur restent lisibles ou accessibles par survol et ne chevauchent pas durablement le badge.
-- [ ] L’entrée animée de **360 ms** est observée à chaque nouveau palier, y compris avec la réduction système des animations activée.
+- [ ] L’entrée animée de **360 ms** est observée à chaque nouveau palier, y compris avec la réduction système des animations activée et lors d’un changement de total en mode test.
 
-## E. Sons et périmètre GitFlow
+## E. Mode test de préparation des totaux
+
+Depuis le dossier extrait, utiliser un dossier neuf avec la capture activée :
+
+```bash
+TEST_DIR="$(mktemp -d /tmp/iwd-badges-admin.XXXXXX)"
+./iwd-clicker-counter \
+  --window-backend x11 \
+  --data-dir "$TEST_DIR" \
+  --allow-total-edit
+```
+
+- [ ] Sans `--allow-total-edit`, le champ est absent et les clics pendant les Options sont toujours comptés. Avec l’option sans `--data-dir` explicite, ou avec le dossier par défaut, le lancement est refusé.
+- [ ] Le champ **Mode test** figure dans le bas libre des Options, sans déplacer les contrôles v0.3 ni changer les dimensions. Il est masqué pendant le couvercle et la confirmation du Reset, sans chevauchement.
+- [ ] Les saisies vide, `-1`, `+1`, avec espaces, lettres, séparateurs ou chiffres non ASCII sont refusées sans transformation silencieuse ni changement du total. `0`, les zéros non significatifs et `u64::MAX` sont acceptés ; `18446744073709551616` est refusé.
+- [ ] **Appliquer** et **Entrée** appliquent le total, l’affichent avec le badge du plus haut palier atteint et jouent son animation lors d’un changement de badge, sans animation des paliers intermédiaires.
+- [ ] Pendant la sauvegarde, Reset, changement de mode, couvercle et fermeture sont verrouillés, y compris depuis la roue principale. Le succès ou l’erreur reste dans le panneau, avec survol pour un message long.
+- [ ] En mode test, les clics pendant les Options ne sont pas comptés. Le clic de fermeture n’est pas compté non plus et la capture reprend après drainage des événements.
+- [ ] Après avoir saisi **499** et fermé les Options, un seul clic physique produit exactement **500**, avec le rang 01 et son animation.
+- [ ] Après application d’un total, fermeture puis relance avec le même `TEST_DIR`, le total et le badge persistent. Un nouveau dossier créé par `mktemp -d` repart de zéro.
+- [ ] À `u64::MAX`, le total reste dans sa zone et un clic supplémentaire signale la limite sans le modifier.
+- [ ] Hors mode test, la capture pendant les Options et la reprise après annulation ou Reset conservent leur comportement antérieur.
+- [ ] La sauvegarde réelle n’a pas été ouverte en écriture et aucun `counter.v1` ou `counter.v1.bak` réel n’a été copié. Le fait que `--data-dir` n’isole pas les entrées du trousseau système est consigné.
+
+## F. Sons et périmètre GitFlow
 
 - [ ] Il est consigné qu’**aucun déclencheur sonore n’est implémenté sur cette branche** et qu’aucun essai auditif n’est déclaré réussi.
 - [ ] `homm3-levelup.wav` et `softer-danger-alarm.mp3` ne sont pas ajoutés à `feature/badges`.

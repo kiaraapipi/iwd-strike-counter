@@ -162,6 +162,7 @@ struct InterfaceActions {
     request_reset: bool,
     cancel_reset: bool,
     confirm_reset: bool,
+    apply_total: bool,
 }
 
 impl InterfaceActions {
@@ -179,6 +180,7 @@ impl InterfaceActions {
         self.request_reset |= other.request_reset;
         self.cancel_reset |= other.cancel_reset;
         self.confirm_reset |= other.confirm_reset;
+        self.apply_total |= other.apply_total;
     }
 }
 
@@ -207,6 +209,21 @@ struct SettingsView {
     confirming: bool,
     pulse: f32,
     native_wayland: bool,
+    allow_total_edit: bool,
+    total_edit_in_flight: bool,
+}
+
+impl SettingsView {
+    fn interaction_locked(&self) -> bool {
+        self.confirming || self.total_edit_in_flight
+    }
+}
+
+struct TotalEditView<'a> {
+    value: &'a mut String,
+    error: Option<&'a str>,
+    notice: Option<&'a str>,
+    in_flight: bool,
 }
 
 pub struct ClickerApp {
@@ -243,6 +260,11 @@ pub struct ClickerApp {
     status: Option<String>,
     warning: Option<String>,
     renderer: Arc<Mutex<GlassRenderer>>,
+    allow_total_edit: bool,
+    total_edit_value: String,
+    total_edit_error: Option<String>,
+    total_edit_notice: Option<String>,
+    total_edit_in_flight: bool,
 }
 
 impl ClickerApp {
@@ -257,6 +279,7 @@ impl ClickerApp {
         native_wayland: bool,
         renderer: Arc<Mutex<GlassRenderer>>,
         badge_textures: BadgeTextures,
+        allow_total_edit: bool,
     ) -> Self {
         let command_tx = saver.sender();
         let total = lock_shared(&shared).counter.total();
@@ -307,6 +330,11 @@ impl ClickerApp {
             status: None,
             warning: startup_warning,
             renderer,
+            allow_total_edit,
+            total_edit_value: total.to_string(),
+            total_edit_error: None,
+            total_edit_notice: None,
+            total_edit_in_flight: false,
         }
     }
 
@@ -324,10 +352,47 @@ impl ClickerApp {
     fn close_options(&mut self) {
         self.clear_reset_flow();
         self.show_options = false;
+        if self.allow_total_edit {
+            self.total_edit_error = None;
+            self.total_edit_notice = None;
+            self.unsuspend_after_drain = true;
+        }
+    }
+
+    fn capture_suspension_required(&self) -> bool {
+        self.confirming
+            || self.total_edit_in_flight
+            || (self.allow_total_edit && self.show_options)
+    }
+
+    fn apply_total_edit(&mut self) {
+        if !self.allow_total_edit
+            || !self.show_options
+            || self.confirming
+            || self.total_edit_in_flight
+        {
+            return;
+        }
+        let total = match parse_total_edit(&self.total_edit_value) {
+            Ok(total) => total,
+            Err(error) => {
+                self.total_edit_error = Some(error.into());
+                self.total_edit_notice = None;
+                return;
+            }
+        };
+        self.suspend_capture();
+        self.total_edit_in_flight = true;
+        self.total_edit_error = None;
+        self.total_edit_notice = None;
+        if let Err(error) = self.command_tx.send(SaveCommand::SetTotal(total)) {
+            self.total_edit_in_flight = false;
+            self.total_edit_error = Some(format!("Application impossible : {error}"));
+        }
     }
 
     fn enter_confirmation(&mut self) {
-        if !self.cover_open || self.confirming {
+        if !self.cover_open || self.confirming || self.total_edit_in_flight {
             return;
         }
         self.suspend_capture();
@@ -398,6 +463,27 @@ impl ClickerApp {
                     }
                 }
             }
+            AppEvent::TotalSetFinished(result) => {
+                self.total_edit_in_flight = false;
+                match result {
+                    Ok(()) => {
+                        self.sync_total_from_shared();
+                        self.total_edit_value = self.total.to_string();
+                        self.total_edit_error = None;
+                        self.total_edit_notice =
+                            Some("Total appliqué et sauvegardé dans le dossier de test.".into());
+                        self.status = None;
+                    }
+                    Err(error) => {
+                        self.total_edit_error =
+                            Some(format!("Sauvegarde impossible : {error}"));
+                        self.total_edit_notice = None;
+                    }
+                }
+                if !self.show_options {
+                    self.unsuspend_after_drain = true;
+                }
+            }
         }
     }
 
@@ -412,7 +498,7 @@ impl ClickerApp {
                 }
             }
         }
-        if self.unsuspend_after_drain {
+        if self.unsuspend_after_drain && !self.capture_suspension_required() {
             self.ignore_clicks = false;
             self.unsuspend_after_drain = false;
             self.capture_ignore.store(false, Ordering::SeqCst);
@@ -488,31 +574,42 @@ impl ClickerApp {
         if actions.start_drag && !self.native_wayland {
             ctx.send_viewport_cmd(ViewportCommand::StartDrag);
         }
-        if actions.toggle_options {
+        if actions.toggle_options && !self.total_edit_in_flight {
             if self.show_options {
                 self.close_options();
             } else {
                 self.clear_reset_flow();
                 self.show_options = true;
+                if self.allow_total_edit {
+                    // Le clic sur la roue est synchronisé avant de figer le champ.
+                    self.suspend_capture();
+                    self.total_edit_value = self.total.to_string();
+                    self.total_edit_error = None;
+                    self.total_edit_notice = None;
+                }
             }
         }
-        if actions.close_options {
+        if actions.close_options && !self.total_edit_in_flight {
             self.close_options();
         }
         if let Some(mode) = actions.mode {
-            if mode != self.mode {
+            if mode != self.mode && !self.total_edit_in_flight {
                 self.clear_reset_flow();
                 self.mode = mode;
             }
         }
         if let Some(always_on_top) = actions.always_on_top {
-            self.always_on_top = always_on_top;
-            ctx.send_viewport_cmd(ViewportCommand::WindowLevel(window_level(always_on_top)));
+            if !self.total_edit_in_flight {
+                self.always_on_top = always_on_top;
+                ctx.send_viewport_cmd(ViewportCommand::WindowLevel(window_level(
+                    always_on_top,
+                )));
+            }
         }
-        if actions.toggle_cover && !self.confirming {
+        if actions.toggle_cover && !self.confirming && !self.total_edit_in_flight {
             self.cover_open = !self.cover_open;
         }
-        if actions.request_reset {
+        if actions.request_reset && !self.total_edit_in_flight {
             self.enter_confirmation();
             if self.confirming {
                 ctx.memory_mut(|memory| {
@@ -520,11 +617,14 @@ impl ClickerApp {
                 });
             }
         }
-        if actions.cancel_reset && !self.reset_in_flight {
+        if actions.cancel_reset && !self.reset_in_flight && !self.total_edit_in_flight {
             self.clear_reset_flow();
         }
-        if actions.confirm_reset && !self.reset_in_flight {
+        if actions.confirm_reset && !self.reset_in_flight && !self.total_edit_in_flight {
             self.confirm_reset();
+        }
+        if actions.apply_total {
+            self.apply_total_edit();
         }
     }
 
@@ -566,9 +666,14 @@ impl ClickerApp {
             confirming: self.confirming,
             pulse,
             native_wayland: self.native_wayland,
+            allow_total_edit: self.allow_total_edit,
+            total_edit_in_flight: self.total_edit_in_flight,
         };
         let mut confirmation_value = self.confirmation_value.clone();
         let confirmation_error = self.confirmation_error.clone();
+        let mut total_edit_value = self.total_edit_value.clone();
+        let total_edit_error = self.total_edit_error.clone();
+        let total_edit_notice = self.total_edit_notice.clone();
         let mut actions = InterfaceActions::default();
 
         egui::CentralPanel::default()
@@ -583,6 +688,24 @@ impl ClickerApp {
                         })
                         .inner;
                     actions.merge(settings_actions);
+                    if settings_view.allow_total_edit && !self.confirming && !self.cover_open {
+                        let total_edit_actions = ui
+                            .scope(|ui| {
+                                ui.set_opacity(options_animation.clamp(0.0, 1.0));
+                                show_total_edit_ui(
+                                    ui,
+                                    panel_rect,
+                                    TotalEditView {
+                                        value: &mut total_edit_value,
+                                        error: total_edit_error.as_deref(),
+                                        notice: total_edit_notice.as_deref(),
+                                        in_flight: self.total_edit_in_flight,
+                                    },
+                                )
+                            })
+                            .inner;
+                        actions.merge(total_edit_actions);
+                    }
                 }
                 let main_actions = show_main_ui(ui, main_rect, main_view);
                 actions.merge(main_actions);
@@ -599,12 +722,21 @@ impl ClickerApp {
                 }
             });
 
+        if total_edit_value != self.total_edit_value {
+            self.total_edit_error = None;
+            self.total_edit_notice = None;
+        }
+        self.total_edit_value = total_edit_value;
         let filtered_value = sanitize_confirmation_value(&confirmation_value);
         if filtered_value != self.confirmation_value {
             self.confirmation_error = None;
         }
         self.confirmation_value = filtered_value;
         self.apply_actions(ctx, actions);
+        if self.unsuspend_after_drain && !self.capture_suspension_required() {
+            // La reprise attend le prochain drainage, jamais le clic de fermeture.
+            ctx.request_repaint();
+        }
     }
 }
 
@@ -1207,19 +1339,19 @@ fn show_settings_ui(
         Pos2::new(header_rect.right() - 14.0 - 16.0, header_rect.center().y),
         Vec2::splat(32.0),
     );
-    let close_sense = if view.confirming {
+    let close_sense = if view.interaction_locked() {
         Sense::hover()
     } else {
         Sense::click()
     };
     let close_response = ui
         .interact(close_rect, Id::new("v03_close_settings"), close_sense)
-        .on_hover_cursor(if view.confirming {
+        .on_hover_cursor(if view.interaction_locked() {
             CursorIcon::Default
         } else {
             CursorIcon::PointingHand
         });
-    actions.close_options = close_response.clicked() && !view.confirming;
+    actions.close_options = close_response.clicked() && !view.interaction_locked();
     paint_close_icon(ui, close_rect, MUTED);
     paint_focus(ui, close_rect, &close_response, Rounding::same(8.0));
 
@@ -1227,17 +1359,17 @@ fn show_settings_ui(
         header_rect.min,
         Pos2::new(close_rect.left() - 8.0, header_rect.bottom()),
     );
-    let drag_sense = if view.native_wayland || view.confirming {
+    let drag_sense = if view.native_wayland || view.interaction_locked() {
         Sense::hover()
     } else {
         Sense::drag()
     };
     let drag_response = ui.interact(drag_rect, Id::new("v03_settings_drag"), drag_sense);
-    if drag_response.hovered() && !view.native_wayland && !view.confirming {
+    if drag_response.hovered() && !view.native_wayland && !view.interaction_locked() {
         ui.ctx()
             .output_mut(|output| output.cursor_icon = CursorIcon::Grab);
     }
-    actions.start_drag = drag_response.drag_started() && !view.native_wayland && !view.confirming;
+    actions.start_drag = drag_response.drag_started() && !view.native_wayland && !view.interaction_locked();
 
     let body_x = panel_rect.left() + 19.0;
     let body_width = panel_rect.width() - 38.0;
@@ -1259,7 +1391,7 @@ fn show_settings_ui(
         Pos2::new(always_rect.right() - 24.0, always_rect.center().y),
         Vec2::new(48.0, 28.0),
     );
-    let toggle_sense = if view.confirming {
+    let toggle_sense = if view.interaction_locked() {
         Sense::hover()
     } else {
         Sense::click()
@@ -1270,12 +1402,12 @@ fn show_settings_ui(
             Id::new("v03_always_on_top_switch"),
             toggle_sense,
         )
-        .on_hover_cursor(if view.confirming {
+        .on_hover_cursor(if view.interaction_locked() {
             CursorIcon::Default
         } else {
             CursorIcon::PointingHand
         });
-    if toggle_response.clicked() && !view.confirming {
+    if toggle_response.clicked() && !view.interaction_locked() {
         actions.always_on_top = Some(!view.always_on_top);
     }
     paint_toggle(ui, toggle_rect, view.toggle_animation);
@@ -1348,6 +1480,159 @@ fn show_settings_ui(
     actions
 }
 
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct TotalEditLayout {
+    label_y: f32,
+    input: Rect,
+    apply: Rect,
+    message: Rect,
+}
+
+fn total_edit_layout(panel_rect: Rect) -> TotalEditLayout {
+    let body_x = panel_rect.left() + 19.0;
+    let body_width = panel_rect.width() - 38.0;
+    let message = Rect::from_min_size(
+        Pos2::new(body_x, panel_rect.bottom() - 24.0),
+        Vec2::new(body_width, 16.0),
+    );
+    let row_y = message.top() - 6.0 - 34.0;
+    let gap = 8.0;
+    let apply_width = OPEN_HERE_SIZE.x;
+    let input = Rect::from_min_size(
+        Pos2::new(body_x, row_y),
+        Vec2::new((body_width - gap - apply_width).max(0.0), 34.0),
+    );
+    let apply = Rect::from_min_size(
+        Pos2::new(input.right() + gap, row_y),
+        Vec2::new(apply_width, 34.0),
+    );
+    TotalEditLayout {
+        label_y: row_y - 19.0,
+        input,
+        apply,
+        message,
+    }
+}
+
+fn show_total_edit_ui(
+    ui: &mut egui::Ui,
+    panel_rect: Rect,
+    view: TotalEditView<'_>,
+) -> InterfaceActions {
+    let TotalEditView {
+        value,
+        error,
+        notice,
+        in_flight,
+    } = view;
+    let mut actions = InterfaceActions::default();
+    let layout = total_edit_layout(panel_rect);
+    ui.set_clip_rect(panel_rect);
+    paint_text(
+        ui,
+        Pos2::new(layout.input.left(), layout.label_y),
+        egui::Align2::LEFT_TOP,
+        "Mode test : total de clics, dossier jetable",
+        11.0,
+        750,
+        MUTED,
+        0.0,
+    );
+
+    let input_border = if error.is_some() { RED_BRIGHT } else { BLUE };
+    ui.painter().rect(
+        layout.input,
+        Rounding::same(9.0),
+        alpha(INK, 0xcc),
+        Stroke::new(1.0_f32, input_border),
+    );
+    let input_inner = layout.input.shrink2(Vec2::new(10.0, 2.0));
+    let input_response = ui
+        .add_enabled_ui(!in_flight, |ui| {
+            ui.put(
+                input_inner,
+                egui::TextEdit::singleline(value)
+                    .id(Id::new("v03_total_edit_input"))
+                    .font(font(14.0, 750))
+                    .text_color(WHITE)
+                    .horizontal_align(egui::Align::Center)
+                    .frame(false)
+                    .hint_text("0")
+                    .desired_width(input_inner.width()),
+            )
+        })
+        .inner;
+    if !in_flight
+        && input_response.has_focus()
+        && ui.input(|input| input.key_pressed(egui::Key::Enter))
+    {
+        actions.apply_total = true;
+    }
+    paint_focus(
+        ui,
+        layout.input,
+        &input_response,
+        Rounding::same(9.0),
+    );
+
+    let apply_sense = if in_flight { Sense::hover() } else { Sense::click() };
+    let apply_response = ui
+        .interact(layout.apply, Id::new("v03_apply_total"), apply_sense)
+        .on_hover_cursor(if in_flight {
+            CursorIcon::NotAllowed
+        } else {
+            CursorIcon::PointingHand
+        });
+    actions.apply_total |= apply_response.clicked() && !in_flight;
+    let (fill, border, text) = if in_flight {
+        (TOGGLE_OFF, BORDER, MUTED)
+    } else {
+        (alpha(BLUE, 0x38), BLUE, WHITE)
+    };
+    paint_action_button(
+        ui,
+        layout.apply,
+        if in_flight { "…" } else { "Appliquer" },
+        fill,
+        border,
+        text,
+        800,
+    );
+    paint_focus(
+        ui,
+        layout.apply,
+        &apply_response,
+        Rounding::same(10.0),
+    );
+
+    let (message, color) = if let Some(error) = error {
+        (error, ERROR)
+    } else if let Some(notice) = notice {
+        (notice, BLUE)
+    } else if in_flight {
+        ("Sauvegarde dans le dossier de test…", MUTED)
+    } else {
+        ("Chiffres uniquement ; Entrée pour appliquer.", MUTED)
+    };
+    paint_text(
+        ui,
+        layout.message.min,
+        egui::Align2::LEFT_TOP,
+        &shorten(message, 52),
+        11.0,
+        400,
+        color,
+        0.0,
+    );
+    ui.interact(
+        layout.message,
+        Id::new("v03_total_edit_message"),
+        Sense::hover(),
+    )
+    .on_hover_text(message);
+    actions
+}
+
 fn show_mode_switch(
     ui: &mut egui::Ui,
     rect: Rect,
@@ -1374,19 +1659,19 @@ fn show_mode_switch(
             ),
             Vec2::new(button_width, inner.height()),
         );
-        let sense = if view.confirming {
+        let sense = if view.interaction_locked() {
             Sense::hover()
         } else {
             Sense::click()
         };
         let response = ui
             .interact(button_rect, Id::new(("v03_mode", index)), sense)
-            .on_hover_cursor(if view.confirming {
+            .on_hover_cursor(if view.interaction_locked() {
                 CursorIcon::Default
             } else {
                 CursorIcon::PointingHand
             });
-        if response.clicked() && !view.confirming {
+        if response.clicked() && !view.interaction_locked() {
             actions.mode = Some(mode);
         }
         let active = view.mode == mode;
@@ -1428,7 +1713,7 @@ fn show_reset_assembly(
 ) {
     let stage_rect = Rect::from_min_size(Pos2::new(body_x, stage_y), Vec2::new(body_width, 74.0));
     let cover_rect = stage_rect.expand(10.0);
-    let reset_enabled = view.cover_open && !view.confirming;
+    let reset_enabled = view.cover_open && !view.interaction_locked();
     let reset_sense = if reset_enabled {
         Sense::click()
     } else {
@@ -1594,22 +1879,22 @@ fn show_reset_assembly(
         ),
         OPEN_HERE_SIZE,
     );
-    let button_sense = if view.confirming {
+    let button_sense = if view.interaction_locked() {
         Sense::hover()
     } else {
         Sense::click()
     };
     let button_response = ui
         .interact(button_rect, Id::new("v03_open_here"), button_sense)
-        .on_hover_cursor(if view.confirming {
+        .on_hover_cursor(if view.interaction_locked() {
             CursorIcon::Default
         } else {
             CursorIcon::PointingHand
         });
-    if button_response.clicked() && !view.confirming {
+    if button_response.clicked() && !view.interaction_locked() {
         actions.toggle_cover = true;
     }
-    let button_opacity = if view.confirming { 0.72 } else { 1.0 };
+    let button_opacity = if view.interaction_locked() { 0.72 } else { 1.0 };
     let button_rect_painted =
         button_rect.translate(Vec2::new(0.0, if view.cover_open { 3.0 } else { 0.0 }));
     paint_control_shadow(
@@ -2407,16 +2692,37 @@ fn confirmation_matches(value: &str, total: u64) -> bool {
     !value.is_empty() && value.parse::<u64>() == Ok(total)
 }
 
+fn parse_total_edit(value: &str) -> Result<u64, &'static str> {
+    if value.is_empty() {
+        return Err("Saisis un total avant d’appliquer.");
+    }
+    if !value.bytes().all(|byte| byte.is_ascii_digit()) {
+        return Err("Chiffres ASCII uniquement, sans espace ni signe.");
+    }
+    value
+        .parse::<u64>()
+        .map_err(|_| "Total trop grand ; maximum : 18446744073709551615.")
+}
+
 fn fitted_font_size(ui: &egui::Ui, text: &str, max_width: f32, preferred_size: f32) -> f32 {
-    fit_font_size(max_width, preferred_size, |size| {
+    fit_font_size_with_min(max_width, preferred_size, 6.0, |size| {
         measure_text(ui, text, size, 900, -0.045).x
     })
 }
 
 fn fit_font_size(max_width: f32, preferred_size: f32, width_at_size: impl Fn(f32) -> f32) -> f32 {
+    fit_font_size_with_min(max_width, preferred_size, 12.0, width_at_size)
+}
+
+fn fit_font_size_with_min(
+    max_width: f32,
+    preferred_size: f32,
+    minimum_size: f32,
+    width_at_size: impl Fn(f32) -> f32,
+) -> f32 {
     let mut size = preferred_size;
-    while size > 12.0 && width_at_size(size) > max_width {
-        size = (size - 1.0).max(12.0);
+    while size > minimum_size && width_at_size(size) > max_width {
+        size = (size - 1.0).max(minimum_size);
     }
     size
 }
@@ -2854,6 +3160,42 @@ mod tests {
         assert_eq!(fit_font_size(100.0, 44.0, |size| size * 2.0), 44.0);
         assert_eq!(fit_font_size(100.0, 44.0, |size| size * 4.0), 25.0);
         assert_eq!(fit_font_size(10.0, 44.0, |size| size * 4.0), 12.0);
+        assert_eq!(
+            fit_font_size_with_min(10.0, 44.0, 6.0, |size| size * 4.0),
+            6.0
+        );
+    }
+
+    #[test]
+    fn total_edit_is_strict_and_covers_the_full_u64_range() {
+        assert_eq!(parse_total_edit("0"), Ok(0));
+        assert_eq!(parse_total_edit("000500"), Ok(500));
+        assert_eq!(
+            parse_total_edit("18446744073709551615"),
+            Ok(u64::MAX)
+        );
+        for invalid in ["", "-1", "+1", " 1", "1 ", "1.0", "1_000", "１２"] {
+            assert!(parse_total_edit(invalid).is_err(), "accepté : {invalid:?}");
+        }
+        assert!(parse_total_edit("18446744073709551616").is_err());
+        assert!(parse_total_edit("999999999999999999999999").is_err());
+    }
+
+    #[test]
+    fn total_edit_stays_inside_the_validated_settings_panel() {
+        let panel = Rect::from_min_size(Pos2::ZERO, SETTINGS_SIZE);
+        let layout = total_edit_layout(panel);
+        assert_eq!(layout.label_y, 477.0);
+        assert_eq!(layout.input.min, Pos2::new(19.0, 496.0));
+        assert_eq!(layout.input.size(), Vec2::new(210.0, 34.0));
+        assert_eq!(layout.apply.min, Pos2::new(237.0, 496.0));
+        assert_eq!(layout.apply.size(), Vec2::new(104.0, 34.0));
+        assert_eq!(
+            layout.message,
+            Rect::from_min_size(Pos2::new(19.0, 536.0), Vec2::new(322.0, 16.0))
+        );
+        assert!(layout.input.bottom() <= layout.message.top());
+        assert!(layout.message.bottom() <= panel.bottom() - 8.0);
     }
 
     #[test]
@@ -2956,6 +3298,34 @@ mod tests {
                     clicks_painted.bottom() <= counter.bottom() + 0.01,
                     "CLICS trop bas : {clicks_painted:?} dans {counter:?}"
                 );
+            });
+        });
+    }
+
+    #[test]
+    fn maximum_total_fits_every_counter_with_real_lato_metrics() {
+        let ctx = egui::Context::default();
+        crate::fonts::install(&ctx);
+        let input = egui::RawInput {
+            screen_rect: Some(Rect::from_min_size(Pos2::ZERO, Vec2::new(480.0, 320.0))),
+            ..Default::default()
+        };
+        let _ = ctx.run(input, |ctx| {
+            egui::CentralPanel::default().show(ctx, |ui| {
+                let formatted = format_total(u64::MAX);
+                for (width, preferred) in [
+                    (COMPACT_TEXT_WIDTH, 44.0),
+                    (COMPACT_BADGE_TEXT_WIDTH, 44.0),
+                    (NORMAL_SIZE.x - 50.0, 52.0),
+                    (NORMAL_SIZE.x - 50.0, NORMAL_BADGE_TOTAL_FONT_SIZE),
+                ] {
+                    let font_size = fitted_font_size(ui, &formatted, width, preferred);
+                    let measured = measure_text(ui, &formatted, font_size, 900, -0.045);
+                    assert!(
+                        measured.x <= width + 0.01,
+                        "Total maximal trop large : {measured:?} pour {width}px à {font_size}px"
+                    );
+                }
             });
         });
     }

@@ -298,6 +298,13 @@ impl SharedState {
         self.sequence = snapshot.sequence;
         self.dirty = false;
     }
+
+    pub fn apply_total(&mut self, snapshot: Snapshot) {
+        debug_assert_eq!(self.epoch, snapshot.epoch);
+        self.counter = Counter::new(snapshot.total);
+        self.sequence = snapshot.sequence;
+        self.dirty = false;
+    }
 }
 
 #[cfg(test)]
@@ -420,6 +427,28 @@ mod tests {
             }
         );
         assert!(!state.dirty);
+    }
+
+    #[test]
+    fn applying_a_total_replaces_unsaved_clicks_and_clears_dirty() {
+        let mut state = SharedState::new(Snapshot {
+            epoch: 7,
+            sequence: 3,
+            total: 10,
+        });
+        state.counter.register_click().unwrap();
+        state.dirty = true;
+        let applied = Snapshot {
+            epoch: 7,
+            sequence: 4,
+            total: 499,
+        };
+        state.apply_total(applied);
+        assert_eq!(state.counter.total(), 499);
+        assert_eq!(state.epoch, 7);
+        assert_eq!(state.sequence, 4);
+        assert!(!state.dirty);
+        assert_eq!(state.next_snapshot().unwrap(), None);
     }
 
     #[test]

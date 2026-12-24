@@ -84,6 +84,9 @@ mkdir -p "$metadata_dir"
 "$binary" --help | tee "$metadata_dir/help.txt"
 grep -F "iWD Strike Counter ${version}" "$metadata_dir/help.txt"
 grep -F "300, 5 min" "$metadata_dir/help.txt"
+if [[ -f tests/ACCEPTATION-V1-BADGES.md ]]; then
+  grep -F -- "--allow-total-edit" "$metadata_dir/help.txt"
+fi
 
 os_pretty=$(source /etc/os-release && printf '%s' "$PRETTY_NAME")
 {
@@ -99,14 +102,20 @@ os_pretty=$(source /etc/os-release && printf '%s' "$PRETTY_NAME")
   printf 'Elle ne constitue ni une release, ni une validation de release/0.3.\n'
   printf 'La compilation ne prouve ni la compatibilité du GPU, ni la fidélité visuelle,\n'
   printf 'ni la transparence, ni la capture, ni le positionnement, ni les ressources.\n\n'
-  printf 'Premier essai conseillé après extraction :\n'
+  printf 'Premier essai conseillé après extraction, avec un dossier jetable neuf :\n'
   printf '  chmod +x iwd-clicker-counter\n'
-  printf '  ./iwd-clicker-counter --window-backend x11 --no-capture\n\n'
+  printf '  TEST_DIR="$(mktemp -d /tmp/iwd-clicker-smoke.XXXXXX)"\n'
+  printf '  ./iwd-clicker-counter --window-backend x11 --no-capture --data-dir "$TEST_DIR"\n\n'
   printf 'Sur une session Wayland, x11 utilise le chemin XWayland lorsqu’il est disponible.\n'
   printf 'Le mode --no-capture ne compte pas les clics. Pour le test de capture, suivre\n'
   printf 'tests/ACCEPTATION-LINUX.md et installer la règle udev seulement si nécessaire.\n'
   if [[ -f tests/ACCEPTATION-V1-BADGES.md ]]; then
     printf 'Pour les badges V1, suivre aussi tests/ACCEPTATION-V1-BADGES.md.\n'
+    printf 'Mode test des totaux, avec capture et dossier neuf :\n'
+    printf '  TEST_DIR="$(mktemp -d /tmp/iwd-badges-admin.XXXXXX)"\n'
+    printf '  ./iwd-clicker-counter --window-backend x11 --data-dir "$TEST_DIR" --allow-total-edit\n'
+    printf 'Saisir le total dans Options, puis fermer les Options pour compter les clics.\n'
+    printf 'Conserver TEST_DIR pour le test de persistance. Ne jamais copier la sauvegarde réelle.\n'
   fi
   printf '%s\n' '--data-dir isole les fichiers, pas les entrées du trousseau système.'
   printf '\nDépendances dynamiques relevées dans le conteneur de construction :\n'

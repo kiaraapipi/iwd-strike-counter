@@ -22,7 +22,8 @@ use saver::spawn_saver;
 use std::{
     env,
     error::Error,
-    path::PathBuf,
+    fs,
+    path::{Component, Path, PathBuf},
     sync::{atomic::AtomicBool, mpsc::channel, Arc, Mutex},
     time::Duration,
 };
@@ -31,6 +32,8 @@ use storage::Storage;
 #[derive(Debug)]
 struct Config {
     data_dir: PathBuf,
+    data_dir_explicit: bool,
+    allow_total_edit: bool,
     save_interval: Duration,
     capture_enabled: bool,
     #[cfg(target_os = "linux")]
@@ -41,6 +44,8 @@ impl Default for Config {
     fn default() -> Self {
         Self {
             data_dir: default_data_dir(),
+            data_dir_explicit: false,
+            allow_total_edit: false,
             save_interval: Duration::from_secs(300),
             capture_enabled: true,
             #[cfg(target_os = "linux")]
@@ -67,11 +72,13 @@ impl Config {
                     config.window_backend = WindowBackend::parse(&value)?;
                 }
                 "--no-capture" => config.capture_enabled = false,
+                "--allow-total-edit" => config.allow_total_edit = true,
                 "--data-dir" => {
                     let value = args
                         .next()
                         .ok_or_else(|| "--data-dir attend un chemin".to_string())?;
                     config.data_dir = PathBuf::from(value);
+                    config.data_dir_explicit = true;
                 }
                 "--save-interval-secs" => {
                     let value = args.next().ok_or_else(|| {
@@ -88,8 +95,50 @@ impl Config {
                 _ => return Err(format!("Option inconnue : {argument}")),
             }
         }
+        if config.allow_total_edit {
+            if !config.data_dir_explicit {
+                return Err(
+                    "--allow-total-edit exige un --data-dir explicite vers un dossier jetable"
+                        .into(),
+                );
+            }
+            if paths_refer_to_same_location(&config.data_dir, &default_data_dir()) {
+                return Err(
+                    "--allow-total-edit refuse le dossier de sauvegarde réel ; choisis un dossier jetable avec --data-dir"
+                        .into(),
+                );
+            }
+        }
         Ok(Some(config))
     }
+}
+
+fn paths_refer_to_same_location(first: &Path, second: &Path) -> bool {
+    match (fs::canonicalize(first), fs::canonicalize(second)) {
+        (Ok(first), Ok(second)) => first == second,
+        _ => absolute_normalized(first) == absolute_normalized(second),
+    }
+}
+
+fn absolute_normalized(path: &Path) -> PathBuf {
+    let absolute = if path.is_absolute() {
+        path.to_path_buf()
+    } else {
+        env::current_dir()
+            .unwrap_or_else(|_| PathBuf::from("."))
+            .join(path)
+    };
+    let mut normalized = PathBuf::new();
+    for component in absolute.components() {
+        match component {
+            Component::CurDir => {}
+            Component::ParentDir => {
+                normalized.pop();
+            }
+            _ => normalized.push(component.as_os_str()),
+        }
+    }
+    normalized
 }
 
 #[cfg(target_os = "linux")]
@@ -199,6 +248,7 @@ fn run() -> Result<(), Box<dyn Error>> {
         eprintln!("iWD Strike Counter : {warning}");
     }
 
+    let allow_total_edit = config.allow_total_edit;
     let storage = Storage::new(config.data_dir, SystemKeyStore);
     let loaded = storage.load_or_create()?;
     let startup_warning = loaded.warning;
@@ -296,6 +346,7 @@ fn run() -> Result<(), Box<dyn Error>> {
                 native_wayland,
                 renderer,
                 badge_textures,
+                allow_total_edit,
             )) as Box<dyn eframe::App>
         }),
     )?;
@@ -358,7 +409,11 @@ fn print_help() {
            --data-dir CHEMIN          Dossier de sauvegarde de test\n\
            --save-interval-secs N     Sauvegarde groupée, de 1 à 3600 s (défaut : 300, 5 min)\n\
            --no-capture               Interface sans capture native\n\
+           --allow-total-edit         Saisie du total dans Options, avec --data-dir jetable\n\
            -h, --help                 Affiche cette aide\n\n\
+         Mode test : utiliser un dossier neuf, jamais une copie de la sauvegarde réelle.\n\
+         La capture est suspendue pendant les Options en mode test.\n\
+         --data-dir isole les fichiers, pas les entrées du trousseau système.\n\n\
          Zones utiles : Normal 360 × 202 ; Compact 250 × 80 ; Paramètres 360 × 560.\n\
          Marges transparentes : 64 px par côté pour les ombres externes.\n\
          Viewports natives : Normal 488 × 330 ; Compact 378 × 208.\n\
@@ -390,6 +445,8 @@ mod tests {
         let config = Config::parse(Vec::new()).unwrap().unwrap();
         assert_eq!(config.save_interval, Duration::from_secs(300));
         assert!(config.capture_enabled);
+        assert!(!config.data_dir_explicit);
+        assert!(!config.allow_total_edit);
     }
 
     #[test]
@@ -406,6 +463,45 @@ mod tests {
         assert_eq!(config.data_dir, PathBuf::from("/tmp/iwd-test"));
         assert_eq!(config.save_interval, Duration::from_secs(10));
         assert!(!config.capture_enabled);
+    }
+
+    #[test]
+    fn total_edit_requires_an_explicit_directory_other_than_the_real_one() {
+        assert!(Config::parse(strings(&["--allow-total-edit"])).is_err());
+
+        let disposable = env::temp_dir()
+            .join("iwd-total-edit-config-test")
+            .to_string_lossy()
+            .into_owned();
+        let config = Config::parse(strings(&[
+            "--allow-total-edit",
+            "--data-dir",
+            &disposable,
+        ]))
+        .unwrap()
+        .unwrap();
+        assert!(config.allow_total_edit);
+        assert!(config.data_dir_explicit);
+        assert_eq!(config.data_dir, PathBuf::from(disposable.as_str()));
+
+        let default = default_data_dir();
+        let default_argument = default.to_string_lossy().into_owned();
+        assert!(Config::parse(strings(&[
+            "--allow-total-edit",
+            "--data-dir",
+            &default_argument,
+        ]))
+        .is_err());
+        let alias = default
+            .join("..")
+            .join(default.file_name().expect("dossier par défaut nommé"));
+        let alias_argument = alias.to_string_lossy().into_owned();
+        assert!(Config::parse(strings(&[
+            "--allow-total-edit",
+            "--data-dir",
+            &alias_argument,
+        ]))
+        .is_err());
     }
 
     #[test]

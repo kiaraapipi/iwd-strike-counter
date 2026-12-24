@@ -4,6 +4,8 @@
 
 Cette branche ajoute les **19 badges débloqués par paliers de clics**, avec les PNG **64 × 64** en Compact et **128 × 128** en Normal. Le palier 00 sous **500 clics** n’a aucun badge. Les rangs 12 à 18 ont un halo blanc diffus et le rang 19 un halo rose plus intense. Les dimensions validées de la v0.3 sont conservées.
 
+Un **mode test de préparation des totaux** permet de saisir directement un total dans Options pour essayer les badges et leur animation. Il est activé uniquement par `--allow-total-edit` avec un `--data-dir` explicite vers un dossier neuf et jetable. La capture y est suspendue pendant les Options ; hors mode test, le comportement de comptage reste inchangé.
+
 Le code et les tests unitaires ne constituent pas une validation interactive. La branche ne doit pas être fusionnée dans `develop` avant les essais et le feu vert explicite de l’utilisateur. Aucun déclencheur sonore n’est ajouté ici. Après validation et fusion des badges, `feature/soundDesign` sera rebasée sur le nouveau `develop` avant l’implémentation des sons.
 
 Les ressources sont documentées dans [assets/visuals/README.md](assets/visuals/README.md) et le protocole dédié dans [tests/ACCEPTATION-V1-BADGES.md](tests/ACCEPTATION-V1-BADGES.md). Les sections qui mentionnent `release/0.3` ci-dessous décrivent la **base historique**, pas une release en cours de création sur cette branche.
@@ -33,7 +35,7 @@ La CI publie des ZIP de release uniquement pour une PR dont la branche source co
 Les éléments suivants sont implémentés et couverts par des tests unitaires lorsque cela est possible. **Leur présence dans le code ne constitue pas une validation interactive.**
 
 - Capture Linux `evdev` en lecture passive et capture Windows `WH_MOUSE_LL`, avec un total commun pour les boutons gauche et droit. Sous Linux, les nœuds déclarant `BTN_LEFT` ou `BTN_RIGHT` sont capturés même sans axes de déplacement sur le même nœud ; les ouvertures refusées et les captures actives sont journalisées pour distinguer défaut applicatif et permissions.
-- Comptage dans les threads de capture, indépendant de la boucle graphique. Le comptage continue pendant les Options et les changements de mode.
+- Comptage dans les threads de capture, indépendant de la boucle graphique. Hors mode test, le comptage continue pendant les Options et les changements de mode. En mode test, la capture est suspendue tant que les Options restent ouvertes, puis reprise après drainage des événements à leur fermeture.
 - Double-clic compté comme deux appuis. Les clics injectés Windows sont filtrés par les indicateurs du hook. Sous Linux, la limite `evdev` reste documentée : aucun filtrage fiable des clics injectés n’est déclaré.
 - Nom visible **iWD Strike Counter** et signature **iWD!**, sans renommer les identifiants techniques, chemins, clés, binaires ou sauvegardes.
 - Quatre fichiers **Lato 400/700/800/900** embarqués, chiffres tabulaires et replis **650→700, 750→800, 850→900, 950→900**. Roue et Power sont des créations vectorielles originales, sans reprise des assets **nucleo-sharp**. La roue conserve **38 px**, avec huit dents et une couronne épaisse sans rayons de gouvernail.
@@ -44,11 +46,12 @@ Les éléments suivants sont implémentés et couverts par des tests unitaires l
 - Ouverture des paramètres uniquement par la roue dentée, sélecteur **Compact / Normal**, Reset dans les paramètres et aucun bouton `OPTIONS` additionnel.
 - Transitions écrites de **180 ms** pour le panneau et le mode, **160 ms** pour l’interrupteur et **360 ms** pour l’entrée du badge. Toutes les animations sont jouées même si le système demande une réduction des animations, conformément à l’arbitrage utilisateur.
 - **19 badges** sélectionnés selon le plus haut palier atteint, sans cycle ni retour au premier. En Normal, le PNG de **128 px** est sous le compteur et seul son nom figure à sa droite. Les rangs 12 à 18 ont un halo blanc diffus, le rang 19 un halo rose plus intense. La table complète est dans [assets/visuals/README.md](assets/visuals/README.md).
+- Mode test `--allow-total-edit` : champ numérique strict dans le bas des Options, application par bouton ou Entrée, sauvegarde immédiate sérialisée avec les autres écritures, message de succès ou d’erreur dans le panneau et animation lors d’un changement de badge. Les contrôles de Reset, de mode et de fermeture sont verrouillés pendant l’écriture. Les totaux jusqu’à `u64::MAX` sont acceptés et leur police est ajustée sans modifier les dimensions v0.3.
 - Paliers logiques de **1 000** et **10 000 clics** conservés. `DisabledAudio` ne joue toujours aucun son.
 - Toujours-au-dessus **désactivé au lancement**, avec commutation pendant la session et resynchronisation du niveau natif à la configuration initiale. La première activation doit suffire, mais son effet réel reste à tester sous X11, XWayland, Wayland, Windows et en jeu.
 - Reset protégé par un couvercle en verre, deux charnières et le bouton **open here** de **104 × 32 px**. Le rendu candidat utilise une rotation 3D de **0 à 105°**, une perspective de **900**, une durée de **700 ms**, la courbe `cubic-bezier(.2,.8,.2,1)` et un flou de **3 px**.
 - Ouverture du couvercle avec illumination rouge et gyrophare. Le bouton Reset ouvre ensuite une confirmation dans la même fenêtre, avec flou candidat de **7 px** et saisie de la valeur courante exacte.
-- Capture suspendue uniquement pendant cette confirmation sensible, puis reprise après annulation ou traitement du Reset. Les clics continuent dans les autres parties des Options.
+- Hors mode test, capture suspendue uniquement pendant cette confirmation sensible, puis reprise après annulation ou traitement du Reset. Les clics continuent dans les autres parties des Options. En mode test, elle est également suspendue pendant toute l’ouverture des Options.
 - Sauvegarde groupée toutes les **300 secondes** par défaut, uniquement si le compteur a changé, avec tentative de sauvegarde finale lors d’une fermeture normale.
 - AES-256-GCM, clé dans le trousseau système, écriture atomique, copie `counter.v1.bak`, nouvelle époque et nouvelle clé lors du Reset.
 
@@ -137,12 +140,33 @@ Options :
 --data-dir CHEMIN          utilise un autre dossier de sauvegarde
 --save-interval-secs N     intervalle de 1 à 3600 secondes, défaut 300
 --no-capture               désactive la capture native
+--allow-total-edit         saisit le total dans Options, avec --data-dir jetable
 --window-backend auto|x11|wayland
                            backend graphique sous Linux, défaut auto
 -h, --help                 affiche l’aide
 ```
 
 `--data-dir` isole les fichiers, pas les entrées du trousseau. Les clés restent nommées par époque dans le service technique `fr.iwd.clicker-counter`.
+
+### Mode test des totaux et des badges
+
+Depuis le dossier extrait, créer un dossier neuf puis lancer avec la capture :
+
+```bash
+TEST_DIR="$(mktemp -d /tmp/iwd-badges-admin.XXXXXX)"
+./iwd-clicker-counter \
+  --window-backend x11 \
+  --data-dir "$TEST_DIR" \
+  --allow-total-edit
+```
+
+Dans **Options**, saisir le total dans le champ **Mode test** en bas du panneau, puis cliquer sur **Appliquer** ou appuyer sur **Entrée**. Le badge correspondant et son animation apparaissent directement lorsque le palier change. La capture est suspendue pendant les Options : les fermer, puis cliquer dans le compteur pour reprendre le comptage. Pour vérifier un seuil, saisir **499**, fermer les Options et effectuer un clic pour atteindre **500**.
+
+Conserver `TEST_DIR` et relancer la même commande avec cette même valeur pour vérifier la persistance après fermeture. Pour un nouveau scénario isolé, recréer un dossier avec `mktemp -d`.
+
+**Sécurité :** ne jamais copier `counter.v1` ou `counter.v1.bak` depuis la sauvegarde réelle et ne jamais utiliser le dossier réel. L’option refuse le dossier par défaut, mais elle ne peut pas déterminer si un autre dossier est jetable. `--data-dir` isole les fichiers, pas le trousseau système : un nouveau dossier peut créer une nouvelle entrée de clé par époque. Le Reset ne doit être essayé que dans ce dossier de test.
+
+Sans `--allow-total-edit`, le champ est absent et le comptage pendant les Options reste inchangé. Avec `--no-capture`, la saisie reste utilisable mais aucun clic physique n’est compté.
 
 Sous Linux, `auto` privilégie X11/XWayland si `DISPLAY` est disponible, sinon Wayland natif. Pour comparer les deux chemins :
 
@@ -203,8 +227,8 @@ src/capture/linux.rs      énumération et lecture evdev passive
 src/capture/windows.rs    hook WH_MOUSE_LL, thread et filtrage Windows
 src/storage.rs            AES-GCM, format, atomicité, copie et récupération
 src/keystore.rs           trousseau système et clés par époque
-src/saver.rs              thread de sauvegarde groupée et Reset
-src/app.rs                IHM Compact/Normal, Options et Reset sécurisé
+src/saver.rs              sauvegardes groupées, Reset et total de test sérialisés
+src/app.rs                IHM Compact/Normal, Options, Reset et mode test
 src/rendering.rs          diagnostic OpenGL, shaders, verre et rotation 3D
 src/audio.rs              point d’extension audio, actuellement silencieux
 src/main.rs               configuration, viewport et assemblage
@@ -212,6 +236,6 @@ src/main.rs               configuration, viewport et assemblage
 
 ## 6. Prochaine étape
 
-Exécuter [tests/ACCEPTATION-V1-BADGES.md](tests/ACCEPTATION-V1-BADGES.md) sur la tête exacte de `feature/badges`, en consignant séparément Linux et Windows. Vérifier notamment les 19 seuils, les grands totals, les halos sur GPU, les transitions et le Reset. Toute ouverture de PR vers `develop` attend la validation interactive et l’autorisation explicite de l’utilisateur. Après fusion des badges, rebaser `feature/soundDesign` sur le nouveau `develop` avant de coder les deux déclencheurs sonores.
+Exécuter [tests/ACCEPTATION-V1-BADGES.md](tests/ACCEPTATION-V1-BADGES.md) sur la tête exacte de `feature/badges`, en consignant séparément Linux et Windows. Vérifier notamment les 19 seuils, le mode test et sa persistance, les grands totals, les halos sur GPU, les transitions, la reprise de capture et le Reset. Toute ouverture de PR vers `develop` attend la validation interactive et l’autorisation explicite de l’utilisateur. Après fusion des badges, rebaser `feature/soundDesign` sur le nouveau `develop` avant de coder les deux déclencheurs sonores.
 
 La règle de version reste **0.1, 0.2, 0.3, etc.** La version **1.0** ne sera créée que sur demande explicite après de nombreux essais.

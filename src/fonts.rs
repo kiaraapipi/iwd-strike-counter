@@ -133,6 +133,11 @@ mod tests {
             "open here RESET SÉCURISÉ Confirmer le Reset Entrez votre nombre de clics ",
             "Nombre de clics La valeur actuelle exacte est requise. Valeur incorrecte. ",
             "Le compteur n’a pas changé. Annuler Confirmer CLICS Visuel Béret Counter Spell ",
+            "Mode test : total de clics, dossier jetable Appliquer Chiffres uniquement ; ",
+            "Entrée pour appliquer. Saisis un total avant d’appliquer. Chiffres ASCII uniquement, ",
+            "sans espace ni signe. Total trop grand ; maximum : 18446744073709551615. ",
+            "Sauvegarde dans le dossier de test… Total appliqué et sauvegardé dans le dossier de test. ",
+            "Application impossible : Sauvegarde impossible : ",
             "Pince de defuse Stubba Épée FAMAS Logo I Will Deny Patch iWD San Paro Delicia ",
             "0123456789  …ÉéÈèÀàÇçÙùÛûÔôÎîÂâËëÏïÜüœŒæÆ«»’"
         );

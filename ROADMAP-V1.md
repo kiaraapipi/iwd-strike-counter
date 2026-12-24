@@ -7,6 +7,7 @@
 - En Compact avec badge : **badge 64 px | total adaptatif | roue 38 px**, centrés verticalement. En Normal : badge **128 px** sous le compteur et uniquement son nom à droite.
 - Rangs 1 à 11 Classiques sans halo ajouté, rangs 12 à 18 Ultra Collector avec halo blanc diffus, rang 19 Ultime avec halo rose plus intense.
 - Conserver l’animation d’entrée de **360 ms** et préparer `ClickOutcome.unlocked_badge` pour le futur son de palier. Aucun son n’est déclenché sur cette branche.
+- Préparer les essais avec un mode test intégré à `feature/badges` : `--allow-total-edit` exige un `--data-dir` explicite vers un dossier neuf et jetable. La saisie directe dans Options applique et sauvegarde le total, affiche le badge avec son animation, puis suspend la capture jusqu’à la fermeture des Options. Hors mode test, le comptage pendant les Options reste inchangé.
 - Valider avec [tests/ACCEPTATION-V1-BADGES.md](tests/ACCEPTATION-V1-BADGES.md), puis demander l’autorisation avant toute PR vers `develop`. Après fusion, rebaser `feature/soundDesign` sur le nouveau `develop` pour `homm3-levelup.wav` et `softer-danger-alarm.mp3`.
 
 Les sections suivantes conservent l’historique et la référence v0.3 ; leurs anciens cycles de dix visuels décrivent cette base, pas le chantier courant.
@@ -53,6 +54,7 @@ Ces points décrivent le code présent, pas leur validation sur machine :
 - Le 2026-12-24, valider le rendu général tout en demandant trois corrections : capture Linux, roue moins proche d’un gouvernail et toujours-au-dessus désactivé au démarrage. Après les cinq checks verts, l’utilisateur autorise la fusion dans `develop` et `release/0.3` pour un second test, pas la publication finale sur `main`.
 - Ajouter des marges transparentes plutôt que recadrer les ombres. L’implémentation retient **64 px par côté**, au-delà des débordements mesurés de 42 px latéralement, 56 px vers le haut et 60 px vers le bas.
 - Privilégier **X11/XWayland** pour les tests Bazzite, puis tester Wayland natif séparément.
+- Pour les essais V1, retenir une option de lancement avec dossier jetable explicite, intégrée à `feature/badges`, et une saisie du total accompagnée du badge et de son animation. Ne jamais utiliser une copie de la sauvegarde réelle.
 - Figer les dix graphismes abstraits actuels pour la v0.3.
 - Jouer toutes les animations même lorsque le système demande leur réduction.
 
