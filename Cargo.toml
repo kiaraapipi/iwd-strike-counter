@@ -3,13 +3,13 @@ name = "iwd-clicker-counter"
 version = "0.2.0"
 edition = "2021"
 rust-version = "1.75"
-description = "Prototype du compteur global de clics iWD en portage Linux et Windows"
+description = "iWD Strike Counter, compteur global de clics pour Linux et Windows"
 publish = false
 
 [dependencies]
 aes-gcm = "=0.10.3"
-eframe = { version = "=0.27.2", default-features = false, features = ["default_fonts", "glow"] }
-egui = "=0.27.2"
+eframe = { version = "=0.27.2", default-features = false, features = ["glow"] }
+egui = { version = "=0.27.2", default-features = false }
 hex = "=0.4.3"
 keyring = { version = "=3.6.2", default-features = false, features = ["sync-secret-service", "windows-native", "crypto-rust"] }
 rand = "=0.8.5"
@@ -35,5 +35,5 @@ lto = "thin"
 strip = true
 
 [lints.rust]
-# Le backend Win32 possède une exception locale, limitée à capture/windows.rs.
+# Exceptions locales et auditées : capture/windows.rs et rendering.rs (appels OpenGL).
 unsafe_code = "deny"

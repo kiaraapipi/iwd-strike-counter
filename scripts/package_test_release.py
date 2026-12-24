@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Construit un ZIP de test versionné et son empreinte SHA-256."""
+"""Construit un ZIP versionné et son empreinte SHA-256."""
 
 from __future__ import annotations
 
@@ -12,6 +12,7 @@ import zipfile
 from pathlib import Path
 
 VERSION_PATTERN = re.compile(r"^[A-Za-z0-9][A-Za-z0-9.+-]*$")
+PACKAGE_STEM_PATTERN = re.compile(r"^[A-Za-z0-9][A-Za-z0-9.+_-]*$")
 FIXED_ZIP_TIMESTAMP = (1980, 1, 1, 0, 0, 0)
 
 
@@ -29,6 +30,15 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--platform", required=True, choices=("linux", "windows"))
     parser.add_argument("--binary", required=True, type=Path)
     parser.add_argument("--output-dir", required=True, type=Path)
+    parser.add_argument(
+        "--package-stem",
+        help="nom complet de l’archive, avec le suffixe de plateforme",
+    )
+    parser.add_argument(
+        "--notes",
+        type=Path,
+        help="remplace les notes de release, en conservant le nom du fichier",
+    )
     return parser.parse_args()
 
 
@@ -45,15 +55,43 @@ def main() -> None:
 
     release_notes_name = f"RELEASE-NOTES-{args.version}.md"
     acceptance_name = f"ACCEPTATION-{args.platform.upper()}.md"
-    package_stem = f"iwd-strike-counter-{args.version}-{args.platform}-x86_64"
+    package_stem = args.package_stem or (
+        f"iwd-strike-counter-{args.version}-{args.platform}-x86_64"
+    )
+    if not PACKAGE_STEM_PATTERN.fullmatch(package_stem):
+        raise SystemExit(f"Nom de paquet invalide : {package_stem!r}")
+    platform_marker = f"-{args.platform}-"
+    if platform_marker not in package_stem or not package_stem.endswith("-x86_64"):
+        raise SystemExit(
+            f"Le nom de paquet doit contenir {platform_marker!r} et se terminer "
+            f"par '-x86_64' : {package_stem!r}"
+        )
+    notes_source = args.notes.resolve() if args.notes else root / release_notes_name
+    notes_name = args.notes.name if args.notes else release_notes_name
     binary_name = "iwd-clicker-counter.exe" if args.platform == "windows" else "iwd-clicker-counter"
 
     sources = [
         (binary, Path(binary_name)),
         (root / "README.md", Path("README.md")),
         (root / "ROADMAP-V1.md", Path("ROADMAP-V1.md")),
-        (root / release_notes_name, Path(release_notes_name)),
+        (notes_source, Path(notes_name)),
         (root / "tests" / acceptance_name, Path("tests") / acceptance_name),
+        (
+            root / "assets" / "fonts" / "OFL.txt",
+            Path("licenses") / "Lato-OFL.txt",
+        ),
+        (
+            root / "assets" / "fonts" / "SOURCE.md",
+            Path("licenses") / "Lato-SOURCE.md",
+        ),
+        (
+            root / "assets" / "fonts" / "METADATA.pb",
+            Path("licenses") / "Lato-METADATA.pb",
+        ),
+        (
+            root / "docs" / "v0.3-rendering-spike.md",
+            Path("docs") / "v0.3-rendering-spike.md",
+        ),
     ]
     if args.platform == "linux":
         sources.extend(
@@ -67,6 +105,25 @@ def main() -> None:
                 ),
             ]
         )
+    else:
+        sources.append(
+            (
+                root / "scripts" / "measure-process.ps1",
+                Path("scripts/measure-process.ps1"),
+            )
+        )
+
+    required_licenses = {
+        Path("licenses") / "Lato-OFL.txt",
+        Path("licenses") / "Lato-SOURCE.md",
+        Path("licenses") / "Lato-METADATA.pb",
+    }
+    packaged_paths = {relative for _, relative in sources}
+    missing_licenses = sorted(
+        path.as_posix() for path in required_licenses - packaged_paths
+    )
+    if missing_licenses:
+        raise SystemExit(f"Licences absentes du paquet : {missing_licenses}")
 
     for source, _ in sources:
         if not source.is_file():
@@ -124,6 +181,13 @@ def main() -> None:
         expected_names = sorted(entry["archive"].as_posix() for entry in entries)
         if actual_names != expected_names:
             raise SystemExit("Le contenu du ZIP ne correspond pas à la liste prévue")
+        for entry in entries:
+            archived_bytes = archive.read(entry["archive"].as_posix())
+            archived_sha256 = hashlib.sha256(archived_bytes).hexdigest()
+            if archived_sha256 != entry["sha256"]:
+                raise SystemExit(
+                    f"Empreinte interne incorrecte : {entry['archive'].as_posix()}"
+                )
 
     archive_sha256 = sha256_file(zip_path)
     checksum_path.write_text(

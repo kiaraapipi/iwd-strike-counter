@@ -2,16 +2,21 @@ mod app;
 mod audio;
 mod capture;
 mod core;
+mod fonts;
 mod keystore;
 mod message;
+mod rendering;
 mod saver;
 mod storage;
 
-use app::{ClickerApp, OPEN_HEIGHT, UI_ZOOM, WIDGET_HEIGHT, WIDGET_WIDTH};
+use app::{
+    default_window_level, with_shadow_margins, ClickerApp, COMPACT_SIZE, NORMAL_SIZE, SETTINGS_SIZE,
+};
 use capture::spawn_capture;
 use core::SharedState;
-use eframe::egui::viewport::WindowLevel;
+use eframe::egui::Vec2;
 use keystore::SystemKeyStore;
+use rendering::{GlassRenderer, GraphicsErrorApp};
 use saver::spawn_saver;
 use std::{
     env,
@@ -170,18 +175,9 @@ fn configure_window_backend(requested: WindowBackend) -> Result<(bool, Option<St
     }
 }
 
-fn combine_warnings(primary: Option<String>, secondary: Option<String>) -> Option<String> {
-    match (primary, secondary) {
-        (Some(primary), Some(secondary)) => Some(format!("{primary} · {secondary}")),
-        (Some(primary), None) => Some(primary),
-        (None, Some(secondary)) => Some(secondary),
-        (None, None) => None,
-    }
-}
-
 fn main() {
     if let Err(error) = run() {
-        eprintln!("iWD Clicker Counter : {error}");
+        eprintln!("iWD Strike Counter : {error}");
         std::process::exit(1);
     }
 }
@@ -198,31 +194,34 @@ fn run() -> Result<(), Box<dyn Error>> {
     let native_wayland = false;
     #[cfg(not(target_os = "linux"))]
     let backend_warning: Option<String> = None;
+    if let Some(warning) = backend_warning {
+        eprintln!("iWD Strike Counter : {warning}");
+    }
 
     let storage = Storage::new(config.data_dir, SystemKeyStore);
     let loaded = storage.load_or_create()?;
+    let startup_warning = loaded.warning;
     let shared = Arc::new(Mutex::new(SharedState::new(loaded.snapshot)));
     let (event_tx, event_rx) = channel();
     let (command_tx, command_rx) = channel();
     let save_interval = config.save_interval;
     let capture_enabled = config.capture_enabled;
-    let startup_warning = combine_warnings(loaded.warning, backend_warning);
     let capture_ignore = Arc::new(AtomicBool::new(false));
 
+    let initial_viewport_size = with_shadow_margins(NORMAL_SIZE);
+    let minimum_viewport_size = with_shadow_margins(COMPACT_SIZE);
+    let maximum_viewport_size =
+        with_shadow_margins(Vec2::new(NORMAL_SIZE.x, NORMAL_SIZE.y + SETTINGS_SIZE.y));
     let viewport = eframe::egui::viewport::ViewportBuilder::default()
         .with_app_id("fr.iwd.clicker-counter")
-        .with_title("iWD Clicker Counter")
-        .with_inner_size([WIDGET_WIDTH * UI_ZOOM, WIDGET_HEIGHT * UI_ZOOM])
-        .with_min_inner_size([WIDGET_WIDTH * UI_ZOOM, WIDGET_HEIGHT * UI_ZOOM])
-        .with_max_inner_size([WIDGET_WIDTH * UI_ZOOM, OPEN_HEIGHT * UI_ZOOM])
+        .with_title("iWD Strike Counter")
+        .with_inner_size([initial_viewport_size.x, initial_viewport_size.y])
+        .with_min_inner_size([minimum_viewport_size.x, minimum_viewport_size.y])
+        .with_max_inner_size([maximum_viewport_size.x, maximum_viewport_size.y])
         .with_decorations(false)
         .with_resizable(false)
         .with_transparent(true)
-        .with_window_level(if native_wayland {
-            WindowLevel::Normal
-        } else {
-            WindowLevel::AlwaysOnTop
-        })
+        .with_window_level(default_window_level())
         .with_active(false);
     let native_options = eframe::NativeOptions {
         viewport,
@@ -230,12 +229,35 @@ fn run() -> Result<(), Box<dyn Error>> {
     };
 
     eframe::run_native(
-        "iWD Clicker Counter",
+        "iWD Strike Counter",
         native_options,
         Box::new(move |creation_context| {
             let ctx = creation_context.egui_ctx.clone();
             ctx.options_mut(|options| options.zoom_with_keyboard = false);
-            ctx.set_zoom_factor(UI_ZOOM);
+            ctx.set_zoom_factor(1.0);
+            ctx.set_visuals(eframe::egui::Visuals::dark());
+            fonts::install(&ctx);
+
+            let renderer = match creation_context.gl.as_ref() {
+                Some(gl) => GlassRenderer::new(gl.as_ref()),
+                None => Err("Le backend OpenGL glow est indisponible.".into()),
+            };
+            let renderer = match renderer {
+                Ok(renderer) => {
+                    let diagnostic = renderer.diagnostic();
+                    eprintln!(
+                        "iWD Strike Counter : OpenGL {} | GLSL {} | {} | {}",
+                        diagnostic.version, diagnostic.glsl, diagnostic.vendor, diagnostic.renderer
+                    );
+                    Arc::new(Mutex::new(renderer))
+                }
+                Err(error) => {
+                    eprintln!("iWD Strike Counter : {error}");
+                    return Box::new(GraphicsErrorApp::new(error)) as Box<dyn eframe::App>;
+                }
+            };
+
+            // Le rendu doit être valide avant de démarrer les threads de capture et de sauvegarde.
             let saver = spawn_saver(
                 storage,
                 Arc::clone(&shared),
@@ -263,7 +285,8 @@ fn run() -> Result<(), Box<dyn Error>> {
                 capture_ignore,
                 startup_warning,
                 native_wayland,
-            ))
+                renderer,
+            )) as Box<dyn eframe::App>
         }),
     )?;
     Ok(())
@@ -320,15 +343,20 @@ fn default_data_dir() -> PathBuf {
 
 fn print_help() {
     println!(
-        "iWD Clicker Counter 0.2 : candidate de test IHM Linux et Windows\n\n\
+        "iWD Strike Counter {} : build de développement Linux et Windows\n\n\
          Options :\n\
            --data-dir CHEMIN          Dossier de sauvegarde de test\n\
            --save-interval-secs N     Sauvegarde groupée, de 1 à 3600 s (défaut : 300, 5 min)\n\
            --no-capture               Interface sans capture native\n\
            -h, --help                 Affiche cette aide\n\n\
-         Interface normale : 210 × 120, ensemble ouvert : 210 × 260 à l’échelle 1.\n\
-         Glisser « iWD » déplace le bloc lorsque le backend le permet. La roue ouvre les Options.\n\
-         La capture native, le déplacement, la transparence et le toujours-au-dessus restent à valider sur chaque système."
+         Zones utiles : Normal 360 × 202 ; Compact 250 × 80 ; Paramètres 360 × 560.\n\
+         Marges transparentes : 64 px par côté pour les ombres externes.\n\
+         Viewports natives : Normal 488 × 330 ; Compact 378 × 208.\n\
+         Ensemble Normal ouvert : zone utile 360 × 762, viewport 488 × 890.\n\
+         Ensemble Compact ouvert : zone utile 360 × 640, viewport 488 × 768.\n\
+         Cible graphique : OpenGL desktop 3.3 et GLSL 3.30 ou plus récents.\n\
+         La transparence, le positionnement et le toujours-au-dessus restent à valider sur machine.",
+        env!("CARGO_PKG_VERSION")
     );
     #[cfg(target_os = "linux")]
     println!(
@@ -424,17 +452,6 @@ mod tests {
         );
         assert!(select_window_backend(WindowBackend::X11, false, true).is_err());
         assert!(select_window_backend(WindowBackend::Wayland, true, false).is_err());
-    }
-
-    #[test]
-    fn independent_warnings_are_preserved() {
-        assert_eq!(combine_warnings(None, None), None);
-        assert_eq!(combine_warnings(Some("A".into()), None), Some("A".into()));
-        assert_eq!(combine_warnings(None, Some("B".into())), Some("B".into()));
-        assert_eq!(
-            combine_warnings(Some("A".into()), Some("B".into())),
-            Some("A · B".into())
-        );
     }
 
     #[cfg(target_os = "linux")]

@@ -1,112 +1,188 @@
 use crate::{
     audio::{AudioPlayer, DisabledAudio},
     capture::CaptureHandle,
-    core::{visual_index, visual_name, SharedState},
+    core::{visual_index, visual_name, SharedState, VISUAL_NAMES},
+    fonts::font,
     message::{AppEvent, SaveCommand},
+    rendering::{self, GlassRenderer},
     saver::SaverHandle,
 };
 use eframe::egui::viewport::WindowLevel;
 use eframe::egui::{
     self, Color32, CursorIcon, Id, Pos2, Rect, Rounding, Sense, Stroke, Vec2, ViewportCommand,
 };
+use eframe::egui_glow::{self, glow};
 use std::sync::{
     atomic::{AtomicBool, Ordering},
     mpsc::{Receiver, Sender, TryRecvError},
     Arc, Mutex, MutexGuard,
 };
+use std::time::Duration;
 
-pub const WIDGET_WIDTH: f32 = 168.0;
-pub const WIDGET_HEIGHT: f32 = 96.0;
-pub const OPTIONS_HEIGHT: f32 = 112.0;
-pub const OPEN_HEIGHT: f32 = WIDGET_HEIGHT + OPTIONS_HEIGHT;
-pub const UI_ZOOM: f32 = 1.25;
+pub const NORMAL_SIZE: Vec2 = Vec2::new(360.0, 202.0);
+pub const COMPACT_SIZE: Vec2 = Vec2::new(250.0, 80.0);
+pub const SETTINGS_SIZE: Vec2 = Vec2::new(360.0, 560.0);
+// La maquette déborde au maximum de 42 px latéralement, 56 px vers le haut
+// et 60 px vers le bas. Une marge uniforme de 64 px couvre ces trois cas.
+pub const SHADOW_MARGIN: f32 = 64.0;
 pub const SCREEN_MARGIN: f32 = 16.0;
+pub const DEFAULT_ALWAYS_ON_TOP: bool = false;
 
-const HEADER_HEIGHT: f32 = 16.0;
-const MIN_MAIN_HEIGHT: f32 = 54.0;
-const DRAG_WIDTH: f32 = 82.0;
-const CORNER_RADIUS: f32 = 6.5;
+pub fn with_shadow_margins(size: Vec2) -> Vec2 {
+    size + Vec2::splat(SHADOW_MARGIN * 2.0)
+}
+
+pub fn default_window_level() -> WindowLevel {
+    window_level(DEFAULT_ALWAYS_ON_TOP)
+}
+
+pub const GEAR_SIZE: f32 = 38.0;
+const GEAR_TEETH: usize = 8;
+const GEAR_TOOTH_HALF_ANGLE: f32 = 0.20;
+const OPEN_HERE_SIZE: Vec2 = Vec2::new(104.0, 32.0);
+const HINGE_SCREW_OFFSETS: [f32; 2] = [9.5, 32.5];
+const HINGE_SCREW_CENTER_Y: f32 = 8.5;
+
 const PANEL_ANIMATION_SECONDS: f32 = 0.18;
+const MODE_ANIMATION_SECONDS: f32 = 0.18;
+const TOGGLE_ANIMATION_SECONDS: f32 = 0.16;
+const GRAPHIC_ANIMATION_SECONDS: f64 = 0.36;
 const GEAR_OPEN_ANGLE_DEGREES: f32 = 35.0;
+const COMPACT_PADDING_LEFT: f32 = 16.0;
+const COMPACT_PADDING_RIGHT: f32 = 12.0;
+const COMPACT_CONTENT_GAP: f32 = 10.0;
+const COMPACT_TEXT_WIDTH: f32 = COMPACT_SIZE.x
+    - 2.0
+    - COMPACT_PADDING_LEFT
+    - COMPACT_PADDING_RIGHT
+    - COMPACT_CONTENT_GAP
+    - GEAR_SIZE;
 
-const PINK: Color32 = Color32::from_rgb(240, 46, 145);
-const PINK_DARK: Color32 = Color32::from_rgb(58, 32, 68);
+const INK: Color32 = Color32::from_rgb(8, 15, 34);
 const NAVY: Color32 = Color32::from_rgb(17, 28, 56);
-const PANEL: Color32 = Color32::from_rgb(22, 36, 66);
-const SEAMS: Color32 = Color32::from_rgb(8, 15, 34);
+const PANEL_LIGHT: Color32 = Color32::from_rgb(29, 45, 79);
 const WHITE: Color32 = Color32::WHITE;
+const TEXT: Color32 = Color32::from_rgb(244, 247, 255);
+const MUTED: Color32 = Color32::from_rgb(169, 182, 211);
 const HAIR: Color32 = Color32::from_rgb(246, 198, 220);
 const SKIN: Color32 = Color32::from_rgb(245, 230, 227);
-const LIPS: Color32 = Color32::from_rgb(200, 141, 159);
-const MUTED: Color32 = Color32::from_rgb(156, 169, 199);
-const AMBER: Color32 = Color32::from_rgb(246, 200, 95);
-const AMBER_DARK: Color32 = Color32::from_rgb(58, 51, 36);
-const GREEN: Color32 = Color32::from_rgb(126, 226, 184);
-const ERROR: Color32 = Color32::from_rgb(255, 110, 130);
-const RESET_RED: Color32 = Color32::from_rgb(200, 40, 60);
-const RESET_HOVER: Color32 = Color32::from_rgb(232, 55, 78);
-const RESET_BORDER: Color32 = Color32::from_rgb(255, 126, 146);
-const RESET_DARK: Color32 = Color32::from_rgb(103, 32, 45);
-const TOGGLE_OFF: Color32 = Color32::from_rgb(38, 51, 78);
+const PINK: Color32 = Color32::from_rgb(240, 46, 145);
+const PINK_LIGHT: Color32 = Color32::from_rgb(255, 126, 146);
+const BLUE: Color32 = Color32::from_rgb(85, 184, 255);
+const RED: Color32 = Color32::from_rgb(200, 40, 60);
+const RED_BRIGHT: Color32 = Color32::from_rgb(244, 63, 87);
+const METAL: Color32 = Color32::from_rgb(148, 163, 184);
 const BORDER: Color32 = Color32::from_rgb(83, 97, 126);
-const SEAM: Color32 = Color32::from_rgb(128, 34, 91);
+const TOGGLE_OFF: Color32 = Color32::from_rgb(38, 51, 78);
+const ERROR: Color32 = Color32::from_rgb(255, 110, 130);
 
-const RESET_BUTTON_STYLE: ButtonStyle = ButtonStyle {
-    fill: RESET_RED,
-    hover_fill: RESET_HOVER,
-    border: RESET_BORDER,
-    text: WHITE,
-    font_size: 7.5,
-};
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+enum DisplayMode {
+    Compact,
+    #[default]
+    Normal,
+}
 
-const CANCEL_BUTTON_STYLE: ButtonStyle = ButtonStyle {
-    fill: PANEL,
-    hover_fill: PINK_DARK,
-    border: BORDER,
-    text: WHITE,
-    font_size: 6.0,
-};
+#[derive(Clone, Copy, Debug)]
+struct MainAnchor {
+    center_x: f32,
+    bottom_y: f32,
+}
 
-const CONFIRM_BUTTON_STYLE: ButtonStyle = ButtonStyle {
-    fill: RESET_RED,
-    hover_fill: RESET_HOVER,
-    border: RESET_BORDER,
-    text: WHITE,
-    font_size: 6.0,
-};
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct Layout {
+    viewport_size: Vec2,
+    main_size: Vec2,
+    main_offset: Vec2,
+    panel_offset: Vec2,
+    panel_present: bool,
+}
 
-#[derive(Clone, Copy)]
-struct ButtonStyle {
-    fill: Color32,
-    hover_fill: Color32,
-    border: Color32,
-    text: Color32,
-    font_size: f32,
+impl Layout {
+    fn compute(mode_animation: f32, panel_present: bool) -> Self {
+        let mode_animation = mode_animation.clamp(0.0, 1.0);
+        let main_size = Vec2::new(
+            lerp(COMPACT_SIZE.x, NORMAL_SIZE.x, mode_animation),
+            lerp(COMPACT_SIZE.y, NORMAL_SIZE.y, mode_animation),
+        );
+        let panel_height = if panel_present { SETTINGS_SIZE.y } else { 0.0 };
+        let content_size = Vec2::new(
+            if panel_present {
+                SETTINGS_SIZE.x.max(main_size.x)
+            } else {
+                main_size.x
+            },
+            main_size.y + panel_height,
+        );
+        let viewport_size = with_shadow_margins(content_size);
+        let main_offset = Vec2::new(
+            SHADOW_MARGIN + (content_size.x - main_size.x) * 0.5,
+            SHADOW_MARGIN + panel_height,
+        );
+        let panel_offset = Vec2::new(
+            SHADOW_MARGIN + (content_size.x - SETTINGS_SIZE.x) * 0.5,
+            SHADOW_MARGIN,
+        );
+        Self {
+            viewport_size,
+            main_size,
+            main_offset,
+            panel_offset,
+            panel_present,
+        }
+    }
 }
 
 #[derive(Default)]
-struct MainActions {
+struct InterfaceActions {
     toggle_options: bool,
+    close_options: bool,
+    start_drag: bool,
+    mode: Option<DisplayMode>,
+    always_on_top: Option<bool>,
+    toggle_cover: bool,
     request_reset: bool,
     cancel_reset: bool,
     confirm_reset: bool,
-    start_drag: bool,
 }
 
-#[derive(Default)]
-struct OptionsActions {
-    close: bool,
-    start_drag: bool,
+impl InterfaceActions {
+    fn merge(&mut self, other: Self) {
+        self.toggle_options |= other.toggle_options;
+        self.close_options |= other.close_options;
+        self.start_drag |= other.start_drag;
+        if other.mode.is_some() {
+            self.mode = other.mode;
+        }
+        if other.always_on_top.is_some() {
+            self.always_on_top = other.always_on_top;
+        }
+        self.toggle_cover |= other.toggle_cover;
+        self.request_reset |= other.request_reset;
+        self.cancel_reset |= other.cancel_reset;
+        self.confirm_reset |= other.confirm_reset;
+    }
 }
 
+#[derive(Clone, Copy)]
 struct MainView<'a> {
     total: u64,
     status: Option<&'a str>,
-    warning: Option<&'a str>,
-    visual: &'a str,
-    confirm_reset: bool,
-    reset_in_flight: bool,
-    panel_animation: f32,
+    compact: bool,
+    options_animation: f32,
+    graphic_animation: f32,
+    native_wayland: bool,
+}
+
+#[derive(Clone, Copy)]
+struct SettingsView {
+    mode: DisplayMode,
+    always_on_top: bool,
+    toggle_animation: f32,
+    cover_open: bool,
+    cover_angle: f32,
+    confirming: bool,
+    pulse: f32,
     native_wayland: bool,
 }
 
@@ -118,26 +194,35 @@ pub struct ClickerApp {
     capture: Option<CaptureHandle>,
     total: u64,
     visual_index: usize,
+    rendered_visual_index: usize,
+    graphic_started_at: Option<f64>,
     audio: DisabledAudio,
     capture_error: Option<String>,
     capture_ignore: Arc<AtomicBool>,
     ignore_clicks: bool,
     unsuspend_after_drain: bool,
-    confirm_reset: bool,
+    confirming: bool,
     reset_in_flight: bool,
+    confirmation_value: String,
+    confirmation_error: Option<String>,
+    cover_open: bool,
     positioned: bool,
     viewport_configured: bool,
     native_wayland: bool,
     show_options: bool,
+    mode: DisplayMode,
     always_on_top: bool,
-    applied_panel_height: f32,
-    panel_anchor_top: Option<f32>,
+    applied_layout: Option<Layout>,
+    main_anchor: Option<MainAnchor>,
     last_options_target: bool,
+    last_mode: DisplayMode,
     status: Option<String>,
     warning: Option<String>,
+    renderer: Arc<Mutex<GlassRenderer>>,
 }
 
 impl ClickerApp {
+    #[allow(clippy::too_many_arguments)]
     pub fn new(
         shared: Arc<Mutex<SharedState>>,
         events: Receiver<AppEvent>,
@@ -146,6 +231,7 @@ impl ClickerApp {
         capture_ignore: Arc<AtomicBool>,
         startup_warning: Option<String>,
         native_wayland: bool,
+        renderer: Arc<Mutex<GlassRenderer>>,
     ) -> Self {
         let command_tx = saver.sender();
         let total = lock_shared(&shared).counter.total();
@@ -170,56 +256,84 @@ impl ClickerApp {
             capture,
             total,
             visual_index: active_visual,
+            rendered_visual_index: usize::MAX,
+            graphic_started_at: None,
             audio: DisabledAudio,
             capture_error,
             capture_ignore,
             ignore_clicks: false,
             unsuspend_after_drain: false,
-            confirm_reset: false,
+            confirming: false,
             reset_in_flight: false,
+            confirmation_value: String::new(),
+            confirmation_error: None,
+            cover_open: false,
             positioned: false,
             viewport_configured: false,
             native_wayland,
             show_options: false,
-            always_on_top: !native_wayland,
-            applied_panel_height: 0.0,
-            panel_anchor_top: None,
+            mode: DisplayMode::Normal,
+            always_on_top: DEFAULT_ALWAYS_ON_TOP,
+            applied_layout: None,
+            main_anchor: None,
             last_options_target: false,
+            last_mode: DisplayMode::Normal,
             status: None,
             warning: startup_warning,
+            renderer,
         }
     }
 
-    fn request_reset(&mut self) {
-        self.confirm_reset = true;
+    fn clear_reset_flow(&mut self) {
+        if self.confirming {
+            self.unsuspend_after_drain = true;
+        }
+        self.cover_open = false;
+        self.confirming = false;
         self.reset_in_flight = false;
-        self.show_options = false;
-        self.suspend_capture();
+        self.confirmation_value.clear();
+        self.confirmation_error = None;
     }
 
-    fn cancel_reset(&mut self) {
-        self.confirm_reset = false;
+    fn close_options(&mut self) {
+        self.clear_reset_flow();
+        self.show_options = false;
+    }
+
+    fn enter_confirmation(&mut self) {
+        if !self.cover_open || self.confirming {
+            return;
+        }
+        self.suspend_capture();
+        self.confirming = true;
         self.reset_in_flight = false;
-        self.unsuspend_after_drain = true;
+        self.confirmation_value.clear();
+        self.confirmation_error = None;
     }
 
     fn confirm_reset(&mut self) {
         if self.reset_in_flight {
             return;
         }
+        if !confirmation_matches(&self.confirmation_value, self.total) {
+            self.confirmation_error = Some("Valeur incorrecte. Le compteur n’a pas changé.".into());
+            return;
+        }
         self.reset_in_flight = true;
+        self.confirmation_error = None;
         if let Err(error) = self.command_tx.send(SaveCommand::Reset) {
             self.reset_in_flight = false;
-            self.confirm_reset = false;
-            self.unsuspend_after_drain = true;
-            self.status = Some(format!("Reset impossible : {error}"));
+            self.confirmation_error = Some(format!("Reset impossible : {error}"));
         }
     }
 
     fn suspend_capture(&mut self) {
+        self.capture_ignore.store(true, Ordering::SeqCst);
         self.ignore_clicks = true;
         self.unsuspend_after_drain = false;
-        self.capture_ignore.store(true, Ordering::SeqCst);
+        // Prendre le verrou après le drapeau attend les captures déjà en cours.
+        // Le total affiché et celui exigé pour confirmation sont ainsi figés ensemble.
+        self.sync_total_from_shared();
     }
 
     fn sync_total_from_shared(&mut self) {
@@ -241,27 +355,20 @@ impl ClickerApp {
                     }
                 }
             }
-            AppEvent::CounterFailed(error) => {
-                self.status = Some(error);
-            }
-            AppEvent::CaptureStopped(error) => {
-                self.capture_error = Some(error);
-            }
-            AppEvent::SaveFailed(error) => {
-                self.status = Some(error);
-            }
+            AppEvent::CounterFailed(error) => self.status = Some(error),
+            AppEvent::CaptureStopped(error) => self.capture_error = Some(error),
+            AppEvent::SaveFailed(error) => self.status = Some(error),
             AppEvent::ResetFinished(result) => {
-                self.confirm_reset = false;
                 self.reset_in_flight = false;
-                self.unsuspend_after_drain = true;
                 match result {
                     Ok(warning) => {
                         self.sync_total_from_shared();
-                        self.status = Some("Compteur réinitialisé.".into());
                         self.warning = warning;
+                        self.status = None;
+                        self.close_options();
                     }
                     Err(error) => {
-                        self.status = Some(format!("Reset impossible : {error}"));
+                        self.confirmation_error = Some(format!("Reset impossible : {error}"));
                     }
                 }
             }
@@ -287,153 +394,190 @@ impl ClickerApp {
     }
 
     fn configure_viewport_once(&mut self, ctx: &egui::Context) {
-        if self.viewport_configured || (ctx.zoom_factor() - UI_ZOOM).abs() > 0.001 {
+        if self.viewport_configured {
             return;
         }
-        if !self.native_wayland {
-            ctx.send_viewport_cmd(ViewportCommand::MaxInnerSize(egui::vec2(
-                WIDGET_WIDTH,
-                OPEN_HEIGHT,
-            )));
-            ctx.send_viewport_cmd(ViewportCommand::MinInnerSize(egui::vec2(
-                WIDGET_WIDTH,
-                WIDGET_HEIGHT,
-            )));
-            ctx.send_viewport_cmd(ViewportCommand::InnerSize(egui::vec2(
-                WIDGET_WIDTH,
-                WIDGET_HEIGHT,
-            )));
-        }
+        ctx.send_viewport_cmd(ViewportCommand::MinInnerSize(with_shadow_margins(
+            COMPACT_SIZE,
+        )));
+        ctx.send_viewport_cmd(ViewportCommand::MaxInnerSize(with_shadow_margins(
+            Vec2::new(NORMAL_SIZE.x, NORMAL_SIZE.y + SETTINGS_SIZE.y),
+        )));
+        // Synchroniser le niveau natif après la création de la viewport évite
+        // de conserver un état visuel différent du niveau réellement appliqué.
+        ctx.send_viewport_cmd(ViewportCommand::WindowLevel(window_level(
+            self.always_on_top,
+        )));
         self.viewport_configured = true;
     }
 
     fn position_once(&mut self, ctx: &egui::Context) {
-        if self.positioned || !self.viewport_configured {
+        if self.positioned || !self.viewport_configured || self.native_wayland {
             return;
         }
-        if self.native_wayland {
-            self.positioned = true;
-            return;
-        }
-        let screen = ctx.input(|input| input.screen_rect);
-        if screen.width() > 0.0 && screen.height() > 0.0 {
-            let position = egui::pos2(
-                (screen.right() - WIDGET_WIDTH - SCREEN_MARGIN).max(screen.left()),
-                (screen.bottom() - WIDGET_HEIGHT - SCREEN_MARGIN).max(screen.top()),
-            );
+        let monitor_size = ctx.input(|input| input.viewport().monitor_size);
+        if let Some(monitor_size) = monitor_size {
+            let initial = Layout::compute(1.0, false);
+            // Conserver les 16 px entre le compteur visible et les bords de
+            // l'écran. La marge transparente peut dépasser de l'écran.
+            let position = initial_viewport_origin(monitor_size, initial);
             ctx.send_viewport_cmd(ViewportCommand::OuterPosition(position));
+            self.positioned = true;
         }
-        self.positioned = true;
     }
 
-    fn capture_panel_anchor(&mut self, ctx: &egui::Context) {
-        if self.native_wayland || self.panel_anchor_top.is_some() {
-            return;
-        }
-        self.panel_anchor_top = viewport_rect(ctx)
-            .map(|rect| main_top_from_viewport(rect.min.y, self.applied_panel_height));
-    }
-
-    fn sync_viewport_to_panel(&mut self, ctx: &egui::Context, panel_height: f32) {
-        let panel_height = panel_height.clamp(0.0, OPTIONS_HEIGHT);
+    fn capture_main_anchor(&mut self, ctx: &egui::Context) {
         if self.native_wayland {
-            self.applied_panel_height = panel_height;
             return;
         }
-        let previous_height = self.applied_panel_height;
-        if panel_height == previous_height {
-            return;
-        }
-        let Some(viewport_rect) = viewport_rect(ctx) else {
+        let Some(layout) = self.applied_layout else {
             return;
         };
-        let main_top = self
-            .panel_anchor_top
-            .unwrap_or_else(|| main_top_from_viewport(viewport_rect.min.y, previous_height));
-        let viewport_top = viewport_top_for_main(main_top, panel_height);
-        ctx.send_viewport_cmd(ViewportCommand::InnerSize(egui::vec2(
-            WIDGET_WIDTH,
-            WIDGET_HEIGHT + panel_height,
-        )));
-        ctx.send_viewport_cmd(ViewportCommand::OuterPosition(egui::pos2(
-            viewport_rect.min.x,
-            viewport_top,
-        )));
-        self.applied_panel_height = panel_height;
+        let Some(rect) = viewport_rect(ctx) else {
+            return;
+        };
+        let main = main_rect_at(rect.min, layout);
+        self.main_anchor = Some(MainAnchor {
+            center_x: main.center().x,
+            bottom_y: main.bottom(),
+        });
     }
 
-    fn show_interface(&mut self, ctx: &egui::Context, panel_animation: f32) {
-        let status = self.status.clone().or_else(|| self.capture_error.clone());
-        let warning = self.warning.clone();
-        let visual = visual_name(self.total);
-        debug_assert_eq!(self.visual_index, visual_index(self.total));
-        let view = MainView {
+    fn sync_viewport(&mut self, ctx: &egui::Context, layout: Layout) {
+        let previous = self.applied_layout;
+        if previous.map(|value| value.viewport_size) != Some(layout.viewport_size) {
+            ctx.send_viewport_cmd(ViewportCommand::InnerSize(layout.viewport_size));
+        }
+        if !self.native_wayland && previous != Some(layout) {
+            if let Some(anchor) = self.main_anchor {
+                ctx.send_viewport_cmd(ViewportCommand::OuterPosition(viewport_origin(
+                    anchor, layout,
+                )));
+            }
+        }
+        self.applied_layout = Some(layout);
+    }
+
+    fn apply_actions(&mut self, ctx: &egui::Context, actions: InterfaceActions) {
+        if actions.start_drag && !self.native_wayland {
+            ctx.send_viewport_cmd(ViewportCommand::StartDrag);
+        }
+        if actions.toggle_options {
+            if self.show_options {
+                self.close_options();
+            } else {
+                self.clear_reset_flow();
+                self.show_options = true;
+            }
+        }
+        if actions.close_options {
+            self.close_options();
+        }
+        if let Some(mode) = actions.mode {
+            if mode != self.mode {
+                self.clear_reset_flow();
+                self.mode = mode;
+            }
+        }
+        if let Some(always_on_top) = actions.always_on_top {
+            self.always_on_top = always_on_top;
+            ctx.send_viewport_cmd(ViewportCommand::WindowLevel(window_level(always_on_top)));
+        }
+        if actions.toggle_cover && !self.confirming {
+            self.cover_open = !self.cover_open;
+        }
+        if actions.request_reset {
+            self.enter_confirmation();
+            if self.confirming {
+                ctx.memory_mut(|memory| {
+                    memory.request_focus(Id::new("v03_confirmation_input"));
+                });
+            }
+        }
+        if actions.cancel_reset && !self.reset_in_flight {
+            self.clear_reset_flow();
+        }
+        if actions.confirm_reset && !self.reset_in_flight {
+            self.confirm_reset();
+        }
+    }
+
+    #[allow(clippy::too_many_arguments, clippy::too_many_lines)]
+    fn show_interface(
+        &mut self,
+        ctx: &egui::Context,
+        layout: Layout,
+        options_animation: f32,
+        cover_linear: f32,
+        toggle_animation: f32,
+        graphic_animation: f32,
+        now: f64,
+    ) {
+        let origin = Pos2::ZERO;
+        let main_rect = main_rect_at(origin, layout);
+        let panel_rect = panel_rect_at(origin, layout, options_animation);
+        let status = self
+            .status
+            .clone()
+            .or_else(|| self.warning.clone())
+            .or_else(|| self.capture_error.clone());
+        let main_view = MainView {
             total: self.total,
             status: status.as_deref(),
-            warning: warning.as_deref(),
-            visual,
-            confirm_reset: self.confirm_reset,
-            reset_in_flight: self.reset_in_flight,
-            panel_animation,
+            compact: self.mode == DisplayMode::Compact,
+            options_animation,
+            graphic_animation,
             native_wayland: self.native_wayland,
         };
-        let mut main_actions = MainActions::default();
-        let mut options_actions = OptionsActions::default();
-        let mut always_on_top = self.always_on_top;
+        let pulse = ((now * std::f32::consts::TAU as f64 / 1.15).sin() as f32 + 1.0) * 0.5;
+        let settings_view = SettingsView {
+            mode: self.mode,
+            always_on_top: self.always_on_top,
+            toggle_animation,
+            cover_open: self.cover_open,
+            cover_angle: rendering::COVER_ANGLE_DEGREES * rendering::cover_ease(cover_linear),
+            confirming: self.confirming,
+            pulse,
+            native_wayland: self.native_wayland,
+        };
+        let mut confirmation_value = self.confirmation_value.clone();
+        let confirmation_error = self.confirmation_error.clone();
+        let mut actions = InterfaceActions::default();
 
         egui::CentralPanel::default()
             .frame(egui::Frame::none())
             .show(ctx, |ui| {
-                let available_height = ui.max_rect().height();
-                let requested_panel_height = panel_height_for_viewport(
-                    available_height,
-                    panel_animation,
-                    self.native_wayland,
-                );
-                let (full_rect, panel_rect, main_rect) = interface_rects_within(
-                    ui.max_rect().min,
-                    requested_panel_height,
-                    available_height,
-                );
-                let visible_panel_height = panel_rect.height();
-                ui.set_clip_rect(full_rect);
-                paint_interface_background(ui, full_rect, main_rect, visible_panel_height);
-                main_actions = show_main_ui(ui, main_rect, &view);
-                if visible_panel_height > 2.0 {
-                    options_actions = show_options_ui(
+                ui.set_clip_rect(Rect::from_min_size(origin, layout.viewport_size));
+                if layout.panel_present {
+                    let settings_actions = ui
+                        .scope(|ui| {
+                            ui.set_opacity(options_animation.clamp(0.0, 1.0));
+                            show_settings_ui(ui, panel_rect, settings_view, &self.renderer)
+                        })
+                        .inner;
+                    actions.merge(settings_actions);
+                }
+                let main_actions = show_main_ui(ui, main_rect, main_view);
+                actions.merge(main_actions);
+                if self.confirming {
+                    let confirmation_actions = show_confirmation_ui(
                         ui,
                         panel_rect,
-                        panel_animation,
-                        self.native_wayland,
-                        &mut always_on_top,
+                        &mut confirmation_value,
+                        confirmation_error.as_deref(),
+                        self.reset_in_flight,
+                        &self.renderer,
                     );
+                    actions.merge(confirmation_actions);
                 }
             });
 
-        if !self.native_wayland && (main_actions.start_drag || options_actions.start_drag) {
-            ctx.send_viewport_cmd(ViewportCommand::StartDrag);
+        let filtered_value = sanitize_confirmation_value(&confirmation_value);
+        if filtered_value != self.confirmation_value {
+            self.confirmation_error = None;
         }
-        if main_actions.toggle_options && !self.confirm_reset {
-            self.show_options = !self.show_options;
-        }
-        if main_actions.request_reset && !self.confirm_reset {
-            self.request_reset();
-        }
-        if main_actions.cancel_reset {
-            self.cancel_reset();
-        }
-        if main_actions.confirm_reset {
-            self.confirm_reset();
-        }
-        if options_actions.close {
-            self.show_options = false;
-        }
-        if always_on_top != self.always_on_top {
-            self.always_on_top = always_on_top;
-            if !self.native_wayland {
-                ctx.send_viewport_cmd(ViewportCommand::WindowLevel(window_level(always_on_top)));
-            }
-        }
+        self.confirmation_value = filtered_value;
+        self.apply_actions(ctx, actions);
     }
 }
 
@@ -447,33 +591,91 @@ impl eframe::App for ClickerApp {
         if !self.ignore_clicks {
             self.sync_total_from_shared();
         }
-        if (ctx.zoom_factor() - UI_ZOOM).abs() > 0.001 {
-            ctx.set_zoom_factor(UI_ZOOM);
-        }
         self.configure_viewport_once(ctx);
         self.position_once(ctx);
-        let options_target = self.show_options && !self.confirm_reset;
-        if options_target != self.last_options_target {
-            self.capture_panel_anchor(ctx);
+
+        let options_target = self.show_options;
+        if options_target != self.last_options_target || self.mode != self.last_mode {
+            self.capture_main_anchor(ctx);
             self.last_options_target = options_target;
+            self.last_mode = self.mode;
         }
-        let linear_animation = ctx.animate_bool_with_time(
-            Id::new("attached_options_panel"),
+
+        let options_linear = ctx.animate_bool_with_time(
+            Id::new("v03_options_panel"),
             options_target,
             PANEL_ANIMATION_SECONDS,
         );
-        let panel_animation = smoothstep(linear_animation);
-        self.sync_viewport_to_panel(ctx, OPTIONS_HEIGHT * panel_animation);
-        let target_height = if options_target { OPTIONS_HEIGHT } else { 0.0 };
-        let animation_settled = if options_target {
-            linear_animation == 1.0
-        } else {
-            linear_animation == 0.0
-        };
-        if animation_settled && (self.applied_panel_height - target_height).abs() < 0.001 {
-            self.panel_anchor_top = None;
+        let options_animation = rendering::css_ease(options_linear);
+        let mode_target = self.mode == DisplayMode::Normal;
+        let mode_linear = ctx.animate_bool_with_time(
+            Id::new("v03_display_mode"),
+            mode_target,
+            MODE_ANIMATION_SECONDS,
+        );
+        let mode_animation = rendering::css_ease(mode_linear);
+        let cover_linear = ctx.animate_bool_with_time(
+            Id::new("v03_reset_cover"),
+            self.cover_open,
+            rendering::COVER_ANIMATION_SECONDS,
+        );
+        let toggle_linear = ctx.animate_bool_with_time(
+            Id::new("v03_always_on_top"),
+            self.always_on_top,
+            TOGGLE_ANIMATION_SECONDS,
+        );
+        let toggle_animation = rendering::css_ease(toggle_linear);
+        let panel_present = options_target || options_linear > 0.0;
+        let layout = Layout::compute(mode_animation, panel_present);
+        self.sync_viewport(ctx, layout);
+
+        let now = ctx.input(|input| input.time);
+        if self.rendered_visual_index != self.visual_index {
+            self.rendered_visual_index = self.visual_index;
+            self.graphic_started_at = Some(now);
         }
-        self.show_interface(ctx, panel_animation);
+        let graphic_animation = self
+            .graphic_started_at
+            .map(|started| {
+                ((now - started) as f32 / GRAPHIC_ANIMATION_SECONDS as f32).clamp(0.0, 1.0)
+            })
+            .unwrap_or(0.0);
+
+        self.show_interface(
+            ctx,
+            layout,
+            options_animation,
+            cover_linear,
+            toggle_animation,
+            graphic_animation,
+            now,
+        );
+
+        let options_settled = options_linear == if options_target { 1.0 } else { 0.0 };
+        let mode_settled = mode_linear == if mode_target { 1.0 } else { 0.0 };
+        if options_settled && mode_settled {
+            self.main_anchor = None;
+        }
+
+        let graphic_animating = self
+            .graphic_started_at
+            .is_some_and(|started| now - started < GRAPHIC_ANIMATION_SECONDS);
+        let beacon_animating = self.cover_open && !self.confirming;
+        if !options_settled
+            || !mode_settled
+            || (0.0..1.0).contains(&cover_linear)
+            || (0.0..1.0).contains(&toggle_animation)
+            || graphic_animating
+            || beacon_animating
+        {
+            ctx.request_repaint_after(Duration::from_millis(16));
+        }
+    }
+
+    fn on_exit(&mut self, gl: Option<&glow::Context>) {
+        if let Some(gl) = gl {
+            rendering::lock_renderer(&self.renderer).destroy(gl);
+        }
     }
 }
 
@@ -486,759 +688,1782 @@ impl Drop for ClickerApp {
     }
 }
 
-fn show_main_ui(ui: &mut egui::Ui, main_rect: Rect, view: &MainView<'_>) -> MainActions {
-    let mut actions = MainActions::default();
-    let content_rect = main_rect.shrink(4.0);
-    let header_rect = Rect::from_min_size(
-        content_rect.min,
-        egui::vec2(content_rect.width(), HEADER_HEIGHT),
+fn show_main_ui(ui: &mut egui::Ui, main_rect: Rect, view: MainView<'_>) -> InterfaceActions {
+    let mut actions = InterfaceActions::default();
+    let compact = view.compact;
+    let corner_top = 20.0 * (1.0 - view.options_animation);
+    let rounding = Rounding {
+        nw: corner_top,
+        ne: corner_top,
+        sw: 20.0,
+        se: 20.0,
+    };
+    let border = if view.options_animation > 0.001 {
+        alpha(PINK, 136)
+    } else {
+        PINK
+    };
+    paint_control_shadow(
+        ui,
+        main_rect,
+        rounding,
+        alpha(Color32::BLACK, 0x77),
+        42.0,
+        Vec2::new(0.0, 18.0),
     );
-    let drag_rect = Rect::from_min_size(header_rect.min, egui::vec2(DRAG_WIDTH, HEADER_HEIGHT));
-    let reset_rect = Rect::from_min_size(
-        egui::pos2(header_rect.right() - 29.5, header_rect.top() + 1.0),
-        egui::vec2(29.5, 14.0),
-    );
-    let gear_rect = Rect::from_min_size(
-        egui::pos2(reset_rect.left() - 17.5, reset_rect.top()),
-        egui::vec2(15.5, 14.0),
+    paint_control_shadow(ui, main_rect, rounding, alpha(PINK, 0x18), 24.0, Vec2::ZERO);
+    paint_gradient_rect(
+        ui,
+        main_rect,
+        rounding,
+        145.0,
+        &[
+            GradientStop {
+                at: 0.0,
+                color: NAVY,
+            },
+            GradientStop {
+                at: 1.0,
+                color: INK,
+            },
+        ],
+        Some(RadialGradient {
+            center_x: 0.90,
+            center_y: 0.0,
+            radius: 0.42,
+            color: alpha(PINK, 0x1c),
+        }),
+        Stroke::new(1.0_f32, border),
     );
 
-    let can_drag = !view.native_wayland && !panel_is_animating(view.panel_animation);
+    let drag_rect = if compact {
+        Rect::from_min_size(
+            main_rect.min,
+            Vec2::new(
+                (main_rect.width() - GEAR_SIZE - 12.0).max(0.0),
+                main_rect.height(),
+            ),
+        )
+    } else {
+        Rect::from_min_size(main_rect.min, Vec2::new(150.0, 44.0))
+    };
     let drag_sense = if view.native_wayland {
         Sense::hover()
     } else {
-        panel_drag_sense(view.panel_animation)
+        Sense::drag()
     };
-    let drag_response = ui
-        .interact(drag_rect, Id::new("main_drag_zone"), drag_sense)
-        .on_hover_text(if view.native_wayland {
-            "Déplacement non garanti en Wayland natif · utiliser le backend X11"
-        } else {
-            "Glisser pour déplacer la fenêtre et son panneau"
-        });
-    if can_drag && drag_response.hovered() {
-        ui.output_mut(|output| output.cursor_icon = CursorIcon::Grab);
+    let drag_response = ui.interact(drag_rect, Id::new("v03_main_drag"), drag_sense);
+    if drag_response.hovered() && !view.native_wayland {
+        ui.ctx()
+            .output_mut(|output| output.cursor_icon = CursorIcon::Grab);
     }
-    if can_drag && drag_response.is_pointer_button_down_on() {
-        ui.output_mut(|output| output.cursor_icon = CursorIcon::Grabbing);
-    }
-    actions.start_drag = can_drag && drag_response.drag_started();
-    let drag_fill = if drag_response.is_pointer_button_down_on() {
-        PINK_DARK
+    actions.start_drag = drag_response.drag_started() && !view.native_wayland;
+
+    if compact {
+        show_compact_counter(ui, main_rect, view, &mut actions);
     } else {
-        Color32::TRANSPARENT
-    };
-    ui.painter()
-        .rect(drag_rect, Rounding::same(3.0), drag_fill, Stroke::NONE);
-    ui.painter().text(
-        drag_rect.left_center() + egui::vec2(2.0, 0.0),
-        egui::Align2::LEFT_CENTER,
-        "iWD",
-        egui::FontId::proportional(10.5),
-        PINK,
-    );
-    paint_drag_dots(
-        ui.painter(),
-        egui::pos2(drag_rect.right() - 7.0, drag_rect.center().y),
-        HAIR,
-    );
-
-    let gear_response = ui
-        .interact(gear_rect, Id::new("options_gear"), Sense::click())
-        .on_hover_text("Ouvrir ou fermer le panneau d’options");
-    actions.toggle_options = gear_response.clicked();
-    paint_gear_button(ui, gear_rect, &gear_response, view.panel_animation);
-
-    let reset_response = ui
-        .interact(
-            reset_rect,
-            Id::new("reset_emergency_button"),
-            Sense::click(),
-        )
-        .on_hover_text("Réinitialiser le compteur");
-    actions.request_reset = reset_response.clicked();
-    paint_text_button(ui, reset_rect, &reset_response, "Reset", RESET_BUTTON_STYLE);
-
-    let body_rect = Rect::from_min_size(
-        egui::pos2(content_rect.left(), header_rect.bottom() + 2.0),
-        egui::vec2(
-            content_rect.width(),
-            (content_rect.bottom() - header_rect.bottom() - 2.0).max(0.0),
-        ),
-    );
-    if view.confirm_reset {
-        show_reset_confirmation(ui, body_rect, view.reset_in_flight, &mut actions);
-    } else {
-        show_counter(ui, body_rect, view);
+        show_normal_counter(ui, main_rect, view, &mut actions);
     }
     actions
 }
 
-fn show_counter(ui: &mut egui::Ui, body_rect: Rect, view: &MainView<'_>) {
+fn show_compact_counter(
+    ui: &mut egui::Ui,
+    main_rect: Rect,
+    view: MainView<'_>,
+    actions: &mut InterfaceActions,
+) {
+    let gear_rect = Rect::from_center_size(
+        Pos2::new(
+            main_rect.right() - 1.0 - COMPACT_PADDING_RIGHT - GEAR_SIZE * 0.5,
+            main_rect.center().y,
+        ),
+        Vec2::splat(GEAR_SIZE),
+    );
+    let text_right = gear_rect.left() - COMPACT_CONTENT_GAP;
+    let text_left = main_rect.left() + 1.0 + COMPACT_PADDING_LEFT;
+    let text_rect = Rect::from_min_max(
+        Pos2::new(text_left, main_rect.top()),
+        Pos2::new(text_right, main_rect.bottom()),
+    );
+    let formatted = format_total(view.total);
+    let font_size = fitted_font_size(ui, &formatted, COMPACT_TEXT_WIDTH, 44.0);
+    paint_fitted_total(ui, text_rect, &formatted, font_size);
+    if let Some(message) = view.status {
+        ui.interact(text_rect, Id::new("v03_compact_status"), Sense::hover())
+            .on_hover_text(message);
+    }
+    show_gear(
+        ui,
+        gear_rect,
+        view.options_animation,
+        &mut actions.toggle_options,
+    );
+}
+
+fn show_normal_counter(
+    ui: &mut egui::Ui,
+    main_rect: Rect,
+    view: MainView<'_>,
+    actions: &mut InterfaceActions,
+) {
+    let header_rect = Rect::from_min_size(main_rect.min, Vec2::new(main_rect.width(), 44.0));
+    paint_text(
+        ui,
+        Pos2::new(header_rect.left() + 16.0, header_rect.center().y),
+        egui::Align2::LEFT_CENTER,
+        "iWD!",
+        23.0,
+        900,
+        PINK,
+        -0.06,
+    );
+    let gear_rect = Rect::from_center_size(
+        Pos2::new(
+            header_rect.right() - 16.0 - GEAR_SIZE * 0.5,
+            header_rect.center().y,
+        ),
+        Vec2::splat(GEAR_SIZE),
+    );
+    show_gear(
+        ui,
+        gear_rect,
+        view.options_animation,
+        &mut actions.toggle_options,
+    );
+
     let counter_rect = Rect::from_min_size(
-        body_rect.min,
-        egui::vec2(body_rect.width(), body_rect.height().min(28.0)),
+        Pos2::new(main_rect.left(), main_rect.top() + 44.0),
+        Vec2::new(main_rect.width(), 86.0),
     );
-    ui.painter().text(
-        egui::pos2(counter_rect.left(), counter_rect.top() + 8.0),
-        egui::Align2::LEFT_CENTER,
+    let formatted = format_total(view.total);
+    let font_size = fitted_font_size(ui, &formatted, main_rect.width() - 50.0, 52.0);
+    let total_rect = Rect::from_min_size(
+        Pos2::new(counter_rect.left() + 25.0, counter_rect.top() + 4.0),
+        Vec2::new(counter_rect.width() - 50.0, 56.0),
+    );
+    paint_fitted_total(ui, total_rect, &formatted, font_size);
+    paint_text(
+        ui,
+        Pos2::new(counter_rect.center().x, counter_rect.bottom() - 13.0),
+        egui::Align2::CENTER_CENTER,
         "CLICS",
-        egui::FontId::proportional(5.0),
-        LIPS,
-    );
-    ui.painter().text(
-        egui::pos2(counter_rect.left() + 23.0, counter_rect.center().y + 1.0),
-        egui::Align2::LEFT_CENTER,
-        format_total(view.total),
-        egui::FontId::monospace(16.0),
-        WHITE,
+        13.0,
+        900,
+        MUTED,
+        0.18,
     );
 
     let graphic_rect = Rect::from_min_size(
-        egui::pos2(body_rect.left(), counter_rect.bottom() + 2.0),
-        egui::vec2(
-            body_rect.width(),
-            (body_rect.bottom() - counter_rect.bottom() - 2.0).max(0.0),
-        ),
+        Pos2::new(main_rect.left() + 16.0, main_rect.top() + 130.0),
+        Vec2::new(main_rect.width() - 32.0, 60.0),
     );
-    if graphic_rect.height() < 12.0 {
-        if let Some(message) = view.status.or(view.warning) {
-            ui.interact(counter_rect, Id::new("status_message"), Sense::hover())
-                .on_hover_text(message);
-        }
-        return;
-    }
-    if let Some(message) = view.status.or(view.warning) {
-        let color = if view.status.is_some() { ERROR } else { HAIR };
+    if let Some(message) = view.status {
+        ui.painter().rect(
+            graphic_rect,
+            Rounding::same(12.0),
+            INK,
+            Stroke::new(1.0_f32, BORDER),
+        );
         ui.painter().text(
             graphic_rect.center(),
             egui::Align2::CENTER_CENTER,
-            shorten(message, 30),
-            egui::FontId::proportional(5.5),
-            color,
+            shorten(message, 58),
+            font(11.0, 400),
+            ERROR,
         );
-        ui.interact(graphic_rect, Id::new("status_message"), Sense::hover())
+        ui.interact(graphic_rect, Id::new("v03_status"), Sense::hover())
             .on_hover_text(message);
         return;
     }
-
-    paint_dashed_rounded_rect(ui, graphic_rect);
-    ui.painter().text(
-        graphic_rect.center() - egui::vec2(0.0, 4.0),
-        egui::Align2::CENTER_CENTER,
-        "GRAPHISME FUTUR",
-        egui::FontId::proportional(5.0),
-        PINK,
-    );
-    ui.painter().text(
-        graphic_rect.center() + egui::vec2(0.0, 5.0),
-        egui::Align2::CENTER_CENTER,
-        "espace réservé sous le compteur",
-        egui::FontId::proportional(4.5),
-        MUTED,
-    );
-    ui.interact(
-        graphic_rect,
-        Id::new("future_graphic_placeholder"),
-        Sense::hover(),
-    )
-    .on_hover_text(format!("Graphisme actif : {}", view.visual));
+    paint_graphic(ui, graphic_rect, view.total, view.graphic_animation);
 }
 
-fn show_reset_confirmation(
-    ui: &mut egui::Ui,
-    body_rect: Rect,
-    reset_in_flight: bool,
-    actions: &mut MainActions,
-) {
-    ui.painter().text(
-        body_rect.center() - egui::vec2(0.0, 9.0),
-        egui::Align2::CENTER_CENTER,
-        "Réinitialiser ?",
-        egui::FontId::proportional(8.0),
-        WHITE,
-    );
-    let cancel_rect = Rect::from_min_size(
-        egui::pos2(body_rect.center().x - 42.0, body_rect.center().y - 2.0),
-        egui::vec2(36.0, 14.0),
-    );
-    let confirm_rect = Rect::from_min_size(
-        egui::pos2(cancel_rect.right() + 4.0, cancel_rect.top()),
-        egui::vec2(44.0, 14.0),
-    );
-    let cancel_response = ui.interact(cancel_rect, Id::new("cancel_reset"), Sense::click());
-    actions.cancel_reset = cancel_response.clicked();
-    paint_text_button(
-        ui,
-        cancel_rect,
-        &cancel_response,
-        "Annuler",
-        CANCEL_BUTTON_STYLE,
-    );
-
-    let confirm_sense = if reset_in_flight {
-        Sense::hover()
+fn show_gear(ui: &mut egui::Ui, rect: Rect, options_animation: f32, toggle_options: &mut bool) {
+    let response = ui
+        .interact(rect, Id::new("v03_options_gear"), Sense::click())
+        .on_hover_cursor(CursorIcon::PointingHand);
+    *toggle_options |= response.clicked();
+    let open = options_animation > 0.001;
+    let fill = if open {
+        alpha(PINK, 0x28)
     } else {
-        Sense::click()
+        alpha(Color32::from_rgb(34, 48, 77), 0xcc)
     };
-    let confirm_response = ui.interact(confirm_rect, Id::new("confirm_reset"), confirm_sense);
-    actions.confirm_reset = !reset_in_flight && confirm_response.clicked();
-    let confirm_style = if reset_in_flight {
-        ButtonStyle {
-            fill: RESET_DARK,
-            ..CONFIRM_BUTTON_STYLE
-        }
-    } else {
-        CONFIRM_BUTTON_STYLE
-    };
-    paint_text_button(
+    let foreground = if open { PINK_LIGHT } else { HAIR };
+    let border = if open { PINK_LIGHT } else { alpha(HAIR, 0x55) };
+    let angle = options_animation * GEAR_OPEN_ANGLE_DEGREES * std::f32::consts::PI / 180.0;
+    paint_solid_round_rect(
         ui,
-        confirm_rect,
-        &confirm_response,
-        "Confirmer",
-        confirm_style,
+        rect,
+        Rounding::same(11.0),
+        angle,
+        fill,
+        Stroke::new(1.0_f32, border),
     );
-    if reset_in_flight {
-        ui.painter().text(
-            egui::pos2(body_rect.center().x, confirm_rect.bottom() + 5.0),
-            egui::Align2::CENTER_CENTER,
-            "…",
-            egui::FontId::proportional(6.0),
-            LIPS,
-        );
-    }
+    paint_gear(ui.painter(), rect.center(), 10.0, foreground, angle);
+    paint_focus(ui, rect, &response, Rounding::same(11.0));
 }
 
-fn show_options_ui(
+#[allow(clippy::too_many_lines)]
+fn show_settings_ui(
     ui: &mut egui::Ui,
     panel_rect: Rect,
-    panel_animation: f32,
-    native_wayland: bool,
-    always_on_top: &mut bool,
-) -> OptionsActions {
-    let mut actions = OptionsActions::default();
-    if panel_rect.height() < 17.0 {
-        return actions;
+    view: SettingsView,
+    renderer: &Arc<Mutex<GlassRenderer>>,
+) -> InterfaceActions {
+    let mut actions = InterfaceActions::default();
+    let rounding = Rounding {
+        nw: 20.0,
+        ne: 20.0,
+        sw: 0.0,
+        se: 0.0,
+    };
+    let border = if view.cover_open { RED_BRIGHT } else { PINK };
+
+    // Ombres du panneau dans la viewport partagée. Les ombres natives externes
+    // de la fenêtre sont traitées séparément par le backend système.
+    paint_control_shadow(
+        ui,
+        panel_rect,
+        rounding,
+        alpha(Color32::BLACK, if view.cover_open { 0x66 } else { 0x55 }),
+        if view.cover_open { 40.0 } else { 36.0 },
+        Vec2::new(0.0, -14.0),
+    );
+    if view.cover_open {
+        paint_control_shadow(ui, panel_rect, rounding, alpha(RED, 0x66), 42.0, Vec2::ZERO);
+    } else {
+        paint_control_shadow(
+            ui,
+            panel_rect,
+            rounding,
+            alpha(PINK, 0x18),
+            24.0,
+            Vec2::ZERO,
+        );
     }
+
+    // Le panneau CSS utilise overflow:hidden : son contenu et le couvercle sont
+    // clippés ici, tandis que son ombre externe vient d'être peinte.
     ui.set_clip_rect(panel_rect);
-    let content_offset = (1.0 - panel_animation) * 6.0;
-    let origin = panel_rect.min + egui::vec2(0.0, content_offset);
-    let header_rect = Rect::from_min_size(origin, egui::vec2(panel_rect.width(), 17.0));
-    let close_rect = Rect::from_min_size(
-        egui::pos2(header_rect.right() - 16.0, header_rect.top() + 2.0),
-        egui::vec2(12.5, 12.5),
-    );
-    let drag_rect = Rect::from_min_size(
-        header_rect.min + egui::vec2(4.0, 0.0),
-        egui::vec2(
-            (close_rect.left() - header_rect.left() - 6.0).max(0.0),
-            17.0,
-        ),
+    let base_radial = view.cover_open.then_some(RadialGradient {
+        center_x: 0.5,
+        center_y: 0.9,
+        radius: 0.58,
+        color: alpha(RED, 0x44),
+    });
+    paint_gradient_rect(
+        ui,
+        panel_rect,
+        rounding,
+        155.0,
+        &[
+            GradientStop {
+                at: 0.0,
+                color: PANEL_LIGHT,
+            },
+            GradientStop {
+                at: 1.0,
+                color: NAVY,
+            },
+        ],
+        base_radial,
+        Stroke::new(1.0_f32, border),
     );
 
-    let can_drag = !native_wayland && !panel_is_animating(panel_animation);
-    let drag_sense = if native_wayland {
-        Sense::hover()
-    } else {
-        panel_drag_sense(panel_animation)
-    };
-    let drag_response = ui
-        .interact(drag_rect, Id::new("options_drag_zone"), drag_sense)
-        .on_hover_text(if native_wayland {
-            "Déplacement non garanti en Wayland natif · utiliser le backend X11"
-        } else {
-            "Glisser pour déplacer tout le bloc"
-        });
-    if can_drag && drag_response.hovered() {
-        ui.output_mut(|output| output.cursor_icon = CursorIcon::Grab);
+    if view.cover_open && !view.confirming {
+        let beacon_opacity = 0.35 + view.pulse * 0.55;
+        paint_gradient_rect(
+            ui,
+            panel_rect.shrink(1.0),
+            Rounding {
+                nw: 18.0,
+                ne: 18.0,
+                sw: 0.0,
+                se: 0.0,
+            },
+            0.0,
+            &[
+                GradientStop {
+                    at: 0.0,
+                    color: Color32::TRANSPARENT,
+                },
+                GradientStop {
+                    at: 1.0,
+                    color: Color32::TRANSPARENT,
+                },
+            ],
+            Some(RadialGradient {
+                center_x: 0.5,
+                center_y: 0.88,
+                radius: 0.62,
+                color: alpha(RED_BRIGHT, 0x38).gamma_multiply(beacon_opacity),
+            }),
+            Stroke::NONE,
+        );
+        paint_inner_shadow(ui, panel_rect, rounding, alpha(RED, 0x2e), 34.0, Vec2::ZERO);
     }
-    if can_drag && drag_response.is_pointer_button_down_on() {
-        ui.output_mut(|output| output.cursor_icon = CursorIcon::Grabbing);
-    }
-    actions.start_drag = can_drag && drag_response.drag_started();
-    paint_drag_dots(
-        ui.painter(),
-        egui::pos2(drag_rect.left() + 2.0, drag_rect.center().y),
-        PINK,
-    );
-    ui.painter().text(
-        egui::pos2(drag_rect.left() + 7.0, drag_rect.center().y),
-        egui::Align2::LEFT_CENTER,
-        "Options",
-        egui::FontId::proportional(6.0),
-        HAIR,
-    );
-    ui.painter().text(
-        egui::pos2(drag_rect.right() - 2.0, drag_rect.center().y),
-        egui::Align2::RIGHT_CENTER,
-        if native_wayland {
-            "INTÉGRÉ"
-        } else {
-            "ATTACHÉ"
-        },
-        egui::FontId::proportional(4.0),
-        if native_wayland { AMBER } else { GREEN },
-    );
 
-    let close_response = ui
-        .interact(
-            close_rect,
-            Id::new("close_attached_options"),
-            Sense::click(),
-        )
-        .on_hover_text("Fermer le panneau");
-    actions.close = close_response.clicked();
-    let close_color = if close_response.hovered() {
-        HAIR
-    } else {
-        MUTED
-    };
-    ui.painter().line_segment(
-        [
-            close_rect.min + egui::vec2(3.0, 3.0),
-            close_rect.max - egui::vec2(3.0, 3.0),
-        ],
-        Stroke::new(1.0_f32, close_color),
-    );
-    ui.painter().line_segment(
-        [
-            egui::pos2(close_rect.right() - 3.0, close_rect.top() + 3.0),
-            egui::pos2(close_rect.left() + 3.0, close_rect.bottom() - 3.0),
-        ],
-        Stroke::new(1.0_f32, close_color),
+    let header_rect = Rect::from_min_size(
+        panel_rect.min + Vec2::new(1.0, 1.0),
+        Vec2::new(panel_rect.width() - 2.0, 44.0),
     );
     ui.painter().line_segment(
         [header_rect.left_bottom(), header_rect.right_bottom()],
-        Stroke::new(0.6_f32, BORDER),
+        Stroke::new(1.0_f32, alpha(HAIR, 0x22)),
     );
-
-    let body_x = panel_rect.left() + 6.0;
-    let body_width = panel_rect.width() - 12.0;
-    let row_rect = Rect::from_min_size(
-        egui::pos2(body_x, header_rect.bottom() + 5.0),
-        egui::vec2(body_width, 19.0),
-    );
-    ui.painter().text(
-        egui::pos2(row_rect.left(), row_rect.top() + 4.0),
+    paint_text(
+        ui,
+        Pos2::new(header_rect.left() + 18.0, header_rect.center().y),
         egui::Align2::LEFT_CENTER,
-        "Toujours au-dessus",
-        egui::FontId::proportional(6.0),
+        "Paramètres",
+        17.0,
+        850,
         WHITE,
+        0.0,
     );
-    let always_on_top_detail = if native_wayland {
-        "Wayland natif · règle KWin requise"
-    } else {
-        "Commande native envoyée · à valider"
-    };
-    ui.painter().text(
-        egui::pos2(row_rect.left(), row_rect.top() + 12.0),
-        egui::Align2::LEFT_CENTER,
-        always_on_top_detail,
-        egui::FontId::proportional(4.5),
-        AMBER,
+    let close_rect = Rect::from_center_size(
+        Pos2::new(header_rect.right() - 14.0 - 16.0, header_rect.center().y),
+        Vec2::splat(32.0),
     );
-    let switch_rect = Rect::from_min_size(
-        egui::pos2(row_rect.right() - 19.0, row_rect.center().y - 5.5),
-        egui::vec2(19.0, 11.0),
-    );
-    let switch_sense = if native_wayland {
+    let close_sense = if view.confirming {
         Sense::hover()
     } else {
         Sense::click()
     };
-    let switch_response = ui
-        .interact(switch_rect, Id::new("always_on_top_switch"), switch_sense)
-        .on_hover_text(if native_wayland {
-            "Inactif : règle KWin keepAbove ou backend X11 requis"
+    let close_response = ui
+        .interact(close_rect, Id::new("v03_close_settings"), close_sense)
+        .on_hover_cursor(if view.confirming {
+            CursorIcon::Default
         } else {
-            "Envoyer la commande native de superposition"
+            CursorIcon::PointingHand
         });
-    if !native_wayland && switch_response.clicked() {
-        *always_on_top = !*always_on_top;
+    actions.close_options = close_response.clicked() && !view.confirming;
+    paint_close_icon(ui, close_rect, MUTED);
+    paint_focus(ui, close_rect, &close_response, Rounding::same(8.0));
+
+    let drag_rect = Rect::from_min_max(
+        header_rect.min,
+        Pos2::new(close_rect.left() - 8.0, header_rect.bottom()),
+    );
+    let drag_sense = if view.native_wayland || view.confirming {
+        Sense::hover()
+    } else {
+        Sense::drag()
+    };
+    let drag_response = ui.interact(drag_rect, Id::new("v03_settings_drag"), drag_sense);
+    if drag_response.hovered() && !view.native_wayland && !view.confirming {
+        ui.ctx()
+            .output_mut(|output| output.cursor_icon = CursorIcon::Grab);
     }
-    let switch_checked = *always_on_top && !native_wayland;
-    let switch_animation = ui.ctx().animate_bool_with_time(
-        Id::new("always_on_top_switch_animation"),
-        switch_checked,
-        0.16,
-    );
-    paint_switch(ui, switch_rect, switch_checked, switch_animation);
+    actions.start_drag = drag_response.drag_started() && !view.native_wayland && !view.confirming;
 
-    let note_line_one = if native_wayland {
-        "Wayland ne garantit pas keepAbove."
-    } else {
-        "Commande native envoyée."
-    };
-    let note_line_two = if native_wayland {
-        "Règle KWin ou backend X11 requis."
-    } else {
-        "Effet réel à valider sur ce système."
-    };
-    let note_rect = Rect::from_min_size(
-        egui::pos2(body_x, row_rect.bottom() + 3.5),
-        egui::vec2(body_width, 18.0),
+    let body_x = panel_rect.left() + 19.0;
+    let body_width = panel_rect.width() - 38.0;
+    let always_rect = Rect::from_min_size(
+        Pos2::new(body_x, header_rect.bottom() + 16.0),
+        Vec2::new(body_width, 42.0),
     );
-    ui.painter().rect(
-        note_rect,
-        Rounding::same(3.5),
-        AMBER_DARK,
-        Stroke::new(0.6_f32, AMBER),
-    );
-    ui.painter().text(
-        note_rect.min + egui::vec2(3.5, 4.0),
+    paint_text(
+        ui,
+        Pos2::new(always_rect.left(), always_rect.center().y),
         egui::Align2::LEFT_CENTER,
-        note_line_one,
-        egui::FontId::proportional(4.5),
-        SKIN,
+        "Toujours au-dessus",
+        15.0,
+        750,
+        TEXT,
+        0.0,
     );
-    ui.painter().text(
-        note_rect.min + egui::vec2(3.5, 11.5),
-        egui::Align2::LEFT_CENTER,
-        note_line_two,
-        egui::FontId::proportional(4.5),
-        AMBER,
+    let toggle_rect = Rect::from_center_size(
+        Pos2::new(always_rect.right() - 24.0, always_rect.center().y),
+        Vec2::new(48.0, 28.0),
     );
+    let toggle_sense = if view.confirming {
+        Sense::hover()
+    } else {
+        Sense::click()
+    };
+    let toggle_response = ui
+        .interact(
+            toggle_rect,
+            Id::new("v03_always_on_top_switch"),
+            toggle_sense,
+        )
+        .on_hover_cursor(if view.confirming {
+            CursorIcon::Default
+        } else {
+            CursorIcon::PointingHand
+        });
+    if toggle_response.clicked() && !view.confirming {
+        actions.always_on_top = Some(!view.always_on_top);
+    }
+    paint_toggle(ui, toggle_rect, view.toggle_animation);
+    paint_focus(ui, toggle_rect, &toggle_response, Rounding::same(14.0));
 
-    let separator_y = note_rect.bottom() + 3.5;
+    let mode_label_y = always_rect.bottom() + 12.0;
+    let mode_label_height = measure_text(ui, "Mode d’affichage", 12.0, 750, 0.0).y;
+    paint_text(
+        ui,
+        Pos2::new(body_x, mode_label_y),
+        egui::Align2::LEFT_TOP,
+        "Mode d’affichage",
+        12.0,
+        750,
+        MUTED,
+        0.0,
+    );
+    let mode_rect = Rect::from_min_size(
+        Pos2::new(body_x, mode_label_y + mode_label_height + 7.0),
+        Vec2::new(body_width, 48.0),
+    );
+    show_mode_switch(ui, mode_rect, view, &mut actions);
+
+    let separator_y = mode_rect.bottom() + 12.0;
     ui.painter().line_segment(
         [
-            egui::pos2(body_x, separator_y),
-            egui::pos2(body_x + body_width, separator_y),
+            Pos2::new(body_x, separator_y),
+            Pos2::new(body_x + body_width, separator_y),
         ],
-        Stroke::new(0.6_f32, BORDER),
+        Stroke::new(1.0_f32, alpha(HAIR, 0x22)),
     );
-    let drag_note_y = separator_y + 5.0;
-    let drag_note_line_one = if native_wayland {
-        "Wayland natif : glissement indisponible"
-    } else {
-        "Glisser iWD ou cette barre"
-    };
-    let drag_note_line_two = if native_wayland {
-        "Utiliser le backend X11."
-    } else {
-        "déplace tout le bloc."
-    };
-    paint_drag_dots(
-        ui.painter(),
-        egui::pos2(body_x + 2.0, drag_note_y + 3.0),
-        PINK,
-    );
-    ui.painter().text(
-        egui::pos2(body_x + 8.0, drag_note_y),
+    let reset_title_y = separator_y + 13.0;
+    let reset_title_height = measure_text(ui, "Reset sécurisé", 15.0, 850, 0.0).y;
+    paint_text(
+        ui,
+        Pos2::new(body_x, reset_title_y),
         egui::Align2::LEFT_TOP,
-        drag_note_line_one,
-        egui::FontId::proportional(5.0),
-        SKIN,
+        "Reset sécurisé",
+        15.0,
+        850,
+        TEXT,
+        0.0,
     );
-    ui.painter().text(
-        egui::pos2(body_x + 8.0, drag_note_y + 7.0),
-        egui::Align2::LEFT_TOP,
-        drag_note_line_two,
-        egui::FontId::proportional(5.0),
-        WHITE,
+    let description_y = reset_title_y + reset_title_height + 4.0;
+    let mut description_job = text_job(
+        "Ouvre la protection avant d’accéder au bouton.",
+        12.0,
+        400,
+        MUTED,
+        0.0,
     );
-    if panel_rect.height() >= 96.0 {
-        let footer = if native_wayland {
-            "Intégré · compteur toujours visible"
-        } else {
-            "Normal · 210 × 140 px à échelle 1"
-        };
-        ui.painter().text(
-            egui::pos2(body_x, panel_rect.bottom() - 4.0),
-            egui::Align2::LEFT_BOTTOM,
-            footer,
-            egui::FontId::proportional(4.0),
-            MUTED,
-        );
-    }
+    description_job.sections[0].format.line_height = Some(12.0 * 1.4);
+    let description_galley = ui.painter().layout_job(description_job);
+    ui.painter().galley(
+        Pos2::new(body_x, description_y),
+        description_galley.clone(),
+        MUTED,
+    );
+    let stage_y = description_y + description_galley.size().y + 12.0 + 46.0;
+
+    show_reset_assembly(
+        ui,
+        body_x,
+        body_width,
+        stage_y,
+        view,
+        renderer,
+        &mut actions,
+    );
     actions
 }
 
-fn paint_interface_background(
+fn show_mode_switch(
     ui: &mut egui::Ui,
-    full_rect: Rect,
-    main_rect: Rect,
-    panel_height: f32,
+    rect: Rect,
+    view: SettingsView,
+    actions: &mut InterfaceActions,
 ) {
-    let painter = ui.painter();
-    painter.rect(
-        full_rect,
-        Rounding::same(CORNER_RADIUS),
-        NAVY,
-        Stroke::new(1.0_f32, PINK),
+    ui.painter().rect(
+        rect,
+        Rounding::same(12.0),
+        alpha(INK, 0x88),
+        Stroke::new(1.0_f32, alpha(HAIR, 0x2e)),
     );
-    if panel_height <= 1.0 {
-        return;
+    let inner = rect.shrink2(Vec2::splat(5.0));
+    let gap = 4.0;
+    let button_width = (inner.width() - gap) * 0.5;
+    for (index, mode) in [DisplayMode::Compact, DisplayMode::Normal]
+        .into_iter()
+        .enumerate()
+    {
+        let button_rect = Rect::from_min_size(
+            Pos2::new(
+                inner.left() + index as f32 * (button_width + gap),
+                inner.top(),
+            ),
+            Vec2::new(button_width, inner.height()),
+        );
+        let sense = if view.confirming {
+            Sense::hover()
+        } else {
+            Sense::click()
+        };
+        let response = ui
+            .interact(button_rect, Id::new(("v03_mode", index)), sense)
+            .on_hover_cursor(if view.confirming {
+                CursorIcon::Default
+            } else {
+                CursorIcon::PointingHand
+            });
+        if response.clicked() && !view.confirming {
+            actions.mode = Some(mode);
+        }
+        let active = view.mode == mode;
+        if active {
+            ui.painter().rect(
+                button_rect,
+                Rounding::same(8.0),
+                alpha(BLUE, 0x24),
+                Stroke::new(1.0_f32, BLUE),
+            );
+        }
+        paint_text(
+            ui,
+            button_rect.center(),
+            egui::Align2::CENTER_CENTER,
+            if mode == DisplayMode::Compact {
+                "Compact"
+            } else {
+                "Normal"
+            },
+            14.0,
+            if active { 800 } else { 650 },
+            if active { WHITE } else { MUTED },
+            0.0,
+        );
+        paint_focus(ui, button_rect, &response, Rounding::same(8.0));
     }
-    let inner_panel = Rect::from_min_size(
-        full_rect.min + egui::vec2(1.0, 1.0),
-        egui::vec2(
-            (full_rect.width() - 2.0).max(0.0),
-            (panel_height - 1.0).max(0.0),
+}
+
+#[allow(clippy::too_many_arguments)]
+fn show_reset_assembly(
+    ui: &mut egui::Ui,
+    body_x: f32,
+    body_width: f32,
+    stage_y: f32,
+    view: SettingsView,
+    renderer: &Arc<Mutex<GlassRenderer>>,
+    actions: &mut InterfaceActions,
+) {
+    let stage_rect = Rect::from_min_size(Pos2::new(body_x, stage_y), Vec2::new(body_width, 74.0));
+    let cover_rect = stage_rect.expand(10.0);
+    let reset_enabled = view.cover_open && !view.confirming;
+    let reset_sense = if reset_enabled {
+        Sense::click()
+    } else {
+        Sense::hover()
+    };
+    let reset_response = ui
+        .interact(stage_rect, Id::new("v03_reset_button"), reset_sense)
+        .on_hover_cursor(if reset_enabled {
+            CursorIcon::PointingHand
+        } else {
+            CursorIcon::NotAllowed
+        });
+    if reset_response.clicked() && reset_enabled {
+        actions.request_reset = true;
+    }
+
+    let disabled_opacity = if reset_enabled { 1.0 } else { 0.72 };
+    let pulse = view.pulse.clamp(0.0, 1.0);
+    if view.cover_open {
+        paint_control_shadow(
+            ui,
+            stage_rect,
+            Rounding::same(13.0),
+            mix_css(alpha(RED, 0x88), alpha(RED_BRIGHT, 0xcc), pulse),
+            lerp(20.0, 42.0, pulse),
+            Vec2::ZERO,
+        );
+    }
+    let reset_stops = if view.cover_open {
+        [
+            GradientStop {
+                at: 0.0,
+                color: RED_BRIGHT,
+            },
+            GradientStop {
+                at: 1.0,
+                color: Color32::from_rgb(169, 31, 50),
+            },
+        ]
+    } else {
+        [
+            GradientStop {
+                at: 0.0,
+                color: Color32::from_rgb(104, 28, 42),
+            },
+            GradientStop {
+                at: 1.0,
+                color: Color32::from_rgb(63, 20, 32),
+            },
+        ]
+    };
+    paint_gradient_rect(
+        ui,
+        stage_rect,
+        Rounding::same(13.0),
+        180.0,
+        &reset_stops.map(|stop| GradientStop {
+            at: stop.at,
+            color: stop.color.gamma_multiply(disabled_opacity),
+        }),
+        None,
+        Stroke::new(
+            2.0_f32,
+            if view.cover_open {
+                PINK_LIGHT
+            } else {
+                Color32::from_rgb(127, 29, 45)
+            }
+            .gamma_multiply(disabled_opacity),
         ),
     );
-    painter.rect(
-        inner_panel,
-        Rounding {
-            nw: CORNER_RADIUS - 1.0,
-            ne: CORNER_RADIUS - 1.0,
-            sw: 0.0,
-            se: 0.0,
+    paint_inner_shadow(
+        ui,
+        stage_rect,
+        Rounding::same(13.0),
+        if view.cover_open {
+            alpha(WHITE, lerp(85.0, 136.0, pulse) as u8)
+        } else {
+            alpha(Color32::BLACK, 0x66)
         },
-        PANEL,
+        if view.cover_open { 1.0 } else { 12.0 },
+        if view.cover_open {
+            Vec2::new(0.0, 1.0)
+        } else {
+            Vec2::new(0.0, 4.0)
+        },
+    );
+
+    let foreground = if view.cover_open {
+        WHITE
+    } else {
+        Color32::from_rgb(232, 163, 173)
+    }
+    .gamma_multiply(disabled_opacity);
+    let label = "RESET";
+    let label_width = measure_text(ui, label, 20.0, 900, 0.08).x;
+    let group_width = 24.0 + 10.0 + label_width;
+    let group_x = stage_rect.center().x - group_width * 0.5;
+    paint_power_icon(
+        ui.painter(),
+        Pos2::new(group_x + 12.0, stage_rect.center().y),
+        11.0,
+        foreground,
+    );
+    paint_text(
+        ui,
+        Pos2::new(group_x + 34.0, stage_rect.center().y),
+        egui::Align2::LEFT_CENTER,
+        label,
+        20.0,
+        900,
+        foreground,
+        0.08,
+    );
+    paint_focus(ui, stage_rect, &reset_response, Rounding::same(13.0));
+
+    // La rotation peut sortir largement du rectangle fermé : le callback couvre
+    // toute la viewport pour ne pas couper le couvercle pendant son ouverture.
+    let callback_rect = ui.max_rect();
+    let callback_renderer = Arc::clone(renderer);
+    let callback = egui_glow::CallbackFn::new(move |info, painter| {
+        rendering::lock_renderer(&callback_renderer).paint_cover(
+            painter.gl(),
+            &info,
+            cover_rect,
+            view.cover_angle.to_radians(),
+        );
+    });
+    ui.painter().add(egui::PaintCallback {
+        rect: callback_rect,
+        callback: Arc::new(callback),
+    });
+
+    paint_hinge(ui, stage_rect, true);
+    paint_hinge(ui, stage_rect, false);
+
+    let stem_rect = Rect::from_min_size(
+        Pos2::new(stage_rect.center().x - 1.5, stage_rect.bottom() + 17.0),
+        Vec2::new(3.0, 15.0),
+    );
+    paint_gradient_rect(
+        ui,
+        stem_rect,
+        Rounding::same(0.0),
+        180.0,
+        &[
+            GradientStop {
+                at: 0.0,
+                color: Color32::from_rgb(203, 213, 225),
+            },
+            GradientStop {
+                at: 1.0,
+                color: Color32::from_rgb(100, 116, 139),
+            },
+        ],
+        None,
         Stroke::NONE,
     );
-    painter.line_segment(
+    let button_rect = Rect::from_min_size(
+        Pos2::new(
+            stage_rect.center().x - OPEN_HERE_SIZE.x * 0.5,
+            stem_rect.bottom(),
+        ),
+        OPEN_HERE_SIZE,
+    );
+    let button_sense = if view.confirming {
+        Sense::hover()
+    } else {
+        Sense::click()
+    };
+    let button_response = ui
+        .interact(button_rect, Id::new("v03_open_here"), button_sense)
+        .on_hover_cursor(if view.confirming {
+            CursorIcon::Default
+        } else {
+            CursorIcon::PointingHand
+        });
+    if button_response.clicked() && !view.confirming {
+        actions.toggle_cover = true;
+    }
+    let button_opacity = if view.confirming { 0.72 } else { 1.0 };
+    let button_rect_painted =
+        button_rect.translate(Vec2::new(0.0, if view.cover_open { 3.0 } else { 0.0 }));
+    paint_control_shadow(
+        ui,
+        button_rect_painted,
+        Rounding::same(8.0),
+        alpha(Color32::BLACK, 0x66),
+        10.0,
+        Vec2::new(0.0, 6.0),
+    );
+    ui.painter().rect(
+        Rect::from_min_size(
+            button_rect_painted.min + Vec2::new(0.0, 4.0),
+            button_rect_painted.size(),
+        ),
+        Rounding::same(8.0),
+        Color32::from_rgb(71, 85, 105).gamma_multiply(button_opacity),
+        Stroke::NONE,
+    );
+    let button_stops = if view.cover_open {
         [
-            egui::pos2(main_rect.left() + 1.0, main_rect.top()),
-            egui::pos2(main_rect.right() - 1.0, main_rect.top()),
-        ],
-        Stroke::new(1.0_f32, SEAM),
+            GradientStop {
+                at: 0.0,
+                color: Color32::from_rgb(100, 116, 139),
+            },
+            GradientStop {
+                at: 1.0,
+                color: Color32::from_rgb(51, 65, 85),
+            },
+        ]
+    } else {
+        [
+            GradientStop {
+                at: 0.0,
+                color: Color32::from_rgb(226, 232, 240),
+            },
+            GradientStop {
+                at: 1.0,
+                color: METAL,
+            },
+        ]
+    };
+    paint_gradient_rect(
+        ui,
+        button_rect_painted,
+        Rounding::same(8.0),
+        180.0,
+        &button_stops.map(|stop| GradientStop {
+            at: stop.at,
+            color: stop.color.gamma_multiply(button_opacity),
+        }),
+        None,
+        Stroke::new(1.0_f32, alpha(WHITE, 0x88).gamma_multiply(button_opacity)),
+    );
+    paint_inner_shadow(
+        ui,
+        button_rect_painted,
+        Rounding::same(8.0),
+        alpha(WHITE, 0xaa),
+        1.0,
+        Vec2::new(0.0, 1.0),
+    );
+    paint_text(
+        ui,
+        button_rect_painted.center(),
+        egui::Align2::CENTER_CENTER,
+        "open here",
+        12.0,
+        850,
+        if view.cover_open {
+            WHITE
+        } else {
+            Color32::from_rgb(15, 23, 42)
+        }
+        .gamma_multiply(button_opacity),
+        0.02,
+    );
+    paint_focus(
+        ui,
+        button_rect_painted,
+        &button_response,
+        Rounding::same(8.0),
     );
 }
 
-fn paint_text_button(
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct ConfirmationLayout {
+    form_height: f32,
+    kicker_y: f32,
+    title_y: f32,
+    label_y: f32,
+    input_y: f32,
+    message_y: f32,
+    buttons_y: f32,
+}
+
+fn confirmation_layout(
+    kicker_height: f32,
+    title_height: f32,
+    label_height: f32,
+    message_height: f32,
+) -> ConfirmationLayout {
+    // Formulaire CSS : bordure 1 + padding 22, largeur de contenu 254 px.
+    // Les hauteurs de lignes viennent des galley Lato, pas d'une hauteur fixe.
+    let kicker_y = 23.0;
+    let title_y = kicker_y + kicker_height + 8.0;
+    let label_y = title_y + title_height + 18.0;
+    let input_y = label_y + label_height + 9.0;
+    let message_y = input_y + 52.0;
+    let message_block_height = 8.0 + 38.0_f32.max(message_height);
+    let buttons_y = message_y + message_block_height + 12.0;
+    let form_height = buttons_y + 42.0 + 23.0;
+    ConfirmationLayout {
+        form_height,
+        kicker_y,
+        title_y,
+        label_y,
+        input_y,
+        message_y,
+        buttons_y,
+    }
+}
+
+fn wrapping_text_job(
+    text: &str,
+    size: f32,
+    weight: u16,
+    color: Color32,
+    letter_spacing_em: f32,
+    wrap_width: f32,
+    line_height: Option<f32>,
+) -> egui::text::LayoutJob {
+    let mut job =
+        egui::text::LayoutJob::simple(text.to_owned(), font(size, weight), color, wrap_width);
+    job.sections[0].format.extra_letter_spacing = size * letter_spacing_em;
+    job.sections[0].format.line_height = line_height;
+    job
+}
+
+#[allow(clippy::too_many_arguments)]
+fn show_confirmation_ui(
+    ui: &mut egui::Ui,
+    panel_rect: Rect,
+    value: &mut String,
+    error: Option<&str>,
+    reset_in_flight: bool,
+    renderer: &Arc<Mutex<GlassRenderer>>,
+) -> InterfaceActions {
+    let mut actions = InterfaceActions::default();
+    ui.interact(
+        panel_rect,
+        Id::new("v03_confirmation_blocker"),
+        Sense::click(),
+    );
+    let callback_renderer = Arc::clone(renderer);
+    let callback = egui_glow::CallbackFn::new(move |info, painter| {
+        rendering::lock_renderer(&callback_renderer).paint_confirmation(
+            painter.gl(),
+            &info,
+            panel_rect,
+        );
+    });
+    ui.painter().add(egui::PaintCallback {
+        rect: panel_rect,
+        callback: Arc::new(callback),
+    });
+
+    let form_width = 300.0;
+    let content_width = 254.0;
+    let kicker_job = text_job("RESET SÉCURISÉ", 12.0, 900, PINK_LIGHT, 0.12);
+    let mut title_job = text_job("Confirmer le Reset", 23.0, 700, WHITE, 0.0);
+    title_job.sections[0].format.line_height = Some(23.0 * 1.2);
+    let mut label_job = text_job("Entrez votre nombre de clics", 15.0, 400, TEXT, 0.0);
+    label_job.sections[0].format.line_height = Some(15.0 * 1.4);
+    let message = error.unwrap_or("La valeur actuelle exacte est requise.");
+    let message_color = if error.is_some() { PINK_LIGHT } else { MUTED };
+    let message_job = wrapping_text_job(
+        message,
+        12.0,
+        400,
+        message_color,
+        0.0,
+        content_width,
+        Some(12.0 * 1.45),
+    );
+    let kicker_galley = ui.painter().layout_job(kicker_job);
+    let title_galley = ui.painter().layout_job(title_job);
+    let label_galley = ui.painter().layout_job(label_job);
+    let message_galley = ui.painter().layout_job(message_job);
+    let layout = confirmation_layout(
+        kicker_galley.size().y,
+        title_galley.size().y,
+        label_galley.size().y,
+        message_galley.size().y,
+    );
+    let form_rect = Rect::from_center_size(
+        panel_rect.center(),
+        Vec2::new(form_width, layout.form_height),
+    );
+    let content_x = form_rect.left() + 23.0;
+
+    paint_control_shadow(
+        ui,
+        form_rect,
+        Rounding::same(18.0),
+        alpha(Color32::BLACK, 0x99),
+        50.0,
+        Vec2::new(0.0, 18.0),
+    );
+    paint_control_shadow(
+        ui,
+        form_rect,
+        Rounding::same(18.0),
+        alpha(RED, 0x33),
+        28.0,
+        Vec2::ZERO,
+    );
+    paint_gradient_rect(
+        ui,
+        form_rect,
+        Rounding::same(18.0),
+        155.0,
+        &[
+            GradientStop {
+                at: 0.0,
+                color: PANEL_LIGHT,
+            },
+            GradientStop {
+                at: 1.0,
+                color: NAVY,
+            },
+        ],
+        None,
+        Stroke::new(1.0_f32, alpha(PINK_LIGHT, 0x88)),
+    );
+
+    ui.painter().galley(
+        Pos2::new(content_x, form_rect.top() + layout.kicker_y),
+        kicker_galley,
+        PINK_LIGHT,
+    );
+    ui.painter().galley(
+        Pos2::new(content_x, form_rect.top() + layout.title_y),
+        title_galley,
+        WHITE,
+    );
+    ui.painter().galley(
+        Pos2::new(content_x, form_rect.top() + layout.label_y),
+        label_galley,
+        TEXT,
+    );
+
+    let input_rect = Rect::from_min_size(
+        Pos2::new(content_x, form_rect.top() + layout.input_y),
+        Vec2::new(content_width, 52.0),
+    );
+    ui.painter().rect(
+        input_rect,
+        Rounding::same(11.0),
+        alpha(INK, 0xcc),
+        Stroke::new(2.0_f32, if error.is_some() { RED_BRIGHT } else { BLUE }),
+    );
+    let input_response = ui.put(
+        Rect::from_min_size(
+            input_rect.min + Vec2::new(16.0, 2.0),
+            Vec2::new(content_width - 32.0, 48.0),
+        ),
+        egui::TextEdit::singleline(value)
+            .id(Id::new("v03_confirmation_input"))
+            .font(font(24.0, 800))
+            .text_color(WHITE)
+            .horizontal_align(egui::Align::Center)
+            .frame(false)
+            .hint_text("Nombre de clics")
+            .desired_width(content_width - 32.0),
+    );
+    if ui.input(|input| input.key_pressed(egui::Key::Enter))
+        && (input_response.has_focus() || input_response.lost_focus())
+    {
+        actions.confirm_reset = true;
+    }
+    paint_focus(ui, input_rect, &input_response, Rounding::same(11.0));
+
+    ui.painter().galley(
+        Pos2::new(content_x, form_rect.top() + layout.message_y + 8.0),
+        message_galley,
+        message_color,
+    );
+
+    let buttons_y = form_rect.top() + layout.buttons_y;
+    let gap = 10.0;
+    let button_width = (content_width - gap) * 0.5;
+    let cancel_rect = Rect::from_min_size(
+        Pos2::new(content_x, buttons_y),
+        Vec2::new(button_width, 42.0),
+    );
+    let confirm_rect = Rect::from_min_size(
+        Pos2::new(cancel_rect.right() + gap, buttons_y),
+        Vec2::new(button_width, 42.0),
+    );
+    let sense = if reset_in_flight {
+        Sense::hover()
+    } else {
+        Sense::click()
+    };
+    let cancel_response = ui
+        .interact(cancel_rect, Id::new("v03_cancel_reset"), sense)
+        .on_hover_cursor(if reset_in_flight {
+            CursorIcon::NotAllowed
+        } else {
+            CursorIcon::PointingHand
+        });
+    let confirm_response = ui
+        .interact(confirm_rect, Id::new("v03_confirm_reset"), sense)
+        .on_hover_cursor(if reset_in_flight {
+            CursorIcon::NotAllowed
+        } else {
+            CursorIcon::PointingHand
+        });
+    actions.cancel_reset = cancel_response.clicked() && !reset_in_flight;
+    actions.confirm_reset |= confirm_response.clicked() && !reset_in_flight;
+    paint_action_button(
+        ui,
+        cancel_rect,
+        "Annuler",
+        Color32::from_rgb(34, 48, 77),
+        alpha(HAIR, 0x55),
+        TEXT,
+        750,
+    );
+    paint_action_button(
+        ui,
+        confirm_rect,
+        if reset_in_flight { "…" } else { "Confirmer" },
+        RED,
+        PINK_LIGHT,
+        WHITE,
+        850,
+    );
+    paint_focus(ui, cancel_rect, &cancel_response, Rounding::same(10.0));
+    paint_focus(ui, confirm_rect, &confirm_response, Rounding::same(10.0));
+
+    actions
+}
+
+fn paint_action_button(
     ui: &mut egui::Ui,
     rect: Rect,
-    response: &egui::Response,
     label: &str,
-    style: ButtonStyle,
+    fill: Color32,
+    border: Color32,
+    text: Color32,
+    weight: u16,
 ) {
-    let fill = if response.hovered() {
-        style.hover_fill
-    } else {
-        style.fill
-    };
     ui.painter().rect(
         rect,
-        Rounding::same(3.0),
+        Rounding::same(10.0),
         fill,
-        Stroke::new(1.0_f32, style.border),
+        Stroke::new(1.0_f32, border),
     );
-    ui.painter().text(
+    paint_text(
+        ui,
         rect.center(),
         egui::Align2::CENTER_CENTER,
         label,
-        egui::FontId::proportional(style.font_size),
-        style.text,
+        14.0,
+        weight,
+        text,
+        0.0,
     );
 }
 
-fn paint_gear_button(
-    ui: &mut egui::Ui,
-    rect: Rect,
-    response: &egui::Response,
-    panel_animation: f32,
-) {
-    let active = panel_animation > 0.001 || response.hovered();
-    let fill = if panel_animation > 0.001 {
-        PINK_DARK
-    } else {
-        PANEL
-    };
-    let foreground = if active { PINK } else { HAIR };
-    let border = if active { PINK } else { BORDER };
-    ui.painter().rect(
-        rect,
-        Rounding::same(3.0),
-        fill,
-        Stroke::new(1.0_f32, border),
-    );
-    paint_gear(
-        ui.painter(),
-        rect.center(),
-        5.2,
-        foreground,
-        fill,
-        gear_angle(panel_animation),
-    );
-}
-
-fn paint_gear(
-    painter: &egui::Painter,
-    center: Pos2,
-    radius: f32,
-    color: Color32,
-    hole_color: Color32,
-    angle: f32,
-) {
-    for index in 0..8 {
-        let tooth_angle = angle + index as f32 * std::f32::consts::TAU / 8.0;
-        let half_tooth = 0.16;
-        let points = vec![
-            polar(center, radius * 0.58, tooth_angle - half_tooth),
-            polar(center, radius, tooth_angle - half_tooth),
-            polar(center, radius, tooth_angle + half_tooth),
-            polar(center, radius * 0.58, tooth_angle + half_tooth),
-        ];
-        painter.add(egui::Shape::convex_polygon(points, color, Stroke::NONE));
+fn paint_focus(ui: &mut egui::Ui, rect: Rect, response: &egui::Response, rounding: Rounding) {
+    if response.has_focus() {
+        let radius = rounding
+            .nw
+            .max(rounding.ne)
+            .max(rounding.sw)
+            .max(rounding.se);
+        ui.painter().rect(
+            rect.expand(3.0),
+            Rounding::same(radius + 3.0),
+            Color32::TRANSPARENT,
+            Stroke::new(2.0_f32, PINK_LIGHT),
+        );
     }
-    painter.circle_filled(center, radius * 0.60, color);
-    painter.circle_filled(center, radius * 0.25, hole_color);
 }
 
-fn paint_switch(ui: &mut egui::Ui, rect: Rect, checked: bool, animation: f32) {
-    let fill = if checked { PINK_DARK } else { TOGGLE_OFF };
-    let border = if checked { PINK } else { BORDER };
+fn paint_close_icon(ui: &mut egui::Ui, rect: Rect, color: Color32) {
+    let inset = 7.0;
+    ui.painter().line_segment(
+        [rect.min + Vec2::splat(inset), rect.max - Vec2::splat(inset)],
+        Stroke::new(1.8_f32, color),
+    );
+    ui.painter().line_segment(
+        [
+            Pos2::new(rect.right() - inset, rect.top() + inset),
+            Pos2::new(rect.left() + inset, rect.bottom() - inset),
+        ],
+        Stroke::new(1.8_f32, color),
+    );
+}
+
+fn paint_toggle(ui: &mut egui::Ui, rect: Rect, animation: f32) {
+    let animation = animation.clamp(0.0, 1.0);
     ui.painter().rect(
         rect,
-        Rounding::same(rect.height() / 2.0),
-        fill,
-        Stroke::new(1.0_f32, border),
+        Rounding::same(14.0),
+        mix_css(TOGGLE_OFF, alpha(BLUE, 0x32), animation),
+        Stroke::new(1.0_f32, mix_css(BORDER, BLUE, animation)),
     );
-    let radius = (rect.height() - 4.0) / 2.0;
-    let left_x = rect.left() + 2.0 + radius;
-    let right_x = rect.right() - 2.0 - radius;
-    let knob_x = left_x + (right_x - left_x) * animation;
-    ui.painter().circle_filled(
-        egui::pos2(knob_x, rect.center().y),
-        radius,
-        if checked { PINK } else { MUTED },
+    let radius = 10.0;
+    let left_x = rect.left() + 4.0 + radius;
+    let center = Pos2::new(left_x + 20.0 * animation, rect.center().y);
+    let knob_rect = Rect::from_center_size(center, Vec2::splat(radius * 2.0));
+    paint_control_shadow(
+        ui,
+        knob_rect,
+        Rounding::same(radius),
+        alpha(Color32::BLACK, 0x55),
+        5.0,
+        Vec2::new(0.0, 2.0),
+    );
+    ui.painter()
+        .circle_filled(center, radius, mix_css(MUTED, BLUE, animation));
+}
+
+fn paint_hinge(ui: &mut egui::Ui, stage_rect: Rect, left: bool) {
+    let x = if left {
+        stage_rect.left() + 20.0
+    } else {
+        stage_rect.right() - 62.0
+    };
+    let rect = Rect::from_min_size(Pos2::new(x, stage_rect.top() - 25.0), Vec2::new(42.0, 29.0));
+    paint_control_shadow(
+        ui,
+        rect,
+        Rounding::same(7.0),
+        alpha(Color32::BLACK, 0x88),
+        4.0,
+        Vec2::new(0.0, 4.0),
+    );
+    let top = Rect::from_min_size(rect.min + Vec2::new(5.0, 0.0), Vec2::new(32.0, 10.0));
+    let bottom = Rect::from_min_size(
+        Pos2::new(rect.left(), rect.bottom() - 17.0),
+        Vec2::new(42.0, 17.0),
+    );
+    paint_gradient_rect(
+        ui,
+        top,
+        Rounding::same(4.0),
+        180.0,
+        &[
+            GradientStop {
+                at: 0.0,
+                color: Color32::from_rgb(203, 213, 225),
+            },
+            GradientStop {
+                at: 1.0,
+                color: Color32::from_rgb(100, 116, 139),
+            },
+        ],
+        None,
+        Stroke::new(1.0_f32, alpha(Color32::from_rgb(203, 213, 225), 0x55)),
+    );
+    paint_gradient_rect(
+        ui,
+        bottom,
+        Rounding::same(7.0),
+        90.0,
+        &[
+            GradientStop {
+                at: 0.0,
+                color: Color32::from_rgb(71, 85, 105),
+            },
+            GradientStop {
+                at: 0.45,
+                color: Color32::from_rgb(203, 213, 225),
+            },
+            GradientStop {
+                at: 1.0,
+                color: Color32::from_rgb(100, 116, 139),
+            },
+        ],
+        None,
+        Stroke::new(1.0_f32, alpha(Color32::from_rgb(226, 232, 240), 0x66)),
+    );
+    for offset in HINGE_SCREW_OFFSETS {
+        let center = Pos2::new(rect.left() + offset, bottom.top() + HINGE_SCREW_CENTER_Y);
+        ui.painter()
+            .circle_filled(center, 2.5, Color32::from_rgb(30, 41, 59));
+        ui.painter().circle_stroke(
+            center + Vec2::new(0.0, 0.6),
+            1.8,
+            Stroke::new(0.8_f32, alpha(Color32::BLACK, 0xaa)),
+        );
+    }
+}
+
+#[derive(Clone, Copy)]
+enum GraphicShape {
+    Diamond,
+    Circle,
+    Cross,
+    Square,
+    Blade,
+    Shield,
+    Orbit,
+}
+
+#[derive(Clone, Copy)]
+struct GraphicStyle {
+    accent: Color32,
+    secondary: Color32,
+    symbol: Option<&'static str>,
+    shape: GraphicShape,
+}
+
+fn graphic_style(index: usize) -> GraphicStyle {
+    match index % VISUAL_NAMES.len() {
+        0 => GraphicStyle {
+            accent: PINK,
+            secondary: HAIR,
+            symbol: Some("B"),
+            shape: GraphicShape::Diamond,
+        },
+        1 => GraphicStyle {
+            accent: Color32::from_rgb(183, 140, 255),
+            secondary: HAIR,
+            symbol: Some("CS"),
+            shape: GraphicShape::Circle,
+        },
+        2 => GraphicStyle {
+            accent: PINK_LIGHT,
+            secondary: SKIN,
+            symbol: Some("PD"),
+            shape: GraphicShape::Cross,
+        },
+        3 => GraphicStyle {
+            accent: Color32::from_rgb(245, 130, 32),
+            secondary: SKIN,
+            symbol: Some("S"),
+            shape: GraphicShape::Square,
+        },
+        4 => GraphicStyle {
+            accent: BLUE,
+            secondary: HAIR,
+            symbol: Some("É"),
+            shape: GraphicShape::Blade,
+        },
+        5 => GraphicStyle {
+            accent: PINK,
+            secondary: SKIN,
+            symbol: Some("F"),
+            shape: GraphicShape::Square,
+        },
+        6 => GraphicStyle {
+            accent: PINK,
+            secondary: WHITE,
+            symbol: Some("iWD"),
+            shape: GraphicShape::Shield,
+        },
+        7 => GraphicStyle {
+            accent: Color32::from_rgb(58, 164, 117),
+            secondary: WHITE,
+            symbol: None,
+            shape: GraphicShape::Circle,
+        },
+        8 => GraphicStyle {
+            accent: BLUE,
+            secondary: HAIR,
+            symbol: Some("SP"),
+            shape: GraphicShape::Orbit,
+        },
+        _ => GraphicStyle {
+            accent: PINK,
+            secondary: HAIR,
+            symbol: Some("D"),
+            shape: GraphicShape::Diamond,
+        },
+    }
+}
+
+fn paint_graphic(ui: &mut egui::Ui, rect: Rect, total: u64, animation: f32) {
+    let index = visual_index(total);
+    let style = graphic_style(index);
+    let opacity = animation.clamp(0.0, 1.0);
+    let eased = 1.0 - (1.0 - opacity).powi(3);
+    let animated_rect = Rect::from_center_size(
+        rect.center() + Vec2::new(0.0, 7.0 * (1.0 - eased)),
+        rect.size() * (0.97 + 0.03 * eased),
+    );
+    ui.painter().rect(
+        animated_rect,
+        Rounding::same(12.0),
+        alpha(style.accent, 18).gamma_multiply(eased),
+        Stroke::new(1.0_f32, alpha(style.accent, 102).gamma_multiply(eased)),
+    );
+    let icon_rect =
+        Rect::from_min_size(animated_rect.min + Vec2::new(12.0, 7.0), Vec2::splat(46.0));
+    paint_abstract_graphic(ui, icon_rect, style, eased);
+    let text_x = icon_rect.right() + 12.0;
+    ui.painter().text(
+        Pos2::new(text_x, animated_rect.top() + 17.0),
+        egui::Align2::LEFT_CENTER,
+        visual_name(total),
+        font(14.0, 800),
+        WHITE.gamma_multiply(eased),
+    );
+    ui.painter().text(
+        Pos2::new(text_x, animated_rect.top() + 39.0),
+        egui::Align2::LEFT_CENTER,
+        format!(
+            "Visuel {} / {}",
+            index % VISUAL_NAMES.len() + 1,
+            VISUAL_NAMES.len()
+        ),
+        font(11.0, 400),
+        MUTED.gamma_multiply(eased),
     );
 }
 
-fn paint_drag_dots(painter: &egui::Painter, center: Pos2, color: Color32) {
-    for x_offset in [-1.5, 1.5] {
-        for y_offset in [-3.0, 0.0, 3.0] {
-            painter.circle_filled(center + egui::vec2(x_offset, y_offset), 0.55, color);
+fn graphic_angle(shape: GraphicShape) -> f32 {
+    match shape {
+        GraphicShape::Diamond => 45.0_f32.to_radians(),
+        GraphicShape::Blade => -8.0_f32.to_radians(),
+        _ => 0.0,
+    }
+}
+
+fn paint_abstract_graphic(ui: &mut egui::Ui, rect: Rect, style: GraphicStyle, opacity: f32) {
+    let opacity = opacity.clamp(0.0, 1.0);
+    let outer = rect.shrink(3.0);
+    let rounding = match style.shape {
+        GraphicShape::Circle | GraphicShape::Orbit => Rounding::same(outer.width() * 0.5),
+        GraphicShape::Shield => Rounding {
+            nw: 14.0,
+            ne: 14.0,
+            sw: 20.0,
+            se: 20.0,
+        },
+        _ => Rounding::same(10.0),
+    };
+    let angle = graphic_angle(style.shape);
+
+    // drop-shadow(0 0 8px accent45), conservé comme ombre de contrôle.
+    for layer in (0..6).rev() {
+        let expansion = (layer + 1) as f32 * 8.0 / 6.0;
+        paint_solid_round_rect(
+            ui,
+            outer.expand(expansion),
+            Rounding::same(10.0 + expansion),
+            angle,
+            style.accent.gamma_multiply(0.035 * opacity),
+            Stroke::NONE,
+        );
+    }
+
+    let points = rounded_rect_points(outer, rounding, angle);
+    paint_gradient_polygon(ui.painter(), &points, outer, style, opacity);
+
+    // Ombre interne accent33, suivie par l'anneau secondaire à 9 px.
+    for layer in 0..6 {
+        let scale = 1.0 - (layer + 1) as f32 * 0.025;
+        let inner_points: Vec<Pos2> = points
+            .iter()
+            .map(|point| outer.center() + (*point - outer.center()) * scale)
+            .collect();
+        ui.painter().add(egui::Shape::Path(egui::epaint::PathShape {
+            points: inner_points,
+            closed: true,
+            fill: Color32::TRANSPARENT,
+            stroke: Stroke::new(
+                2.0_f32,
+                style
+                    .accent
+                    .gamma_multiply((0.10 - layer as f32 * 0.012) * opacity),
+            ),
+        }));
+    }
+
+    let inner = rect.shrink(9.0);
+    let inner_stroke = Stroke::new(1.0_f32, alpha(style.secondary, 153).gamma_multiply(opacity));
+    if matches!(style.shape, GraphicShape::Square) {
+        ui.painter().rect(
+            inner,
+            Rounding::same(4.0),
+            Color32::TRANSPARENT,
+            inner_stroke,
+        );
+    } else {
+        ui.painter()
+            .circle_stroke(inner.center(), inner.width() * 0.5, inner_stroke);
+    }
+    if matches!(style.shape, GraphicShape::Orbit) {
+        let center = Pos2::new(rect.right() - 3.5, rect.top() + 10.5);
+        for layer in (0..4).rev() {
+            ui.painter().circle_filled(
+                center,
+                3.5 + (layer + 1) as f32 * 2.0,
+                style.secondary.gamma_multiply(0.08 * opacity),
+            );
+        }
+        ui.painter()
+            .circle_filled(center, 3.5, style.secondary.gamma_multiply(opacity));
+    }
+
+    if let Some(symbol) = style.symbol {
+        let font_size = if symbol.chars().count() > 2 {
+            10.12
+        } else {
+            14.72
+        };
+        for (offset, color) in [
+            (
+                Vec2::new(0.0, 2.0),
+                Color32::BLACK.gamma_multiply(0.8 * opacity),
+            ),
+            (Vec2::ZERO, style.accent.gamma_multiply(0.40 * opacity)),
+            (Vec2::ZERO, style.secondary.gamma_multiply(opacity)),
+        ] {
+            paint_text(
+                ui,
+                rect.center() + offset,
+                egui::Align2::CENTER_CENTER,
+                symbol,
+                font_size,
+                900,
+                color,
+                -0.04,
+            );
+        }
+    } else {
+        paint_check_icon(
+            ui.painter(),
+            rect,
+            style.secondary.gamma_multiply(opacity),
+            style.accent.gamma_multiply(opacity),
+        );
+    }
+}
+
+fn paint_gradient_polygon(
+    painter: &egui::Painter,
+    points: &[Pos2],
+    bounds: Rect,
+    style: GraphicStyle,
+    opacity: f32,
+) {
+    paint_gradient_points(painter, points, bounds, |point| {
+        graphic_gradient_color(point, bounds, style, opacity)
+    });
+    painter.add(egui::Shape::Path(egui::epaint::PathShape {
+        points: points.to_vec(),
+        closed: true,
+        fill: Color32::TRANSPARENT,
+        stroke: Stroke::new(2.0_f32, style.accent.gamma_multiply(opacity)),
+    }));
+}
+
+fn graphic_gradient_color(point: Pos2, bounds: Rect, style: GraphicStyle, opacity: f32) -> Color32 {
+    let angle = graphic_angle(style.shape);
+    let offset = point - bounds.center();
+    let (sine, cosine) = angle.sin_cos();
+    let unrotated = bounds.center()
+        + Vec2::new(
+            offset.x * cosine + offset.y * sine,
+            -offset.x * sine + offset.y * cosine,
+        );
+    sample_linear(
+        unrotated,
+        bounds,
+        145.0,
+        &[
+            GradientStop {
+                at: 0.0,
+                color: alpha(style.accent, 0x38),
+            },
+            GradientStop {
+                at: 1.0,
+                color: alpha(INK, 0xcc),
+            },
+        ],
+    )
+    .gamma_multiply(opacity)
+}
+
+fn rounded_rect_points(rect: Rect, rounding: Rounding, angle: f32) -> Vec<Pos2> {
+    let maximum_radius = rect.width().min(rect.height()) * 0.5;
+    let radii = [
+        rounding.nw.clamp(0.0, maximum_radius),
+        rounding.ne.clamp(0.0, maximum_radius),
+        rounding.se.clamp(0.0, maximum_radius),
+        rounding.sw.clamp(0.0, maximum_radius),
+    ];
+    let corners = [
+        (
+            Pos2::new(rect.left() + radii[0], rect.top() + radii[0]),
+            radii[0],
+            180.0,
+        ),
+        (
+            Pos2::new(rect.right() - radii[1], rect.top() + radii[1]),
+            radii[1],
+            270.0,
+        ),
+        (
+            Pos2::new(rect.right() - radii[2], rect.bottom() - radii[2]),
+            radii[2],
+            0.0,
+        ),
+        (
+            Pos2::new(rect.left() + radii[3], rect.bottom() - radii[3]),
+            radii[3],
+            90.0,
+        ),
+    ];
+    let mut points = Vec::with_capacity(28);
+    for (center, radius, start_angle) in corners {
+        if radius <= 0.01 {
+            points.push(center);
+            continue;
+        }
+        for step in 0..=6 {
+            let angle = (start_angle + 90.0 * step as f32 / 6.0).to_radians();
+            points.push(polar(center, radius, angle));
         }
     }
+    if angle != 0.0 {
+        let cosine = angle.cos();
+        let sine = angle.sin();
+        for point in &mut points {
+            let offset = *point - rect.center();
+            *point = rect.center()
+                + Vec2::new(
+                    offset.x * cosine - offset.y * sine,
+                    offset.x * sine + offset.y * cosine,
+                );
+        }
+    }
+    points
 }
 
-fn paint_dashed_rounded_rect(ui: &mut egui::Ui, rect: Rect) {
-    let painter = ui.painter();
-    let radius = 3.5;
-    painter.rect(
-        rect,
-        Rounding::same(radius),
-        SEAMS,
-        Stroke::new(0.4_f32, SEAM),
-    );
-    let stroke = Stroke::new(0.7_f32, PINK);
-    let mut shapes = Vec::new();
-    egui::Shape::dashed_line_many(
-        &[
-            egui::pos2(rect.left() + radius, rect.top()),
-            egui::pos2(rect.right() - radius, rect.top()),
-        ],
-        stroke,
-        2.0,
-        1.5,
-        &mut shapes,
-    );
-    egui::Shape::dashed_line_many(
-        &[
-            egui::pos2(rect.right(), rect.top() + radius),
-            egui::pos2(rect.right(), rect.bottom() - radius),
-        ],
-        stroke,
-        2.0,
-        1.5,
-        &mut shapes,
-    );
-    egui::Shape::dashed_line_many(
-        &[
-            egui::pos2(rect.right() - radius, rect.bottom()),
-            egui::pos2(rect.left() + radius, rect.bottom()),
-        ],
-        stroke,
-        2.0,
-        1.5,
-        &mut shapes,
-    );
-    egui::Shape::dashed_line_many(
-        &[
-            egui::pos2(rect.left(), rect.bottom() - radius),
-            egui::pos2(rect.left(), rect.top() + radius),
-        ],
-        stroke,
-        2.0,
-        1.5,
-        &mut shapes,
-    );
-    for shape in shapes {
-        painter.add(shape);
+fn paint_gear(painter: &egui::Painter, center: Pos2, radius: f32, color: Color32, angle: f32) {
+    // Huit dents courtes autour d'une couronne épaisse : sans rayons ni double
+    // moyeu, la silhouette reste une roue dentée plutôt qu'un gouvernail.
+    painter.circle_stroke(center, radius * 0.58, Stroke::new(radius * 0.34, color));
+    for index in 0..GEAR_TEETH {
+        let tooth_angle = angle + index as f32 * std::f32::consts::TAU / GEAR_TEETH as f32;
+        painter.add(egui::Shape::convex_polygon(
+            gear_tooth_points(center, radius, tooth_angle).to_vec(),
+            color,
+            Stroke::NONE,
+        ));
     }
+}
+
+fn gear_tooth_points(center: Pos2, radius: f32, angle: f32) -> [Pos2; 4] {
+    [
+        polar(center, radius * 0.70, angle - GEAR_TOOTH_HALF_ANGLE),
+        polar(center, radius, angle - GEAR_TOOTH_HALF_ANGLE * 0.60),
+        polar(center, radius, angle + GEAR_TOOTH_HALF_ANGLE * 0.60),
+        polar(center, radius * 0.70, angle + GEAR_TOOTH_HALF_ANGLE),
+    ]
+}
+
+fn paint_power_icon(painter: &egui::Painter, center: Pos2, radius: f32, color: Color32) {
+    // Symbole Power original, tracé par arcs et segments plutôt qu'un glyphe.
+    let points: Vec<Pos2> = (0..=48)
+        .map(|step| {
+            let angle = (-60.0 + 300.0 * step as f32 / 48.0).to_radians();
+            polar(center, radius * 0.82, angle)
+        })
+        .collect();
+    painter.add(egui::Shape::Path(egui::epaint::PathShape {
+        points,
+        closed: false,
+        fill: Color32::TRANSPARENT,
+        stroke: Stroke::new(2.0_f32, color),
+    }));
+    painter.line_segment(
+        [
+            center + Vec2::new(0.0, -radius),
+            center + Vec2::new(0.0, -radius * 0.05),
+        ],
+        Stroke::new(2.2_f32, color),
+    );
+}
+
+fn paint_check_icon(painter: &egui::Painter, rect: Rect, color: Color32, accent: Color32) {
+    let points = [
+        rect.center() + Vec2::new(-10.0, 0.0),
+        rect.center() + Vec2::new(-3.0, 7.0),
+        rect.center() + Vec2::new(11.0, -8.0),
+    ];
+    for (offset, stroke_color, width) in [
+        (
+            Vec2::new(0.0, 2.0),
+            Color32::BLACK.gamma_multiply(0.8),
+            4.0_f32,
+        ),
+        (Vec2::ZERO, alpha(accent, 102), 4.0_f32),
+        (Vec2::ZERO, color, 2.8),
+    ] {
+        painter.add(egui::Shape::Path(egui::epaint::PathShape {
+            points: points.iter().map(|point| *point + offset).collect(),
+            closed: false,
+            fill: Color32::TRANSPARENT,
+            stroke: Stroke::new(width, stroke_color),
+        }));
+    }
+}
+
+fn polar(center: Pos2, radius: f32, angle: f32) -> Pos2 {
+    center + Vec2::new(radius * angle.cos(), radius * angle.sin())
+}
+
+fn text_job(
+    text: &str,
+    size: f32,
+    weight: u16,
+    color: Color32,
+    letter_spacing_em: f32,
+) -> egui::text::LayoutJob {
+    let mut job =
+        egui::text::LayoutJob::simple_singleline(text.to_owned(), font(size, weight), color);
+    job.sections[0].format.extra_letter_spacing = size * letter_spacing_em;
+    job
+}
+
+fn measure_text(ui: &egui::Ui, text: &str, size: f32, weight: u16, letter_spacing_em: f32) -> Vec2 {
+    ui.painter()
+        .layout_job(text_job(
+            text,
+            size,
+            weight,
+            Color32::WHITE,
+            letter_spacing_em,
+        ))
+        .size()
+}
+
+#[allow(clippy::too_many_arguments)]
+fn paint_text(
+    ui: &mut egui::Ui,
+    pos: Pos2,
+    anchor: egui::Align2,
+    text: &str,
+    size: f32,
+    weight: u16,
+    color: Color32,
+    letter_spacing_em: f32,
+) -> Rect {
+    let galley = ui
+        .painter()
+        .layout_job(text_job(text, size, weight, color, letter_spacing_em));
+    let rect = anchor.anchor_size(pos, galley.size());
+    ui.painter().galley(rect.min, galley, color);
+    rect
+}
+
+fn paint_fitted_total(ui: &mut egui::Ui, rect: Rect, formatted: &str, font_size: f32) {
+    paint_text(
+        ui,
+        rect.center(),
+        egui::Align2::CENTER_CENTER,
+        formatted,
+        font_size,
+        900,
+        WHITE,
+        -0.045,
+    );
+}
+
+fn main_rect_at(origin: Pos2, layout: Layout) -> Rect {
+    Rect::from_min_size(origin + layout.main_offset, layout.main_size)
+}
+
+fn panel_rect_at(origin: Pos2, layout: Layout, options_animation: f32) -> Rect {
+    Rect::from_min_size(
+        origin + layout.panel_offset + Vec2::new(0.0, 12.0 * (1.0 - options_animation)),
+        SETTINGS_SIZE,
+    )
+}
+
+fn initial_viewport_origin(monitor_size: Vec2, layout: Layout) -> Pos2 {
+    Pos2::new(
+        (monitor_size.x - SCREEN_MARGIN - layout.main_offset.x - layout.main_size.x).max(0.0),
+        (monitor_size.y - SCREEN_MARGIN - layout.main_offset.y - layout.main_size.y).max(0.0),
+    )
+}
+
+fn viewport_origin(anchor: MainAnchor, layout: Layout) -> Pos2 {
+    Pos2::new(
+        anchor.center_x - layout.main_offset.x - layout.main_size.x * 0.5,
+        anchor.bottom_y - layout.main_offset.y - layout.main_size.y,
+    )
 }
 
 fn viewport_rect(ctx: &egui::Context) -> Option<Rect> {
     ctx.input(|input| input.viewport().outer_rect.or(input.viewport().inner_rect))
 }
 
-fn panel_height_for_viewport(
-    available_height: f32,
-    panel_animation: f32,
-    native_wayland: bool,
-) -> f32 {
-    let panel_animation = panel_animation.clamp(0.0, 1.0);
-    if native_wayland {
-        (available_height.max(0.0) - MIN_MAIN_HEIGHT).clamp(0.0, OPTIONS_HEIGHT) * panel_animation
+fn window_level(always_on_top: bool) -> WindowLevel {
+    if always_on_top {
+        WindowLevel::AlwaysOnTop
     } else {
-        OPTIONS_HEIGHT * panel_animation
+        WindowLevel::Normal
     }
 }
 
-#[cfg(test)]
-fn interface_rects(origin: Pos2, panel_height: f32) -> (Rect, Rect, Rect) {
-    let panel_height = panel_height.clamp(0.0, OPTIONS_HEIGHT);
-    interface_rects_within(origin, panel_height, WIDGET_HEIGHT + panel_height)
+fn sanitize_confirmation_value(value: &str) -> String {
+    value
+        .chars()
+        .filter(|character| character.is_ascii_digit())
+        .collect()
 }
 
-fn interface_rects_within(
-    origin: Pos2,
-    requested_panel_height: f32,
-    available_height: f32,
-) -> (Rect, Rect, Rect) {
-    let available_height = available_height.max(0.0);
-    let requested_panel_height = requested_panel_height.clamp(0.0, OPTIONS_HEIGHT);
-    let maximum_panel_height = (available_height - MIN_MAIN_HEIGHT).clamp(0.0, OPTIONS_HEIGHT);
-    let panel_height = requested_panel_height.min(maximum_panel_height);
-    let main_height = (available_height - panel_height).clamp(0.0, WIDGET_HEIGHT);
-    let full_height = panel_height + main_height;
-    let full_origin = egui::pos2(
-        origin.x,
-        origin.y + (available_height - full_height).max(0.0),
-    );
-    let full_rect = Rect::from_min_size(full_origin, egui::vec2(WIDGET_WIDTH, full_height));
-    let panel_rect = Rect::from_min_size(full_origin, egui::vec2(WIDGET_WIDTH, panel_height));
-    let main_rect = Rect::from_min_size(
-        full_origin + egui::vec2(0.0, panel_height),
-        egui::vec2(WIDGET_WIDTH, main_height),
-    );
-    (full_rect, panel_rect, main_rect)
+fn confirmation_matches(value: &str, total: u64) -> bool {
+    !value.is_empty() && value.parse::<u64>() == Ok(total)
 }
 
-fn main_top_from_viewport(viewport_top: f32, applied_panel_height: f32) -> f32 {
-    viewport_top + applied_panel_height
+fn fitted_font_size(ui: &egui::Ui, text: &str, max_width: f32, preferred_size: f32) -> f32 {
+    fit_font_size(max_width, preferred_size, |size| {
+        measure_text(ui, text, size, 900, -0.045).x
+    })
 }
 
-fn viewport_top_for_main(main_top: f32, panel_height: f32) -> f32 {
-    main_top - panel_height
-}
-
-fn panel_is_animating(value: f32) -> bool {
-    value > 0.0 && value < 1.0
-}
-
-fn panel_drag_sense(value: f32) -> Sense {
-    if panel_is_animating(value) {
-        Sense::hover()
-    } else {
-        Sense::drag()
+fn fit_font_size(max_width: f32, preferred_size: f32, width_at_size: impl Fn(f32) -> f32) -> f32 {
+    let mut size = preferred_size;
+    while size > 12.0 && width_at_size(size) > max_width {
+        size = (size - 1.0).max(12.0);
     }
-}
-
-fn smoothstep(value: f32) -> f32 {
-    let value = value.clamp(0.0, 1.0);
-    value * value * (3.0 - 2.0 * value)
-}
-
-fn gear_angle(panel_animation: f32) -> f32 {
-    panel_animation * GEAR_OPEN_ANGLE_DEGREES * std::f32::consts::PI / 180.0
-}
-
-fn polar(center: Pos2, radius: f32, angle: f32) -> Pos2 {
-    center + Vec2::new(radius * angle.cos(), radius * angle.sin())
+    size
 }
 
 fn format_total(total: u64) -> String {
@@ -1253,20 +2478,6 @@ fn format_total(total: u64) -> String {
     formatted
 }
 
-fn window_level(always_on_top: bool) -> WindowLevel {
-    if always_on_top {
-        WindowLevel::AlwaysOnTop
-    } else {
-        WindowLevel::Normal
-    }
-}
-
-fn lock_shared(shared: &Arc<Mutex<SharedState>>) -> MutexGuard<'_, SharedState> {
-    shared
-        .lock()
-        .unwrap_or_else(|poisoned| poisoned.into_inner())
-}
-
 fn shorten(text: &str, maximum: usize) -> String {
     let mut chars = text.chars();
     let shortened: String = chars.by_ref().take(maximum).collect();
@@ -1277,135 +2488,484 @@ fn shorten(text: &str, maximum: usize) -> String {
     }
 }
 
+fn lerp(first: f32, second: f32, value: f32) -> f32 {
+    first + (second - first) * value
+}
+
+fn alpha(color: Color32, alpha: u8) -> Color32 {
+    let straight = straight_rgba(color);
+    color_from_straight([straight[0], straight[1], straight[2], alpha as f32 / 255.0])
+}
+
+#[derive(Clone, Copy)]
+struct GradientStop {
+    at: f32,
+    color: Color32,
+}
+
+#[derive(Clone, Copy)]
+struct RadialGradient {
+    center_x: f32,
+    center_y: f32,
+    radius: f32,
+    color: Color32,
+}
+
+fn premultiplied_rgba(color: Color32) -> [f32; 4] {
+    let channels = color.to_array();
+    [
+        channels[0] as f32 / 255.0,
+        channels[1] as f32 / 255.0,
+        channels[2] as f32 / 255.0,
+        channels[3] as f32 / 255.0,
+    ]
+}
+
+fn straight_rgba(color: Color32) -> [f32; 4] {
+    let premultiplied = premultiplied_rgba(color);
+    let alpha = premultiplied[3];
+    if alpha <= f32::EPSILON {
+        return [0.0; 4];
+    }
+    [
+        premultiplied[0] / alpha,
+        premultiplied[1] / alpha,
+        premultiplied[2] / alpha,
+        alpha,
+    ]
+}
+
+fn color_from_premultiplied(channels: [f32; 4]) -> Color32 {
+    Color32::from_rgba_premultiplied(
+        (channels[0].clamp(0.0, 1.0) * 255.0).round() as u8,
+        (channels[1].clamp(0.0, 1.0) * 255.0).round() as u8,
+        (channels[2].clamp(0.0, 1.0) * 255.0).round() as u8,
+        (channels[3].clamp(0.0, 1.0) * 255.0).round() as u8,
+    )
+}
+
+fn color_from_straight(channels: [f32; 4]) -> Color32 {
+    let alpha = channels[3].clamp(0.0, 1.0);
+    color_from_premultiplied([
+        channels[0].clamp(0.0, 1.0) * alpha,
+        channels[1].clamp(0.0, 1.0) * alpha,
+        channels[2].clamp(0.0, 1.0) * alpha,
+        alpha,
+    ])
+}
+
+// CSS interpole les dégradés en RGBA prémultiplié, et non en couleur droite.
+fn mix_css(first: Color32, second: Color32, amount: f32) -> Color32 {
+    let amount = amount.clamp(0.0, 1.0);
+    let a = premultiplied_rgba(first);
+    let b = premultiplied_rgba(second);
+    color_from_premultiplied([
+        lerp(a[0], b[0], amount),
+        lerp(a[1], b[1], amount),
+        lerp(a[2], b[2], amount),
+        lerp(a[3], b[3], amount),
+    ])
+}
+
+fn over(front: Color32, back: Color32) -> Color32 {
+    let front = premultiplied_rgba(front);
+    let back = premultiplied_rgba(back);
+    color_from_premultiplied([
+        front[0] + back[0] * (1.0 - front[3]),
+        front[1] + back[1] * (1.0 - front[3]),
+        front[2] + back[2] * (1.0 - front[3]),
+        front[3] + back[3] * (1.0 - front[3]),
+    ])
+}
+
+fn linear_position(point: Pos2, bounds: Rect, angle_degrees: f32) -> f32 {
+    let angle = angle_degrees.to_radians();
+    let direction = Vec2::new(angle.sin(), -angle.cos());
+    let centered = point - bounds.center();
+    let denominator = (bounds.width() * direction.x).abs() + (bounds.height() * direction.y).abs();
+    if denominator <= f32::EPSILON {
+        return 0.0;
+    }
+    (0.5 + centered.dot(direction) / denominator).clamp(0.0, 1.0)
+}
+
+fn sample_linear(point: Pos2, bounds: Rect, angle: f32, stops: &[GradientStop]) -> Color32 {
+    let position = linear_position(point, bounds, angle);
+    if position <= stops[0].at {
+        return stops[0].color;
+    }
+    for pair in stops.windows(2) {
+        let first = pair[0];
+        let second = pair[1];
+        if position <= second.at {
+            let width = (second.at - first.at).max(f32::EPSILON);
+            return mix_css(first.color, second.color, (position - first.at) / width);
+        }
+    }
+    stops[stops.len() - 1].color
+}
+
+fn sample_radial(point: Pos2, bounds: Rect, gradient: RadialGradient) -> Color32 {
+    let center = Pos2::new(
+        bounds.left() + bounds.width() * gradient.center_x,
+        bounds.top() + bounds.height() * gradient.center_y,
+    );
+    let maximum_distance = [
+        bounds.left_top(),
+        bounds.right_top(),
+        bounds.right_bottom(),
+        bounds.left_bottom(),
+    ]
+    .into_iter()
+    .map(|corner| corner.distance(center))
+    .fold(0.0_f32, f32::max)
+    .max(1.0);
+    let distance = point.distance(center) / maximum_distance;
+    if distance >= gradient.radius {
+        Color32::TRANSPARENT
+    } else {
+        gradient
+            .color
+            .gamma_multiply(1.0 - distance / gradient.radius)
+    }
+}
+
+fn paint_gradient_points(
+    painter: &egui::Painter,
+    points: &[Pos2],
+    bounds: Rect,
+    color_at: impl Fn(Pos2) -> Color32,
+) {
+    const RINGS: usize = 8;
+    if points.len() < 3 {
+        return;
+    }
+    let count = points.len();
+    let center = bounds.center();
+    let mut mesh = egui::Mesh::default();
+    mesh.colored_vertex(center, color_at(center));
+    for ring in 1..=RINGS {
+        let scale = ring as f32 / RINGS as f32;
+        for point in points {
+            let position = center + (*point - center) * scale;
+            mesh.colored_vertex(position, color_at(position));
+        }
+    }
+    for index in 0..count {
+        mesh.add_triangle(0, 1 + index as u32, 1 + ((index + 1) % count) as u32);
+    }
+    for ring in 1..RINGS {
+        let inner = 1 + (ring - 1) * count;
+        let outer = 1 + ring * count;
+        for index in 0..count {
+            let next = (index + 1) % count;
+            let a = (inner + index) as u32;
+            let b = (inner + next) as u32;
+            let c = (outer + index) as u32;
+            let d = (outer + next) as u32;
+            mesh.add_triangle(a, c, d);
+            mesh.add_triangle(a, d, b);
+        }
+    }
+    painter.add(egui::Shape::mesh(mesh));
+}
+
+#[allow(clippy::too_many_arguments)]
+fn paint_gradient_rect(
+    ui: &mut egui::Ui,
+    rect: Rect,
+    rounding: Rounding,
+    angle: f32,
+    stops: &[GradientStop],
+    radial: Option<RadialGradient>,
+    border: Stroke,
+) {
+    let points = rounded_rect_points(rect, rounding, 0.0);
+    paint_gradient_points(ui.painter(), &points, rect, |point| {
+        let linear = sample_linear(point, rect, angle, stops);
+        radial.map_or(linear, |gradient| {
+            over(sample_radial(point, rect, gradient), linear)
+        })
+    });
+    if border != Stroke::NONE {
+        ui.painter().add(egui::Shape::Path(egui::epaint::PathShape {
+            points,
+            closed: true,
+            fill: Color32::TRANSPARENT,
+            stroke: border,
+        }));
+    }
+}
+
+fn paint_solid_round_rect(
+    ui: &mut egui::Ui,
+    rect: Rect,
+    rounding: Rounding,
+    angle: f32,
+    fill: Color32,
+    border: Stroke,
+) {
+    let points = rounded_rect_points(rect, rounding, angle);
+    ui.painter().add(egui::Shape::convex_polygon(
+        points.clone(),
+        fill,
+        Stroke::NONE,
+    ));
+    if border != Stroke::NONE {
+        ui.painter().add(egui::Shape::Path(egui::epaint::PathShape {
+            points,
+            closed: true,
+            fill: Color32::TRANSPARENT,
+            stroke: border,
+        }));
+    }
+}
+
+fn paint_control_shadow(
+    ui: &mut egui::Ui,
+    rect: Rect,
+    rounding: Rounding,
+    color: Color32,
+    blur: f32,
+    offset: Vec2,
+) {
+    const LAYERS: usize = 12;
+    for layer in (0..LAYERS).rev() {
+        let amount = (layer + 1) as f32 / LAYERS as f32;
+        let expansion = blur * amount;
+        let opacity = 0.025 + 0.12 * (1.0 - amount);
+        ui.painter().rect(
+            rect.expand(expansion).translate(offset),
+            Rounding {
+                nw: rounding.nw + expansion,
+                ne: rounding.ne + expansion,
+                sw: rounding.sw + expansion,
+                se: rounding.se + expansion,
+            },
+            color.gamma_multiply(opacity),
+            Stroke::NONE,
+        );
+    }
+}
+
+fn paint_inner_shadow(
+    ui: &mut egui::Ui,
+    rect: Rect,
+    rounding: Rounding,
+    color: Color32,
+    blur: f32,
+    offset: Vec2,
+) {
+    const LAYERS: usize = 8;
+    let painter = ui.painter().with_clip_rect(rect);
+    for layer in 0..LAYERS {
+        let amount = (layer + 1) as f32 / LAYERS as f32;
+        let inset = blur * amount;
+        painter.rect(
+            rect.shrink(inset * 0.5).translate(offset * (1.0 - amount)),
+            Rounding::same(
+                (rounding
+                    .nw
+                    .max(rounding.ne)
+                    .max(rounding.sw)
+                    .max(rounding.se)
+                    - inset * 0.5)
+                    .max(0.0),
+            ),
+            Color32::TRANSPARENT,
+            Stroke::new(
+                (blur / LAYERS as f32).max(1.0),
+                color.gamma_multiply(0.08 + 0.18 * (1.0 - amount)),
+            ),
+        );
+    }
+}
+
+fn lock_shared(shared: &Arc<Mutex<SharedState>>) -> MutexGuard<'_, SharedState> {
+    shared
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
 
     #[test]
-    fn dimensions_match_the_validated_mockup() {
-        assert_eq!(WIDGET_WIDTH, 168.0);
-        assert_eq!(WIDGET_WIDTH, 252.0 * 2.0 / 3.0);
-        assert_eq!(WIDGET_HEIGHT, (72.0_f32 * 1.33).round());
-        assert_eq!(WIDGET_HEIGHT, 96.0);
-        assert_eq!(OPTIONS_HEIGHT, 112.0);
-        assert_eq!(OPEN_HEIGHT, 208.0);
-    }
-
-    #[test]
-    fn normal_mode_scales_every_dimension_by_25_percent() {
-        assert_eq!(UI_ZOOM, 1.25);
-        assert_eq!(WIDGET_WIDTH * UI_ZOOM, 210.0);
-        assert_eq!(WIDGET_HEIGHT * UI_ZOOM, 120.0);
-        assert_eq!(OPTIONS_HEIGHT * UI_ZOOM, 140.0);
-        assert_eq!(OPEN_HEIGHT * UI_ZOOM, 260.0);
-    }
-
-    #[test]
-    fn closed_layout_contains_only_the_main_window() {
-        let (full, panel, main) = interface_rects(egui::pos2(500.0, 400.0), 0.0);
-        assert_eq!(full, main);
-        assert_eq!(full.width(), WIDGET_WIDTH);
-        assert_eq!(full.height(), WIDGET_HEIGHT);
-        assert_eq!(panel.height(), 0.0);
-    }
-
-    #[test]
-    fn open_layout_is_attached_above_with_the_same_width() {
-        let (full, panel, main) = interface_rects(egui::pos2(500.0, 288.0), OPTIONS_HEIGHT);
-        assert_eq!(full.height(), OPEN_HEIGHT);
-        assert_eq!(panel.width(), main.width());
-        assert_eq!(panel.bottom(), main.top());
-        assert_eq!(main.height(), WIDGET_HEIGHT);
-        assert_eq!(full.bottom(), main.bottom());
-    }
-
-    #[test]
-    fn reduced_layout_preserves_the_counter_and_options_header() {
-        let (full, panel, main) =
-            interface_rects_within(egui::pos2(500.0, 304.0), OPTIONS_HEIGHT, 96.0);
-        assert_eq!(full.height(), 96.0);
-        assert_eq!(panel.height(), 42.0);
-        assert_eq!(main.height(), MIN_MAIN_HEIGHT);
-        assert_eq!(main.height(), 54.0);
-        assert!(panel.height() >= 17.0);
-        assert_eq!(panel.bottom(), main.top());
-        assert_eq!(full.bottom(), 400.0);
-        assert_eq!(main.bottom(), full.bottom());
-    }
-
-    #[test]
-    fn native_wayland_panel_uses_the_full_animation_range() {
-        assert_eq!(panel_height_for_viewport(96.0, 0.0, true), 0.0);
-        assert_eq!(panel_height_for_viewport(96.0, 0.5, true), 21.0);
-        assert_eq!(panel_height_for_viewport(96.0, 1.0, true), 42.0);
-        assert_eq!(panel_height_for_viewport(40.0, 1.0, true), 0.0);
-        assert_eq!(panel_height_for_viewport(96.0, 0.5, false), 56.0);
-
-        let (_, panel, main) = interface_rects_within(
-            egui::pos2(500.0, 304.0),
-            panel_height_for_viewport(96.0, 0.5, true),
-            96.0,
+    fn validated_dimensions_are_exact() {
+        assert_eq!(NORMAL_SIZE, Vec2::new(360.0, 202.0));
+        assert_eq!(COMPACT_SIZE, Vec2::new(250.0, 80.0));
+        assert_eq!(SETTINGS_SIZE, Vec2::new(360.0, 560.0));
+        assert_eq!(SHADOW_MARGIN, 64.0);
+        assert_eq!(with_shadow_margins(NORMAL_SIZE), Vec2::new(488.0, 330.0));
+        assert_eq!(with_shadow_margins(COMPACT_SIZE), Vec2::new(378.0, 208.0));
+        assert_eq!(
+            with_shadow_margins(Vec2::new(360.0, 762.0)),
+            Vec2::new(488.0, 890.0)
         );
-        assert_eq!(panel.height(), 21.0);
-        assert_eq!(main.height(), 75.0);
+        assert_eq!(GEAR_SIZE, 38.0);
+        assert_eq!(OPEN_HERE_SIZE, Vec2::new(104.0, 32.0));
+        assert_eq!(HINGE_SCREW_OFFSETS, [9.5, 32.5]);
+        assert_eq!(HINGE_SCREW_CENTER_Y, 8.5);
+        assert_eq!(COMPACT_TEXT_WIDTH, 172.0);
+        assert_eq!(crate::core::VISUAL_INTERVAL, 2_000);
     }
 
     #[test]
-    fn adaptive_layout_never_exceeds_the_real_viewport() {
-        for available_height in [0.0, 20.0, 53.0, 54.0, 80.0, 96.0, 150.0, 208.0, 260.0] {
-            for requested_panel in [0.0, 56.0, OPTIONS_HEIGHT] {
-                let origin = egui::pos2(500.0, 300.0);
-                let (full, panel, main) =
-                    interface_rects_within(origin, requested_panel, available_height);
-                assert!(full.height() <= available_height + 0.001);
-                assert!(panel.height() <= requested_panel + 0.001);
-                assert!(main.height() <= WIDGET_HEIGHT);
-                assert!((full.bottom() - (origin.y + available_height)).abs() < 0.001);
-                assert_eq!(main.bottom(), full.bottom());
-                if available_height >= MIN_MAIN_HEIGHT {
-                    assert!(main.height() >= MIN_MAIN_HEIGHT - 0.001);
-                }
-            }
+    fn closed_layouts_match_the_mockup() {
+        let normal = Layout::compute(1.0, false);
+        assert_eq!(normal.viewport_size, Vec2::new(488.0, 330.0));
+        assert_eq!(normal.main_size, NORMAL_SIZE);
+        assert_eq!(normal.main_offset, Vec2::splat(SHADOW_MARGIN));
+        let compact = Layout::compute(0.0, false);
+        assert_eq!(compact.viewport_size, Vec2::new(378.0, 208.0));
+        assert_eq!(compact.main_size, COMPACT_SIZE);
+        assert_eq!(compact.main_offset, Vec2::splat(SHADOW_MARGIN));
+    }
+
+    #[test]
+    fn initial_position_preserves_the_visible_screen_margin() {
+        let layout = Layout::compute(1.0, false);
+        let monitor_size = Vec2::new(1920.0, 1080.0);
+        let origin = initial_viewport_origin(monitor_size, layout);
+        let main = main_rect_at(origin, layout);
+        assert_eq!(origin, Pos2::new(1480.0, 798.0));
+        assert_eq!(main.right(), monitor_size.x - SCREEN_MARGIN);
+        assert_eq!(main.bottom(), monitor_size.y - SCREEN_MARGIN);
+        assert_eq!(
+            origin.x + layout.viewport_size.x - monitor_size.x,
+            SHADOW_MARGIN - SCREEN_MARGIN
+        );
+        assert_eq!(
+            origin.y + layout.viewport_size.y - monitor_size.y,
+            SHADOW_MARGIN - SCREEN_MARGIN
+        );
+    }
+
+    #[test]
+    fn open_layouts_keep_the_main_window_anchored() {
+        for mode_animation in [0.0, 1.0] {
+            let closed = Layout::compute(mode_animation, false);
+            let opened = Layout::compute(mode_animation, true);
+            let closed_origin = Pos2::new(500.0, 400.0);
+            let closed_main = main_rect_at(closed_origin, closed);
+            let anchor = MainAnchor {
+                center_x: closed_main.center().x,
+                bottom_y: closed_main.bottom(),
+            };
+            let opened_origin = viewport_origin(anchor, opened);
+            let opened_main = main_rect_at(opened_origin, opened);
+            assert_eq!(opened_main, closed_main);
+            assert_eq!(opened.viewport_size.x, NORMAL_SIZE.x + 2.0 * SHADOW_MARGIN);
+            assert_eq!(
+                opened.viewport_size.y,
+                closed.main_size.y + SETTINGS_SIZE.y + 2.0 * SHADOW_MARGIN
+            );
         }
+        let normal = Layout::compute(1.0, true);
+        assert_eq!(normal.viewport_size, Vec2::new(488.0, 890.0));
+        assert_eq!(normal.main_offset, Vec2::new(64.0, 624.0));
+        assert_eq!(normal.panel_offset, Vec2::new(64.0, 64.0));
     }
 
     #[test]
-    fn viewport_animation_preserves_the_main_anchor() {
-        let main_top = main_top_from_viewport(344.0, 56.0);
-        assert_eq!(main_top, 400.0);
-        assert_eq!(viewport_top_for_main(main_top, OPTIONS_HEIGHT), 288.0);
-        assert_eq!(viewport_top_for_main(main_top, 0.0), 400.0);
+    fn compact_panel_overflows_fifty_five_pixels_on_each_side() {
+        let layout = Layout::compute(0.0, true);
+        assert_eq!(layout.viewport_size, Vec2::new(488.0, 768.0));
+        assert_eq!(layout.main_offset, Vec2::new(119.0, 624.0));
+        assert_eq!(layout.panel_offset, Vec2::splat(SHADOW_MARGIN));
+        assert_eq!(layout.main_offset.x - SHADOW_MARGIN, 55.0);
+        assert_eq!(
+            layout.viewport_size.x - layout.main_offset.x - layout.main_size.x - SHADOW_MARGIN,
+            55.0
+        );
     }
 
     #[test]
-    fn animation_and_gear_rotation_have_soft_endpoints() {
-        assert_eq!(smoothstep(0.0), 0.0);
-        assert_eq!(smoothstep(0.5), 0.5);
-        assert_eq!(smoothstep(1.0), 1.0);
-        assert!(!panel_is_animating(0.0));
-        assert!(panel_is_animating(0.5));
-        assert!(!panel_is_animating(1.0));
-        assert_eq!(gear_angle(0.0), 0.0);
-        assert!((gear_angle(1.0) - 35.0_f32.to_radians()).abs() < 0.000_001);
-    }
-
-    #[test]
-    fn totals_use_french_thousands_groups() {
+    fn totals_use_french_thousands_groups_and_fit() {
         assert_eq!(format_total(0), "0");
         assert_eq!(format_total(12_847), "12\u{202f}847");
-        assert_eq!(format_total(1_000_000), "1\u{202f}000\u{202f}000");
+        assert_eq!(format_total(123_456_789), "123\u{202f}456\u{202f}789");
+        assert_eq!(fit_font_size(100.0, 44.0, |size| size * 2.0), 44.0);
+        assert_eq!(fit_font_size(100.0, 44.0, |size| size * 4.0), 25.0);
+        assert_eq!(fit_font_size(10.0, 44.0, |size| size * 4.0), 12.0);
     }
 
     #[test]
-    fn reset_uses_emergency_colors() {
-        assert_eq!(RESET_BUTTON_STYLE.fill, Color32::from_rgb(200, 40, 60));
-        assert_eq!(RESET_BUTTON_STYLE.border, Color32::from_rgb(255, 126, 146));
-        assert_eq!(RESET_BUTTON_STYLE.text, WHITE);
+    fn reset_confirmation_requires_the_exact_current_total() {
+        assert_eq!(sanitize_confirmation_value("12a-3 4"), "1234");
+        assert!(confirmation_matches("12345", 12_345));
+        assert!(confirmation_matches("00123", 123));
+        assert!(!confirmation_matches("", 0));
+        assert!(!confirmation_matches("123", 124));
+        assert!(!confirmation_matches("18446744073709551616", u64::MAX));
+        assert!(!confirmation_matches("12x", 12));
+    }
+
+    #[test]
+    fn always_on_top_is_disabled_by_default() {
+        assert_eq!(default_window_level(), WindowLevel::Normal);
     }
 
     #[test]
     fn always_on_top_maps_to_the_native_window_level() {
         assert_eq!(window_level(true), WindowLevel::AlwaysOnTop);
         assert_eq!(window_level(false), WindowLevel::Normal);
+    }
+
+    #[test]
+    fn gear_teeth_are_eight_compact_radial_shapes() {
+        assert_eq!(GEAR_TEETH, 8);
+        for index in 0..GEAR_TEETH {
+            let angle = index as f32 * std::f32::consts::TAU / GEAR_TEETH as f32;
+            for point in gear_tooth_points(Pos2::ZERO, 10.0, angle) {
+                let radius = (point.x * point.x + point.y * point.y).sqrt();
+                assert!((radius - 7.0).abs() < 0.001 || (radius - 10.0).abs() < 0.001);
+            }
+        }
+    }
+
+    #[test]
+    fn all_ten_abstract_graphics_have_styles() {
+        for (index, name) in VISUAL_NAMES.iter().enumerate() {
+            let style = graphic_style(index);
+            assert!(style.symbol.is_some() || index == 7);
+            assert!(!name.is_empty());
+        }
+        assert_eq!(graphic_style(10).symbol, graphic_style(0).symbol);
+    }
+
+    #[test]
+    fn css_alpha_is_premultiplied_in_gamma_space() {
+        assert_eq!(
+            alpha(Color32::from_rgb(255, 64, 32), 128).to_array(),
+            [128, 32, 16, 128]
+        );
+        assert_eq!(
+            color_from_straight([1.0, 0.5, 0.0, 0.5]).to_array(),
+            [128, 64, 0, 128]
+        );
+    }
+
+    #[test]
+    fn css_gradients_interpolate_premultiplied_channels() {
+        let first = color_from_straight([1.0, 0.0, 0.0, 0.5]);
+        let second = color_from_straight([0.0, 0.0, 1.0, 1.0]);
+        let mixed = straight_rgba(mix_css(first, second, 0.5));
+        assert!((mixed[0] - 1.0 / 3.0).abs() < 0.01);
+        assert!(mixed[1].abs() < 0.01);
+        assert!((mixed[2] - 2.0 / 3.0).abs() < 0.01);
+        assert!((mixed[3] - 0.75).abs() < 0.01);
+    }
+
+    #[test]
+    fn css_source_over_preserves_premultiplied_alpha() {
+        let front = color_from_straight([1.0, 0.0, 0.0, 0.5]);
+        let back = color_from_straight([0.0, 0.0, 1.0, 0.5]);
+        let composed = premultiplied_rgba(over(front, back));
+        assert!((composed[0] - 0.5).abs() < 0.01);
+        assert!(composed[1].abs() < 0.01);
+        assert!((composed[2] - 0.25).abs() < 0.01);
+        assert!((composed[3] - 0.75).abs() < 0.01);
     }
 }
