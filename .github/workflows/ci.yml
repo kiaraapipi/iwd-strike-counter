@@ -5,10 +5,12 @@ on:
     branches:
       - main
       - develop
+      - 'release/*'
   pull_request:
     branches:
       - main
       - develop
+      - 'release/*'
   workflow_dispatch:
 
 concurrency:
@@ -76,7 +78,31 @@ jobs:
       - name: Install native build dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install -y pkg-config libdbus-1-dev libx11-dev libxcursor-dev libxrandr-dev libxi-dev libxinerama-dev libwayland-dev libxkbcommon-dev libxkbcommon-x11-dev libxcb-render0-dev libxcb-shape0-dev libxcb-xfixes0-dev
+          sudo apt-get install -y pkg-config libdbus-1-dev libx11-dev libxcursor-dev libxrandr-dev libxi-dev libxinerama-dev libwayland-dev libxkbcommon-dev libxkbcommon-x11-dev libxcb-render0-dev libxcb-shape0-dev libxcb-xfixes0-dev glslang-tools
+      - name: Validate OpenGL 3.30 shaders
+        run: |
+          python3 scripts/check_render_shaders.py
+          python3 -m py_compile scripts/package_test_release.py scripts/check_render_shaders.py scripts/check_msrv_metadata.py
+          bash -n scripts/build-bazzite.sh scripts/build-feature-fedora.sh scripts/measure-process.sh scripts/install-input-access.sh scripts/uninstall-input-access.sh
+      - name: Smoke-test Linux test packaging
+        shell: bash
+        run: |
+          set -euo pipefail
+          version=$(tr -d '\r\n' < PACKAGE_VERSION)
+          python3 scripts/package_test_release.py \
+            --version "$version" \
+            --platform linux \
+            --binary Cargo.toml \
+            --output-dir "$RUNNER_TEMP/package-smoke"
+          printf 'Archive de développement temporaire, non validée.\n' \
+            > "$RUNNER_TEMP/DEV-BUILD.txt"
+          python3 scripts/package_test_release.py \
+            --version "$version" \
+            --platform linux \
+            --binary Cargo.toml \
+            --output-dir "$RUNNER_TEMP/package-dev-smoke" \
+            --package-stem iwd-strike-counter-dev-smoke-linux-fedora45-x86_64 \
+            --notes "$RUNNER_TEMP/DEV-BUILD.txt"
       - name: Run Linux checks
         id: checks
         continue-on-error: true
@@ -84,10 +110,98 @@ jobs:
         run: |
           set -o pipefail
           {
-            cargo test --all-targets &&
-            cargo clippy --all-targets -- -D warnings &&
-            cargo build --release
+            cargo test --all-targets --locked &&
+            cargo clippy --all-targets --locked -- -D warnings &&
+            cargo build --release --locked
           } 2>&1 | tee "$RUNNER_TEMP/checks.log"
+      - name: Prepare Fedora development package metadata
+        id: dev_metadata
+        if: >-
+          github.event_name == 'pull_request' &&
+          startsWith(github.event.pull_request.head.ref, 'feature/') &&
+          steps.checks.outcome == 'success'
+        shell: bash
+        env:
+          DEV_BRANCH: ${{ github.event.pull_request.head.ref }}
+          DEV_COMMIT: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          slug=$(printf '%s' "$DEV_BRANCH" | sed -E 's/[^A-Za-z0-9.+-]+/-/g; s/^-+//; s/-+$//')
+          test -n "$slug"
+          short_sha=${DEV_COMMIT:0:12}
+          test ${#short_sha} -eq 12
+          stem="iwd-strike-counter-dev-${slug}-${short_sha}-linux-fedora45-x86_64"
+          echo "stem=$stem" >> "$GITHUB_OUTPUT"
+      - name: Check out exact feature head for Fedora development package
+        if: >-
+          github.event_name == 'pull_request' &&
+          startsWith(github.event.pull_request.head.ref, 'feature/') &&
+          steps.dev_metadata.outcome == 'success'
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          path: feature-src
+      - name: Build and package Fedora 45 development ZIP
+        id: package_dev
+        continue-on-error: true
+        if: >-
+          github.event_name == 'pull_request' &&
+          startsWith(github.event.pull_request.head.ref, 'feature/') &&
+          steps.dev_metadata.outcome == 'success'
+        shell: bash
+        env:
+          DEV_BRANCH: ${{ github.event.pull_request.head.ref }}
+          DEV_COMMIT: ${{ github.event.pull_request.head.sha }}
+          DEV_STEM: ${{ steps.dev_metadata.outputs.stem }}
+        run: |
+          set -euo pipefail
+          docker run --rm \
+            -e DEV_BRANCH \
+            -e DEV_COMMIT \
+            -e DEV_STEM \
+            -v "$PWD/feature-src:/work" \
+            -w /work \
+            registry.fedoraproject.org/fedora-toolbox:45 \
+            bash scripts/build-feature-fedora.sh \
+            2>&1 | tee "$RUNNER_TEMP/package-dev.log"
+      - name: Upload Fedora 45 development ZIP
+        if: >-
+          github.event_name == 'pull_request' &&
+          startsWith(github.event.pull_request.head.ref, 'feature/') &&
+          steps.package_dev.outcome == 'success'
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ steps.dev_metadata.outputs.stem }}-files
+          path: |
+            feature-src/dist/${{ steps.dev_metadata.outputs.stem }}.zip
+            feature-src/dist/${{ steps.dev_metadata.outputs.stem }}.zip.sha256
+          if-no-files-found: error
+          retention-days: 30
+      - name: Comment Fedora development failure log on PR
+        if: >-
+          always() &&
+          github.event_name == 'pull_request' &&
+          steps.package_dev.outcome == 'failure'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+        run: |
+          {
+            printf '### Rapport CI : Fedora 45 development\n\n'
+            printf '```text\n'
+            if [ -f "$RUNNER_TEMP/package-dev.log" ]; then
+              tail -c 55000 "$RUNNER_TEMP/package-dev.log" | sed 's/```/[code]/g'
+            else
+              printf 'Journal Fedora non disponible.\n'
+            fi
+            printf '\n```\n'
+          } > "$RUNNER_TEMP/package-dev-comment.md"
+          gh pr comment "$PR_NUMBER" --repo "$GITHUB_REPOSITORY" --body-file "$RUNNER_TEMP/package-dev-comment.md"
+      - name: Mark Fedora development step as failed
+        if: always() && steps.package_dev.outcome == 'failure'
+        shell: bash
+        run: exit 1
       - name: Package Linux test release
         id: package
         if: >-
@@ -97,11 +211,17 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          version=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -n 1 | tr -d '\r')
+          cargo_version=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -n 1 | tr -d '\r')
+          if [ -f PACKAGE_VERSION ]; then
+            version=$(tr -d '\r\n' < PACKAGE_VERSION)
+            test "$cargo_version" = "${version}.0"
+          else
+            version=$cargo_version
+          fi
           test -n "$version"
           binary=target/release/iwd-clicker-counter
           "$binary" --help | tee "$RUNNER_TEMP/help-linux.log"
-          grep -F "iWD Clicker Counter ${version}" "$RUNNER_TEMP/help-linux.log"
+          grep -F "iWD Strike Counter ${version}" "$RUNNER_TEMP/help-linux.log"
           grep -F "300, 5 min" "$RUNNER_TEMP/help-linux.log"
           python3 scripts/package_test_release.py \
             --version "$version" \
@@ -157,6 +277,27 @@ jobs:
           rustup toolchain install stable --profile minimal
           rustup component add clippy --toolchain stable
           rustup default stable
+      - name: Check shader extraction and Gaussian weights
+        run: |
+          python3 scripts/check_render_shaders.py --skip-glslang
+          python3 -m py_compile scripts/package_test_release.py scripts/check_render_shaders.py scripts/check_msrv_metadata.py
+      - name: Check PowerShell measurement script syntax
+        shell: pwsh
+        run: |
+          $tokens = $null
+          $errors = $null
+          [System.Management.Automation.Language.Parser]::ParseFile((Resolve-Path './scripts/measure-process.ps1'), [ref]$tokens, [ref]$errors) > $null
+          if ($errors.Count -gt 0) { $errors | Format-List; exit 1 }
+      - name: Smoke-test Windows test packaging
+        shell: bash
+        run: |
+          set -euo pipefail
+          version=$(tr -d '\r\n' < PACKAGE_VERSION)
+          python3 scripts/package_test_release.py \
+            --version "$version" \
+            --platform windows \
+            --binary Cargo.toml \
+            --output-dir "$RUNNER_TEMP/package-smoke"
       - name: Run Windows checks
         id: checks
         continue-on-error: true
@@ -164,9 +305,9 @@ jobs:
         run: |
           set -o pipefail
           {
-            cargo test --all-targets &&
-            cargo clippy --all-targets -- -D warnings &&
-            cargo build --release
+            cargo test --all-targets --locked &&
+            cargo clippy --all-targets --locked -- -D warnings &&
+            cargo build --release --locked
           } 2>&1 | tee "$RUNNER_TEMP/checks.log"
       - name: Package Windows test release
         id: package
@@ -177,11 +318,17 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          version=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -n 1 | tr -d '\r')
+          cargo_version=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -n 1 | tr -d '\r')
+          if [ -f PACKAGE_VERSION ]; then
+            version=$(tr -d '\r\n' < PACKAGE_VERSION)
+            test "$cargo_version" = "${version}.0"
+          else
+            version=$cargo_version
+          fi
           test -n "$version"
           binary=target/release/iwd-clicker-counter.exe
           "$binary" --help | tee "$RUNNER_TEMP/help-windows.log"
-          grep -F "iWD Clicker Counter ${version}" "$RUNNER_TEMP/help-windows.log"
+          grep -F "iWD Strike Counter ${version}" "$RUNNER_TEMP/help-windows.log"
           grep -F "300, 5 min" "$RUNNER_TEMP/help-windows.log"
           python3 scripts/package_test_release.py \
             --version "$version" \
@@ -209,6 +356,98 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           PR_NUMBER: ${{ github.event.pull_request.number }}
           JOB_LABEL: Windows (stable)
+        run: |
+          {
+            printf '### Rapport CI : %s\n\n' "$JOB_LABEL"
+            printf '```text\n'
+            if [ -f "$RUNNER_TEMP/checks.log" ]; then
+              tail -c 55000 "$RUNNER_TEMP/checks.log" | sed 's/```/[code]/g'
+            else
+              printf 'Journal non disponible.\n'
+            fi
+            printf '\n```\n'
+          } > "$RUNNER_TEMP/ci-comment.md"
+          gh pr comment "$PR_NUMBER" --repo "$GITHUB_REPOSITORY" --body-file "$RUNNER_TEMP/ci-comment.md"
+      - name: Mark job as failed
+        if: always() && steps.checks.outcome == 'failure'
+        shell: bash
+        run: exit 1
+
+  msrv-linux:
+    name: Linux (Rust 1.75)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out the repository
+        uses: actions/checkout@v4
+      - name: Install Rust 1.75.0
+        uses: dtolnay/rust-toolchain@1.75.0
+      - name: Install native build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y pkg-config libdbus-1-dev libx11-dev libxcursor-dev libxrandr-dev libxi-dev libxinerama-dev libwayland-dev libxkbcommon-dev libxkbcommon-x11-dev libxcb-render0-dev libxcb-shape0-dev libxcb-xfixes0-dev
+      - name: Run Rust 1.75 checks
+        id: checks
+        continue-on-error: true
+        shell: bash
+        run: |
+          set -o pipefail
+          {
+            cargo +1.75.0 metadata --locked --format-version 1 > "$RUNNER_TEMP/msrv-metadata.json" &&
+            python3 scripts/check_msrv_metadata.py "$RUNNER_TEMP/msrv-metadata.json" --fail &&
+            cargo +1.75.0 test --all-targets --locked &&
+            cargo +1.75.0 build --release --locked
+          } 2>&1 | tee "$RUNNER_TEMP/checks.log"
+      - name: Comment failure log on PR
+        if: always() && steps.checks.outcome == 'failure' && github.event_name == 'pull_request'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          JOB_LABEL: Linux (Rust 1.75)
+        run: |
+          {
+            printf '### Rapport CI : %s\n\n' "$JOB_LABEL"
+            printf '```text\n'
+            if [ -f "$RUNNER_TEMP/checks.log" ]; then
+              tail -c 55000 "$RUNNER_TEMP/checks.log" | sed 's/```/[code]/g'
+            else
+              printf 'Journal non disponible.\n'
+            fi
+            printf '\n```\n'
+          } > "$RUNNER_TEMP/ci-comment.md"
+          gh pr comment "$PR_NUMBER" --repo "$GITHUB_REPOSITORY" --body-file "$RUNNER_TEMP/ci-comment.md"
+      - name: Mark job as failed
+        if: always() && steps.checks.outcome == 'failure'
+        shell: bash
+        run: exit 1
+
+  msrv-windows:
+    name: Windows (Rust 1.75)
+    runs-on: windows-latest
+    steps:
+      - name: Check out the repository
+        uses: actions/checkout@v4
+      - name: Install Rust 1.75.0
+        uses: dtolnay/rust-toolchain@1.75.0
+      - name: Run Rust 1.75 checks
+        id: checks
+        continue-on-error: true
+        shell: bash
+        run: |
+          set -o pipefail
+          {
+            cargo +1.75.0 metadata --locked --format-version 1 > "$RUNNER_TEMP/msrv-metadata.json" &&
+            python3 scripts/check_msrv_metadata.py "$RUNNER_TEMP/msrv-metadata.json" --fail &&
+            cargo +1.75.0 test --all-targets --locked &&
+            cargo +1.75.0 build --release --locked
+          } 2>&1 | tee "$RUNNER_TEMP/checks.log"
+      - name: Comment failure log on PR
+        if: always() && steps.checks.outcome == 'failure' && github.event_name == 'pull_request'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          JOB_LABEL: Windows (Rust 1.75)
         run: |
           {
             printf '### Rapport CI : %s\n\n' "$JOB_LABEL"

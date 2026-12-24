@@ -1,11 +1,12 @@
 use super::{CaptureHandle, CaptureStatus};
-use crate::message::AppEvent;
+use crate::{core::SharedState, message::AppEvent};
 use egui::Context;
-use std::sync::{atomic::AtomicBool, mpsc::Sender, Arc};
+use std::sync::{atomic::AtomicBool, mpsc::Sender, Arc, Mutex};
 
 pub fn spawn_capture(
     _ctx: Context,
     _events: Sender<AppEvent>,
+    _shared: Arc<Mutex<SharedState>>,
     _ignore_clicks: Arc<AtomicBool>,
 ) -> CaptureHandle {
     let mut status = CaptureStatus::default();

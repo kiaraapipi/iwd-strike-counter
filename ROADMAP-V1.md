@@ -1,0 +1,100 @@
+# Roadmap V1 de iWD Strike Counter
+
+## Base validée et état Git
+
+- La candidate `0.1.0-test.1` a été validée sur les essais explicitement cochés, puis fusionnée dans `main` par la [PR #6](https://github.com/kiaraapipi/iwd-strike-counter/pull/6). Les essais non réalisés ne sont pas considérés comme validés.
+- `release/0.2` a été intégrée dans `develop` par la [PR #18](https://github.com/kiaraapipi/iwd-strike-counter/pull/18), avec le commit de fusion `cc59805265e27a7ae419842c365ca90ee69d70fd`.
+- Le développement v0.3 de `feature/v0.3-ui` a été intégré dans `develop` par la [PR #19](https://github.com/kiaraapipi/iwd-strike-counter/pull/19) après les cinq checks verts sur sa tête exacte. `release/0.3` est créée depuis ce nouveau `develop` pour le second test, avec sa PR vers `main` maintenue en draft.
+- Les anciennes dimensions **210 × 120**, **210 × 140** et **210 × 260** appartenaient à la candidate 0.2. Elles ne sont plus la référence de la v0.3.
+
+## Référence IHM v0.3 validée dans la maquette
+
+- Normal : **360 × 202 px**, avec total lisible, libellé `CLICS`, signature **iWD!**, roue dentée et graphisme sous le compteur.
+- Compact : **250 × 80 px**, avec uniquement le total en très grand et la roue de **38 px**, alignés horizontalement et centrés verticalement.
+- Paramètres : **360 × 560 px**, attachés au-dessus dans la même viewport native, sans déplacer le compteur. En Compact, le panneau déborde de **55 px** de chaque côté dans la zone utile.
+- Les zones utiles sont complétées par **64 px transparents par côté** pour les ombres. Les viewports natives attendues sont **488 × 330** en Normal fermé, **378 × 208** en Compact fermé, **488 × 890** en Normal ouvert et **488 × 768** en Compact ouvert.
+- La position initiale conserve **16 px entre le compteur visible et les bords droit et inférieur de l’écran**. Les marges transparentes peuvent dépasser de l’écran.
+- Seule la roue ouvre les paramètres. Le sélecteur **Compact / Normal** se trouve dans les paramètres, et le Reset y reste protégé.
+- Dix représentations abstraites en Normal uniquement, avec un cycle de **2 000 clics**. Les images définitives ne sont pas attendues pour cette version.
+- Reset couvert par un couvercle en verre épais, deux charnières apparentes et un bouton **open here** de **104 × 32 px**. Rotation 3D de **0 à 105°** en **700 ms**, perspective **900**, puis confirmation par saisie de la valeur courante exacte.
+- Toutes les animations sont jouées, y compris lorsque le système demande une réduction des animations.
+- Nom visible **iWD Strike Counter**, sans migration spontanée des identifiants techniques ou des sauvegardes.
+
+## Implémentation intégrée dans `release/0.3`
+
+Ces points décrivent le code présent, pas leur validation sur machine :
+
+- layouts Compact, Normal et Paramètres, marges transparentes de 64 px, ancrage du compteur visible et débord Compact utile de 55 px ;
+- position initiale calculée sur le compteur visible pour conserver 16 px avec les bords de l’écran, les marges transparentes pouvant dépasser ;
+- sélecteur de mode, roue seule pour ouvrir les Options et transitions demandées ;
+- quatre graisses **Lato 400/700/800/900**, replis de graisses et chiffres tabulaires ;
+- roue, Power et coche vectoriels originaux, sans reprise des assets **nucleo-sharp** ;
+- dix graphismes abstraits et cycle logique de 2 000 clics ;
+- couvercle OpenGL, quatre shaders GLSL 3.30, flou à 17 échantillons en deux passes, rotation 3D, gyrophare et confirmation du Reset ;
+- hauteur du formulaire calculée à partir des textes Lato, avec largeur maximale de 300 px ;
+- suspension de la capture pendant la confirmation sensible uniquement ;
+- nom visible, toujours-au-dessus **désactivé au lancement** sur demande utilisateur du 2026-12-24 et diagnostic OpenGL 3.3 / GLSL 3.30 ;
+- conservation de la capture, du stockage chiffré, des sauvegardes à 300 secondes et des paliers logiques 1 000/10 000.
+
+## Arbitrages utilisateur enregistrés
+
+- Le 2026-12-24, valider le rendu général tout en demandant trois corrections : capture Linux, roue moins proche d’un gouvernail et toujours-au-dessus désactivé au démarrage. Après les cinq checks verts, l’utilisateur autorise la fusion dans `develop` et `release/0.3` pour un second test, pas la publication finale sur `main`.
+- Ajouter des marges transparentes plutôt que recadrer les ombres. L’implémentation retient **64 px par côté**, au-delà des débordements mesurés de 42 px latéralement, 56 px vers le haut et 60 px vers le bas.
+- Privilégier **X11/XWayland** pour les tests Bazzite, puis tester Wayland natif séparément.
+- Figer les dix graphismes abstraits actuels pour la v0.3.
+- Jouer toutes les animations même lorsque le système demande leur réduction.
+
+## Corrections écrites et validations visuelles restantes
+
+La reproduction n'est pas déclarée pixel-identique. Les limites sont détaillées dans [docs/v0.3-rendering-spike.md](docs/v0.3-rendering-spike.md) :
+
+- le couvercle et la confirmation sont prévus dans un panneau opaque et copient le framebuffer applicatif déjà dessiné. Une capture du bureau n’est pas a priori nécessaire, mais cet invariant et le flou restent à comparer visuellement ;
+- les marges transparentes de 64 px sont écrites pour les ombres externes. Leur rendu et l’absence de clipping restent à valider, ainsi que le comportement natif DWM/KWin ;
+- le flou à 17 échantillons et le tri par profondeur moyenne approchent le flou CSS et `preserve-3d`, sans équivalence pixel par pixel démontrée ;
+- les vignettes, dégradés, ombres internes et compositions alpha restent à comparer visuellement ;
+- le positionnement, le glissement et le toujours-au-dessus ne sont pas garantis sous Wayland natif.
+
+Chaque point doit être corrigé puis comparé sur machine, ou faire l’objet d’une dérogation explicite.
+
+## Portes automatisées avant intégration
+
+La tête exacte de la PR #19 a obtenu les checks **Format**, **Linux stable**, **Windows stable**, **Linux Rust 1.75** et **Windows Rust 1.75**, tous avec le `Cargo.lock` commité et `--locked` pour les builds, avant sa fusion. La candidate `release/0.3` doit obtenir ces mêmes cinq checks sur sa propre tête avant la distribution de ses ZIP. Les résultats datés restent dans les checks des PR plutôt que dans ce document, pour ne pas les rendre obsolètes à chaque commit.
+
+## Validations interactives restant à exécuter
+
+- [ ] Corrections de capture, de roue et de toujours-au-dessus comparées interactivement sur Bazzite avec X11/XWayland lors du second test de `release/0.3`.
+- [ ] Diagnostic OpenGL, GPU, pilote, compositeur, DPI et backend réel consignés.
+- [ ] Dimensions utiles et natives, marges de 64 px, transparence, absence de clipping, ancrage, glissement et écrans multiples validés.
+- [ ] Comportement de clic des marges transparentes consigné, sans interception invisible non arbitrée.
+- [ ] Capture physique, double-clics, clics pendant les Options et reprise après confirmation validés.
+- [ ] Cycle des dix visuels aux limites 2 000 clics validé, sans graphisme en Compact.
+- [ ] Couvercle, charnières, gyrophare, Reset incorrect, annulation et Reset réussi validés.
+- [ ] Toutes les animations observées même avec le réglage système de réduction des animations.
+- [ ] Persistance, copie de récupération, nouvelle époque et suppression de l’ancienne clé validées.
+- [ ] Toujours-au-dessus vérifié désactivé au lancement, puis testé dès sa première activation et avec d’autres fenêtres ou jeux.
+- [ ] Mémoire maximale et CPU moyen mesurés au repos, pendant le comptage et pendant les animations.
+- [ ] Cibles **RSS ≤ 40 Mo** et **CPU ≤ 0,5 %** comparées aux mesures, sans présomption de réussite.
+- [ ] Protocole Windows interactif exécuté avant de déclarer Windows validé.
+
+Les protocoles détaillés sont [tests/ACCEPTATION-LINUX.md](tests/ACCEPTATION-LINUX.md) et [tests/ACCEPTATION-WINDOWS.md](tests/ACCEPTATION-WINDOWS.md).
+
+## Chemin autorisé pour `release/0.3` le 2026-12-24
+
+L’utilisateur a explicitement autorisé l’intégration puis une candidate de second test après les corrections de capture, de roue et de toujours-au-dessus. Le chemin GitFlow est :
+
+1. corrections sur `feature/v0.3-ui`, cinq checks verts avec Rust 1.75 et `--locked`, puis revue de la tête exacte ;
+2. fusion de la PR #19 dans `develop` ;
+3. création de `release/0.3` depuis le nouveau `develop` ;
+4. sur cette release uniquement : **0.3.0**, `PACKAGE_VERSION` **0.3**, notes de version, packaging et correctifs de release ;
+5. ZIP versionnés et SHA-256 produits par la CI, puis second essai interactif des trois corrections et mesures restantes.
+
+Cette autorisation ne déclare aucune correction validée sur machine. Aucune fonctionnalité ne doit être déplacée sur `release/*`. Toute fusion vers `main`, tout tag et toute publication finale demandent le feu vert explicite de l’utilisateur après le second test.
+
+## Limites transverses conservées
+
+- Sous Linux, `evdev` ne fournit pas un filtrage fiable des clics injectés et les souris ne sont pas réénumerées à chaud.
+- Sous Wayland natif, positionnement, glissement et toujours-au-dessus dépendent des capacités du compositeur. Une règle KWin `keepAbove` peut être nécessaire.
+- `DisabledAudio` ne joue aucun son. Les événements 1 000/10 000 restent logiques tant que les ressources audio ne sont pas fournies.
+- Les mesures du processus ne couvrent ni FPS, ni frame times, ni latence en jeu. Sous Windows, `WorkingSet64` n’est pas assimilé silencieusement au RSS Linux.
+- V2 reste la compétition en réseau local avec découverte des instances, progression, snapshots datés et signés, podium, pseudonymes et anti-triche à concevoir.
+- V3 reste les pouvoirs liés aux paliers, avec coût, durée, cumul, équilibrage et anti-triche à définir.

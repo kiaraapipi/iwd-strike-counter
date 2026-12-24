@@ -2,15 +2,21 @@ mod app;
 mod audio;
 mod capture;
 mod core;
+mod fonts;
 mod keystore;
 mod message;
+mod rendering;
 mod saver;
 mod storage;
 
-use app::{ClickerApp, WIDGET_HEIGHT, WIDGET_WIDTH};
+use app::{
+    default_window_level, with_shadow_margins, ClickerApp, COMPACT_SIZE, NORMAL_SIZE, SETTINGS_SIZE,
+};
 use capture::spawn_capture;
 use core::SharedState;
+use eframe::egui::Vec2;
 use keystore::SystemKeyStore;
+use rendering::{GlassRenderer, GraphicsErrorApp};
 use saver::spawn_saver;
 use std::{
     env,
@@ -26,6 +32,8 @@ struct Config {
     data_dir: PathBuf,
     save_interval: Duration,
     capture_enabled: bool,
+    #[cfg(target_os = "linux")]
+    window_backend: WindowBackend,
 }
 
 impl Default for Config {
@@ -34,6 +42,8 @@ impl Default for Config {
             data_dir: default_data_dir(),
             save_interval: Duration::from_secs(300),
             capture_enabled: true,
+            #[cfg(target_os = "linux")]
+            window_backend: WindowBackend::Auto,
         }
     }
 }
@@ -48,6 +58,13 @@ impl Config {
         while let Some(argument) = args.next() {
             match argument.as_str() {
                 "-h" | "--help" => return Ok(None),
+                #[cfg(target_os = "linux")]
+                "--window-backend" => {
+                    let value = args.next().ok_or_else(|| {
+                        "--window-backend attend auto, x11 ou wayland".to_string()
+                    })?;
+                    config.window_backend = WindowBackend::parse(&value)?;
+                }
                 "--no-capture" => config.capture_enabled = false,
                 "--data-dir" => {
                     let value = args
@@ -74,9 +91,93 @@ impl Config {
     }
 }
 
+#[cfg(target_os = "linux")]
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+enum WindowBackend {
+    Auto,
+    X11,
+    Wayland,
+}
+
+#[cfg(target_os = "linux")]
+impl WindowBackend {
+    fn parse(value: &str) -> Result<Self, String> {
+        match value {
+            "auto" => Ok(Self::Auto),
+            "x11" => Ok(Self::X11),
+            "wayland" => Ok(Self::Wayland),
+            _ => Err(format!(
+                "Backend invalide : {value}. Valeurs acceptées : auto, x11, wayland"
+            )),
+        }
+    }
+}
+
+#[cfg(target_os = "linux")]
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+enum SelectedWindowBackend {
+    X11,
+    Wayland,
+}
+
+#[cfg(target_os = "linux")]
+fn select_window_backend(
+    requested: WindowBackend,
+    x11_available: bool,
+    wayland_available: bool,
+) -> Result<SelectedWindowBackend, String> {
+    match requested {
+        WindowBackend::Auto if x11_available => Ok(SelectedWindowBackend::X11),
+        WindowBackend::Auto if wayland_available => Ok(SelectedWindowBackend::Wayland),
+        WindowBackend::Auto => Err(
+            "Aucun backend graphique détecté : DISPLAY, WAYLAND_DISPLAY et WAYLAND_SOCKET sont absents ou vides."
+                .into(),
+        ),
+        WindowBackend::X11 if x11_available => Ok(SelectedWindowBackend::X11),
+        WindowBackend::X11 => {
+            Err("Backend X11 demandé, mais DISPLAY est absent ou vide.".into())
+        }
+        WindowBackend::Wayland if wayland_available => Ok(SelectedWindowBackend::Wayland),
+        WindowBackend::Wayland => Err(
+            "Backend Wayland demandé, mais WAYLAND_DISPLAY et WAYLAND_SOCKET sont absents ou vides."
+                .into(),
+        ),
+    }
+}
+
+#[cfg(target_os = "linux")]
+fn configure_window_backend(requested: WindowBackend) -> Result<(bool, Option<String>), String> {
+    let x11_available = env::var_os("DISPLAY").is_some_and(|value| !value.is_empty());
+    let wayland_available = env::var_os("WAYLAND_DISPLAY").is_some_and(|value| !value.is_empty())
+        || env::var_os("WAYLAND_SOCKET").is_some_and(|value| !value.is_empty());
+    let selected = select_window_backend(requested, x11_available, wayland_available)?;
+    match selected {
+        SelectedWindowBackend::X11 => {
+            env::remove_var("WAYLAND_DISPLAY");
+            env::remove_var("WAYLAND_SOCKET");
+            let notice = if wayland_available {
+                Some(
+                    "Backend X11/XWayland sélectionné : panneau attaché et toujours-au-dessus à valider dans cette session."
+                        .into(),
+                )
+            } else {
+                None
+            };
+            Ok((false, notice))
+        }
+        SelectedWindowBackend::Wayland => Ok((
+            true,
+            Some(
+                "Wayland natif : Options intégrées, glissement désactivé ; règle KWin keepAbove requise pour le toujours-au-dessus."
+                    .into(),
+            ),
+        )),
+    }
+}
+
 fn main() {
     if let Err(error) = run() {
-        eprintln!("iWD Clicker Counter : {error}");
+        eprintln!("iWD Strike Counter : {error}");
         std::process::exit(1);
     }
 }
@@ -87,25 +188,40 @@ fn run() -> Result<(), Box<dyn Error>> {
         return Ok(());
     };
 
+    #[cfg(target_os = "linux")]
+    let (native_wayland, backend_warning) = configure_window_backend(config.window_backend)?;
+    #[cfg(not(target_os = "linux"))]
+    let native_wayland = false;
+    #[cfg(not(target_os = "linux"))]
+    let backend_warning: Option<String> = None;
+    if let Some(warning) = backend_warning {
+        eprintln!("iWD Strike Counter : {warning}");
+    }
+
     let storage = Storage::new(config.data_dir, SystemKeyStore);
     let loaded = storage.load_or_create()?;
+    let startup_warning = loaded.warning;
     let shared = Arc::new(Mutex::new(SharedState::new(loaded.snapshot)));
     let (event_tx, event_rx) = channel();
     let (command_tx, command_rx) = channel();
     let save_interval = config.save_interval;
     let capture_enabled = config.capture_enabled;
-    let startup_warning = loaded.warning;
     let capture_ignore = Arc::new(AtomicBool::new(false));
 
+    let initial_viewport_size = with_shadow_margins(NORMAL_SIZE);
+    let minimum_viewport_size = with_shadow_margins(COMPACT_SIZE);
+    let maximum_viewport_size =
+        with_shadow_margins(Vec2::new(NORMAL_SIZE.x, NORMAL_SIZE.y + SETTINGS_SIZE.y));
     let viewport = eframe::egui::viewport::ViewportBuilder::default()
         .with_app_id("fr.iwd.clicker-counter")
-        .with_title("iWD Clicker Counter")
-        .with_inner_size([WIDGET_WIDTH, WIDGET_HEIGHT])
-        .with_min_inner_size([WIDGET_WIDTH, WIDGET_HEIGHT])
-        .with_max_inner_size([WIDGET_WIDTH, WIDGET_HEIGHT])
+        .with_title("iWD Strike Counter")
+        .with_inner_size([initial_viewport_size.x, initial_viewport_size.y])
+        .with_min_inner_size([minimum_viewport_size.x, minimum_viewport_size.y])
+        .with_max_inner_size([maximum_viewport_size.x, maximum_viewport_size.y])
         .with_decorations(false)
         .with_resizable(false)
-        .with_always_on_top()
+        .with_transparent(true)
+        .with_window_level(default_window_level())
         .with_active(false);
     let native_options = eframe::NativeOptions {
         viewport,
@@ -113,10 +229,35 @@ fn run() -> Result<(), Box<dyn Error>> {
     };
 
     eframe::run_native(
-        "iWD Clicker Counter",
+        "iWD Strike Counter",
         native_options,
         Box::new(move |creation_context| {
             let ctx = creation_context.egui_ctx.clone();
+            ctx.options_mut(|options| options.zoom_with_keyboard = false);
+            ctx.set_zoom_factor(1.0);
+            ctx.set_visuals(eframe::egui::Visuals::dark());
+            fonts::install(&ctx);
+
+            let renderer = match creation_context.gl.as_ref() {
+                Some(gl) => GlassRenderer::new(gl.as_ref()),
+                None => Err("Le backend OpenGL glow est indisponible.".into()),
+            };
+            let renderer = match renderer {
+                Ok(renderer) => {
+                    let diagnostic = renderer.diagnostic();
+                    eprintln!(
+                        "iWD Strike Counter : OpenGL {} | GLSL {} | {} | {}",
+                        diagnostic.version, diagnostic.glsl, diagnostic.vendor, diagnostic.renderer
+                    );
+                    Arc::new(Mutex::new(renderer))
+                }
+                Err(error) => {
+                    eprintln!("iWD Strike Counter : {error}");
+                    return Box::new(GraphicsErrorApp::new(error)) as Box<dyn eframe::App>;
+                }
+            };
+
+            // Le rendu doit être valide avant de démarrer les threads de capture et de sauvegarde.
             let saver = spawn_saver(
                 storage,
                 Arc::clone(&shared),
@@ -127,7 +268,12 @@ fn run() -> Result<(), Box<dyn Error>> {
                 save_interval,
             );
             let capture = if capture_enabled {
-                Some(spawn_capture(ctx, event_tx, Arc::clone(&capture_ignore)))
+                Some(spawn_capture(
+                    ctx,
+                    event_tx,
+                    Arc::clone(&shared),
+                    Arc::clone(&capture_ignore),
+                ))
             } else {
                 None
             };
@@ -138,7 +284,9 @@ fn run() -> Result<(), Box<dyn Error>> {
                 capture,
                 capture_ignore,
                 startup_warning,
-            ))
+                native_wayland,
+                renderer,
+            )) as Box<dyn eframe::App>
         }),
     )?;
     Ok(())
@@ -195,13 +343,27 @@ fn default_data_dir() -> PathBuf {
 
 fn print_help() {
     println!(
-        "iWD Clicker Counter 0.1.0-test.1 : candidate de test Linux et Windows\n\n\
+        "iWD Strike Counter {} : build de développement Linux et Windows\n\n\
          Options :\n\
            --data-dir CHEMIN          Dossier de sauvegarde de test\n\
            --save-interval-secs N     Sauvegarde groupée, de 1 à 3600 s (défaut : 300, 5 min)\n\
            --no-capture               Interface sans capture native\n\
            -h, --help                 Affiche cette aide\n\n\
-         La capture native et le positionnement restent à valider sur chaque système."
+         Zones utiles : Normal 360 × 202 ; Compact 250 × 80 ; Paramètres 360 × 560.\n\
+         Marges transparentes : 64 px par côté pour les ombres externes.\n\
+         Viewports natives : Normal 488 × 330 ; Compact 378 × 208.\n\
+         Ensemble Normal ouvert : zone utile 360 × 762, viewport 488 × 890.\n\
+         Ensemble Compact ouvert : zone utile 360 × 640, viewport 488 × 768.\n\
+         Cible graphique : OpenGL desktop 3.3 et GLSL 3.30 ou plus récents.\n\
+         La transparence, le positionnement et le toujours-au-dessus restent à valider sur machine.",
+        env!("CARGO_PKG_VERSION")
+    );
+    #[cfg(target_os = "linux")]
+    println!(
+        "\n Sous Linux :\n\
+           --window-backend auto|x11|wayland   Backend graphique (défaut : auto)\n\
+         auto choisit X11/XWayland si DISPLAY est disponible, sinon Wayland natif.\n\
+         Wayland natif utilise des Options intégrées et ne garantit ni glissement ni toujours-au-dessus."
     );
 }
 
@@ -246,6 +408,50 @@ mod tests {
     #[test]
     fn help_does_not_start_the_application() {
         assert!(Config::parse(strings(&["--help"])).unwrap().is_none());
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn window_backend_command_line_is_parsed() {
+        let config = Config::parse(strings(&["--window-backend", "x11"]))
+            .unwrap()
+            .unwrap();
+        assert_eq!(config.window_backend, WindowBackend::X11);
+        assert!(Config::parse(strings(&["--window-backend", "invalid"])).is_err());
+        assert!(Config::parse(strings(&["--window-backend"])).is_err());
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn automatic_backend_prefers_x11_then_wayland() {
+        assert_eq!(
+            select_window_backend(WindowBackend::Auto, true, true).unwrap(),
+            SelectedWindowBackend::X11
+        );
+        assert_eq!(
+            select_window_backend(WindowBackend::Auto, false, true).unwrap(),
+            SelectedWindowBackend::Wayland
+        );
+        assert_eq!(
+            select_window_backend(WindowBackend::Auto, true, false).unwrap(),
+            SelectedWindowBackend::X11
+        );
+        assert!(select_window_backend(WindowBackend::Auto, false, false).is_err());
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn explicit_backend_requires_its_environment() {
+        assert_eq!(
+            select_window_backend(WindowBackend::X11, true, true).unwrap(),
+            SelectedWindowBackend::X11
+        );
+        assert_eq!(
+            select_window_backend(WindowBackend::Wayland, true, true).unwrap(),
+            SelectedWindowBackend::Wayland
+        );
+        assert!(select_window_backend(WindowBackend::X11, false, true).is_err());
+        assert!(select_window_backend(WindowBackend::Wayland, true, false).is_err());
     }
 
     #[cfg(target_os = "linux")]
