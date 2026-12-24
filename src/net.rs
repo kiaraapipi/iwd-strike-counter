@@ -58,7 +58,9 @@ fn invalid(message: &str) -> NetError {
 }
 
 fn lock_unpoison<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
-    mutex.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
+    mutex
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
 }
 
 // ---------------------------------------------------------------------------
@@ -795,7 +797,11 @@ impl PeerRegistry {
         self.peers
             .values()
             .map(|peer| {
-                (peer.info.instance_id.clone(), peer.info.addr, peer.info.port)
+                (
+                    peer.info.instance_id.clone(),
+                    peer.info.addr,
+                    peer.info.port,
+                )
             })
             .collect()
     }
@@ -1079,9 +1085,7 @@ impl NetworkHandle {
                 let taken = match listen_for_pseudos(&socket, FIRST_LAUNCH_LISTEN) {
                     Ok(taken) => taken,
                     Err(error) => {
-                        eprintln!(
-                            "iWD Strike Counter : écoute initiale mDNS impossible : {error}"
-                        );
+                        eprintln!("iWD Strike Counter : écoute initiale mDNS impossible : {error}");
                         HashSet::new()
                     }
                 };
@@ -1231,9 +1235,7 @@ fn spawn_discovery(
                                 socket.announce(&service, ANNOUNCE_TTL)
                             };
                             if let Err(error) = result {
-                                eprintln!(
-                                    "iWD Strike Counter : réponse mDNS impossible : {error}"
-                                );
+                                eprintln!("iWD Strike Counter : réponse mDNS impossible : {error}");
                             }
                         }
                         if let Ok(records) = parse_packet(&packet.bytes) {
