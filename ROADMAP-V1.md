@@ -4,7 +4,7 @@
 
 - Ajouter **19 paliers de badges** aux seuils de **500 à 2 000 000 clics**, avec **Nyarace à 1 000 000** et **iWD Transcendance à 2 000 000**. Le badge affiché est celui du plus haut palier atteint, sans cycle. Sous **500 clics**, le palier 00 n’a ni badge ni nom.
 - Conserver les zones utiles **250 × 80**, **360 × 202** et **360 × 560 px**, ainsi que les viewports v0.3.
-- En Compact avec badge : **badge 64 px | total adaptatif | roue 38 px**, centrés verticalement. En Normal : badge **128 px** à gauche, bloc **total + `CLICS`** à droite centré sur son axe horizontal, et nom en plus petit tout en bas à droite.
+- En Compact avec badge : **badge 64 px | total adaptatif | roue 38 px**, centrés verticalement. En Normal : badge **128 px** à gauche, total à droite **centré verticalement sur la fenêtre**, `CLICS` juste en dessous et police adaptée à la longueur du total ; nom en plus petit tout en bas à droite.
 - Rangs 1 à 11 Classiques sans halo ajouté, rangs 12 à 18 Ultra Collector avec lumière blanche animée et intensité progressive de Hyoe à Nyarace, rang 19 Ultime avec lumière rose très brillante.
 - Conserver l’animation d’entrée de **360 ms** et préparer `ClickOutcome.unlocked_badge` pour le futur son de palier. Aucun son n’est déclenché sur cette branche.
 - Préparer les essais avec un mode test intégré à `feature/badges` : il est compilé seulement depuis `develop` ou `feature/*`, jamais depuis `main`, `release/*` ou une source sans branche éligible. `--allow-total-edit` exige aussi un `--data-dir` explicite vers un dossier neuf et jetable. La saisie directe dans Options applique et sauvegarde le total, affiche le badge avec son animation, puis suspend la capture jusqu’à la fermeture des Options. Hors mode test, le comptage pendant les Options reste inchangé.
@@ -56,6 +56,7 @@ Ces points décrivent le code présent, pas leur validation sur machine :
 - Privilégier **X11/XWayland** pour les tests Bazzite, puis tester Wayland natif séparément.
 - Pour les essais V1, retenir une option de lancement avec dossier jetable explicite, intégrée à `feature/badges`, et une saisie du total accompagnée du badge et de son animation. Ne jamais utiliser une copie de la sauvegarde réelle.
 - Le 2026-12-24, déplacer le compteur Normal à droite du badge sur son axe horizontal, réduire et descendre le nom, fixer les deux derniers seuils à 1 000 000 et 2 000 000, animer les halos avec une progression de luminosité et réserver le mode admin aux builds `develop`/`feature/*`. Le comportement de BG3 en plein écran reste un point technique séparé, non validé.
+- Le 2026-12-24, après le retour interactif sur le build de badges, recentrer le chiffre Normal verticalement sur la fenêtre plutôt que sur le badge, placer `CLICS` juste en dessous et adapter la police à la longueur du total.
 - Figer les dix graphismes abstraits actuels pour la v0.3.
 - Jouer toutes les animations même lorsque le système demande leur réduction.
 

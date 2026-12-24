@@ -30,7 +30,7 @@ La table logique des **19 paliers** est définie dans `src/core.rs`. Le badge af
 - `x128/` contient les **19 PNG de 128 × 128 px** utilisés en Normal.
 - Les fichiers originaux sont embarqués avec `include_bytes!`, sans réencodage. `src/badges.rs` vérifie leur décodage et leurs dimensions.
 - Les nombres présents dans les deux derniers noms de fichiers sont des **identifiants historiques figés**. Les seuils logiques de la table font foi : les 38 PNG originaux ne sont ni renommés ni réencodés.
-- En Compact, la ligne est **badge | total | roue dentée**, centrée verticalement. En Normal, le badge **128 px** est à gauche, le bloc **total + `CLICS`** est à droite sur son axe horizontal et le nom, en police réduite, occupe le bas droit.
+- En Compact, la ligne est **badge | total | roue dentée**, centrée verticalement. En Normal, le badge **128 px** est à gauche, le total est à droite et centré verticalement sur la fenêtre, avec `CLICS` juste en dessous et une police adaptée à sa longueur ; le nom, en police réduite, occupe le bas droit.
 - Les rangs **12 à 18** ont un halo blanc animé dont le rayon et l’intensité augmentent de Hyoe à Nyarace. Le rang **19** combine deux lumières roses, dont un cœur très lumineux. Les badges Classiques restent sans halo ajouté.
 - Les zones utiles restent **250 × 80 px** en Compact et **360 × 202 px** en Normal. Le rendu et les halos doivent être validés interactivement sur machine.
 

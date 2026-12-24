@@ -46,10 +46,12 @@ const NORMAL_BADGE_HEADER_HEIGHT: f32 = 38.0;
 // 38 px d’en-tête + 30 px de réserve historique : le badge garde exactement
 // sa position validée pendant les transitions, mais le compteur passe à droite.
 const NORMAL_BADGE_TOP_OFFSET: f32 = 68.0;
-const NORMAL_BADGE_TOTAL_HEIGHT: f32 = 38.0;
-const NORMAL_BADGE_TOTAL_FONT_SIZE: f32 = 30.0;
-const NORMAL_BADGE_CLICS_HEIGHT: f32 = 12.0;
-const NORMAL_BADGE_CLICS_FONT_SIZE: f32 = 9.0;
+const NORMAL_BADGE_COUNTER_TOP_GAP: f32 = 8.0;
+const NORMAL_BADGE_COUNTER_NAME_GAP: f32 = 6.0;
+const NORMAL_BADGE_COUNTER_MIN_HEIGHT: f32 = 54.0;
+const NORMAL_BADGE_TOTAL_MAX_FONT_SIZE: f32 = 80.0;
+const NORMAL_BADGE_TOTAL_MIN_FONT_SIZE: f32 = 6.0;
+const NORMAL_BADGE_CLICS_FONT_SIZE: f32 = 11.0;
 const NORMAL_BADGE_COUNTER_SECTION_GAP: f32 = 4.0;
 const NORMAL_BADGE_NAME_HEIGHT: f32 = 18.0;
 const NORMAL_BADGE_NAME_FONT_SIZE: f32 = 14.0;
@@ -1079,21 +1081,16 @@ fn show_normal_counter(
 
     let formatted = format_total(view.total);
     if let Some(rect) = badge_rect {
-        // Le bloc total + CLICS est centré sur l’axe horizontal du badge.
+        // Le chiffre est centré verticalement sur la fenêtre, à droite du badge.
         // Le nom occupe une bande séparée tout en bas à droite.
         let counter_rect = normal_badge_counter_rect(main_rect, rect);
-        if counter_rect.width() > 0.0 && counter_rect.height() > 0.0 {
-            let total_rect = normal_badge_total_rect(counter_rect);
-            let font_size = fitted_font_size(
-                ui,
-                &formatted,
-                total_rect.width(),
-                NORMAL_BADGE_TOTAL_FONT_SIZE,
-            );
-            paint_fitted_total(ui, total_rect, &formatted, font_size);
+        if let Some(layout) =
+            normal_badge_counter_text_layout(ui, main_rect, counter_rect, &formatted)
+        {
+            paint_fitted_total(ui, layout.total_rect, &formatted, layout.font_size);
             paint_text(
                 ui,
-                normal_badge_clicks_center(counter_rect),
+                layout.clicks_center,
                 egui::Align2::CENTER_CENTER,
                 "CLICS",
                 NORMAL_BADGE_CLICS_FONT_SIZE,
@@ -1172,39 +1169,75 @@ fn show_normal_counter(
     }
 }
 
+#[derive(Clone, Copy, Debug)]
+struct NormalBadgeCounterTextLayout {
+    font_size: f32,
+    total_rect: Rect,
+    clicks_center: Pos2,
+}
+
 fn normal_badge_counter_rect(main_rect: Rect, badge_rect: Rect) -> Rect {
     let left = badge_rect.right() + NORMAL_BADGE_NAME_GAP;
     let right = main_rect.right() - NORMAL_BADGE_MARGIN_X;
     let width = (right - left).max(0.0);
-    let top = main_rect.top() + NORMAL_BADGE_TOP_OFFSET;
-    let bottom = normal_badge_name_rect(main_rect, badge_rect).top() - 6.0;
-    let height =
-        NORMAL_BADGE_TOTAL_HEIGHT + NORMAL_BADGE_COUNTER_SECTION_GAP + NORMAL_BADGE_CLICS_HEIGHT;
-    if width <= 0.0 || bottom - top < height {
+    let top = main_rect.top() + NORMAL_BADGE_HEADER_HEIGHT + NORMAL_BADGE_COUNTER_TOP_GAP;
+    let bottom =
+        normal_badge_name_rect(main_rect, badge_rect).top() - NORMAL_BADGE_COUNTER_NAME_GAP;
+    let height = (bottom - top).max(0.0);
+    if width <= 0.0 || height < NORMAL_BADGE_COUNTER_MIN_HEIGHT {
         return Rect::from_min_size(Pos2::new(left, top), Vec2::ZERO);
     }
-    let center_y = badge_rect
-        .center()
-        .y
-        .clamp(top + height * 0.5, bottom - height * 0.5);
-    Rect::from_center_size(
-        Pos2::new(left + width * 0.5, center_y),
-        Vec2::new(width, height),
-    )
+    Rect::from_min_size(Pos2::new(left, top), Vec2::new(width, height))
 }
 
-fn normal_badge_total_rect(counter_rect: Rect) -> Rect {
-    Rect::from_min_size(
-        counter_rect.min,
-        Vec2::new(counter_rect.width(), NORMAL_BADGE_TOTAL_HEIGHT),
-    )
-}
-
-fn normal_badge_clicks_center(counter_rect: Rect) -> Pos2 {
-    Pos2::new(
+fn normal_badge_counter_text_layout(
+    ui: &egui::Ui,
+    main_rect: Rect,
+    counter_rect: Rect,
+    formatted: &str,
+) -> Option<NormalBadgeCounterTextLayout> {
+    if counter_rect.width() <= 0.0 || counter_rect.height() <= 0.0 {
+        return None;
+    }
+    let clicks_size = measure_text(ui, "CLICS", NORMAL_BADGE_CLICS_FONT_SIZE, 900, 0.18);
+    let min_center_y = counter_rect.top() + NORMAL_BADGE_TOTAL_MIN_FONT_SIZE;
+    let max_center_y = counter_rect.bottom()
+        - NORMAL_BADGE_TOTAL_MIN_FONT_SIZE
+        - NORMAL_BADGE_COUNTER_SECTION_GAP
+        - clicks_size.y;
+    if min_center_y > max_center_y {
+        return None;
+    }
+    let center_y = main_rect.center().y.clamp(min_center_y, max_center_y);
+    let space_above = center_y - counter_rect.top();
+    let space_below = counter_rect.bottom()
+        - center_y
+        - NORMAL_BADGE_COUNTER_SECTION_GAP
+        - clicks_size.y;
+    let max_total_height = 2.0 * space_above.min(space_below);
+    if max_total_height < NORMAL_BADGE_TOTAL_MIN_FONT_SIZE {
+        return None;
+    }
+    let font_size = normal_badge_total_font_size(
+        ui,
+        formatted,
+        counter_rect.width(),
+        max_total_height,
+    );
+    let total_size = measure_text(ui, formatted, font_size, 900, -0.045);
+    let total_rect = egui::Align2::CENTER_CENTER.anchor_size(
+        Pos2::new(counter_rect.center().x, center_y),
+        total_size,
+    );
+    let clicks_center = Pos2::new(
         counter_rect.center().x,
-        counter_rect.bottom() - NORMAL_BADGE_CLICS_HEIGHT * 0.5,
-    )
+        total_rect.bottom() + NORMAL_BADGE_COUNTER_SECTION_GAP + clicks_size.y * 0.5,
+    );
+    Some(NormalBadgeCounterTextLayout {
+        font_size,
+        total_rect,
+        clicks_center,
+    })
 }
 
 fn normal_badge_name_rect(main_rect: Rect, badge_rect: Rect) -> Rect {
@@ -2835,6 +2868,38 @@ fn parse_total_edit(value: &str) -> Result<u64, &'static str> {
         .map_err(|_| "Total trop grand ; maximum : 18446744073709551615.")
 }
 
+fn normal_badge_total_font_size(
+    ui: &egui::Ui,
+    text: &str,
+    max_width: f32,
+    max_height: f32,
+) -> f32 {
+    let fits = |size| {
+        let measured = measure_text(ui, text, size, 900, -0.045);
+        measured.x <= max_width && measured.y <= max_height
+    };
+    if fits(NORMAL_BADGE_TOTAL_MAX_FONT_SIZE) {
+        return NORMAL_BADGE_TOTAL_MAX_FONT_SIZE;
+    }
+    if !fits(NORMAL_BADGE_TOTAL_MIN_FONT_SIZE) {
+        return NORMAL_BADGE_TOTAL_MIN_FONT_SIZE;
+    }
+
+    // Dix itérations suffisent pour ajuster la police sans multiplier les mesures
+    // de texte à chaque image, y compris pendant les animations des halos.
+    let mut low = NORMAL_BADGE_TOTAL_MIN_FONT_SIZE;
+    let mut high = NORMAL_BADGE_TOTAL_MAX_FONT_SIZE;
+    for _ in 0..10 {
+        let middle = (low + high) * 0.5;
+        if fits(middle) {
+            low = middle;
+        } else {
+            high = middle;
+        }
+    }
+    low
+}
+
 fn fitted_font_size(ui: &egui::Ui, text: &str, max_width: f32, preferred_size: f32) -> f32 {
     fit_font_size_with_min(max_width, preferred_size, 6.0, |size| {
         measure_text(ui, text, size, 900, -0.045).x
@@ -3376,7 +3441,7 @@ mod tests {
     }
 
     #[test]
-    fn normal_badge_layout_places_counter_on_badge_axis_and_name_at_bottom() {
+    fn normal_badge_layout_centers_counter_on_window_and_keeps_name_at_bottom() {
         let main = Rect::from_min_size(Pos2::ZERO, NORMAL_SIZE);
         let badge = normal_badge_rect(main);
         let counter = normal_badge_counter_rect(main, badge);
@@ -3385,7 +3450,10 @@ mod tests {
         assert_eq!(badge.max, Pos2::new(140.0, 196.0));
         assert_eq!(badge.size(), Vec2::splat(128.0));
         assert_eq!(main.bottom() - badge.bottom(), NORMAL_BADGE_MARGIN_BOTTOM);
-        assert_eq!(counter.center().y, badge.center().y);
+        assert_eq!(counter.min, Pos2::new(152.0, 46.0));
+        assert_eq!(counter.max, Pos2::new(348.0, 172.0));
+        assert!(main.center().y > counter.top());
+        assert!(main.center().y < counter.bottom());
         assert!(counter.left() >= badge.right() + NORMAL_BADGE_NAME_GAP);
         assert!(counter.right() <= main.right() - NORMAL_BADGE_MARGIN_X);
         assert!(counter.bottom() <= name.top());
@@ -3399,7 +3467,7 @@ mod tests {
     }
 
     #[test]
-    fn normal_badge_total_and_clicks_do_not_overlap() {
+    fn normal_badge_total_grows_for_short_totals_and_stays_centered() {
         let ctx = egui::Context::default();
         crate::fonts::install(&ctx);
         let input = egui::RawInput {
@@ -3412,38 +3480,28 @@ mod tests {
                 let badge = normal_badge_rect(main);
                 let counter = normal_badge_counter_rect(main, badge);
                 let name = normal_badge_name_rect(main, badge);
-                for total in [2_000_000, u64::MAX] {
-                    let total_rect = normal_badge_total_rect(counter);
+                let mut previous_font_size = f32::INFINITY;
+                for (index, total) in [500, 2_000_000, u64::MAX].into_iter().enumerate() {
                     let formatted = format_total(total);
-                    let font_size = fitted_font_size(
-                        ui,
-                        &formatted,
-                        total_rect.width(),
-                        NORMAL_BADGE_TOTAL_FONT_SIZE,
-                    );
-                    let total_size = measure_text(ui, &formatted, font_size, 900, -0.045);
-                    let total_painted =
-                        egui::Align2::CENTER_CENTER.anchor_size(total_rect.center(), total_size);
+                    let layout = normal_badge_counter_text_layout(ui, main, counter, &formatted)
+                        .expect("layout du compteur Normal");
                     let clicks_size =
                         measure_text(ui, "CLICS", NORMAL_BADGE_CLICS_FONT_SIZE, 900, 0.18);
                     let clicks_painted = egui::Align2::CENTER_CENTER
-                        .anchor_size(normal_badge_clicks_center(counter), clicks_size);
-                    assert!(
-                        total_size.x <= total_rect.width() + 0.01,
-                        "Total trop large : {total_size:?} dans {total_rect:?}"
-                    );
-                    assert!(
-                        total_painted.top() >= counter.top() - 1.0,
-                        "Total trop haut : {total_painted:?} dans {counter:?}"
-                    );
-                    assert!(
-                        total_painted.bottom() <= clicks_painted.top() + 0.01,
-                        "Chevauchement : total {total_painted:?}, CLICS {clicks_painted:?}"
-                    );
-                    assert!(
-                        clicks_painted.bottom() <= counter.bottom() + 0.01,
-                        "CLICS trop bas : {clicks_painted:?} dans {counter:?}"
-                    );
+                        .anchor_size(layout.clicks_center, clicks_size);
+                    assert!((layout.total_rect.center().y - main.center().y).abs() < 0.01);
+                    assert!(layout.font_size < previous_font_size);
+                    if index == 0 {
+                        assert!(layout.font_size > 30.0);
+                    }
+                    previous_font_size = layout.font_size;
+                    assert!(layout.total_rect.left() >= counter.left() - 0.01);
+                    assert!(layout.total_rect.right() <= counter.right() + 0.01);
+                    assert!(layout.total_rect.top() >= counter.top() - 0.01);
+                    assert!(layout.total_rect.bottom() <= clicks_painted.top() + 0.01);
+                    let clicks_gap = clicks_painted.top() - layout.total_rect.bottom();
+                    assert!((clicks_gap - NORMAL_BADGE_COUNTER_SECTION_GAP).abs() < 0.01);
+                    assert!(clicks_painted.bottom() <= counter.bottom() + 0.01);
                     assert!(counter.bottom() <= name.top());
                 }
             });
@@ -3534,7 +3592,6 @@ mod tests {
                     (COMPACT_TEXT_WIDTH, 44.0),
                     (COMPACT_BADGE_TEXT_WIDTH, 44.0),
                     (NORMAL_SIZE.x - 50.0, 52.0),
-                    (normal_counter.width(), NORMAL_BADGE_TOTAL_FONT_SIZE),
                 ] {
                     let font_size = fitted_font_size(ui, &formatted, width, preferred);
                     let measured = measure_text(ui, &formatted, font_size, 900, -0.045);
@@ -3543,6 +3600,15 @@ mod tests {
                         "Total maximal trop large : {measured:?} pour {width}px à {font_size}px"
                     );
                 }
+                let layout = normal_badge_counter_text_layout(ui, main, normal_counter, &formatted)
+                    .expect("layout Normal du total maximal");
+                let measured = measure_text(ui, &formatted, layout.font_size, 900, -0.045);
+                assert!(
+                    measured.x <= normal_counter.width() + 0.01,
+                    "Total Normal maximal trop large : {measured:?}"
+                );
+                assert!(layout.total_rect.left() >= normal_counter.left() - 0.01);
+                assert!(layout.total_rect.right() <= normal_counter.right() + 0.01);
             });
         });
     }

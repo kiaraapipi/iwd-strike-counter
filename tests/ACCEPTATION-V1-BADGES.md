@@ -71,7 +71,8 @@ Utiliser uniquement un dossier neuf et jetable avec `--data-dir`, de préférenc
 ## D. Normal
 
 - [ ] Avec un badge, l’image mesure **128 × 128 px** une fois la transition terminée et reste dans la zone utile de **360 × 202 px**.
-- [ ] Le badge est à gauche ; le bloc **total + `CLICS`** est à droite et centré verticalement sur l’axe horizontal du badge.
+- [ ] Le badge est à gauche ; le total est à droite et **centré verticalement sur la fenêtre**, avec `CLICS` juste en dessous.
+- [ ] La police est nettement agrandie pour les totaux courts comme **500**, puis réduite progressivement pour les totaux longs, sans vide excessif entre le total et `CLICS` ni chevauchement.
 - [ ] Le nom est plus petit et placé tout en bas à droite, sans rang, rareté, seuil ou texte additionnel.
 - [ ] Les noms longs, notamment **Pendentif Counterspell** et **iWD Transcendance**, restent dans leur bande sans chevaucher le total, `CLICS` ou le badge.
 - [ ] La signature, le total, `CLICS` et la roue restent lisibles.
