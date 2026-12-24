@@ -11,6 +11,7 @@
 - [ ] `cargo test --all-targets --locked` réussit, y compris les 19 seuils et le décodage des 38 PNG.
 - [ ] `cargo clippy --all-targets --locked -- -D warnings` réussit.
 - [ ] `cargo build --release --locked` réussit avec Rust stable et Rust 1.75.0.
+- [ ] Le ZIP de développement contient `DEV-BUILD.txt`, `SHA256SUMS.txt`, les licences et `tests/ACCEPTATION-V1-BADGES.md`, et son fichier `.zip.sha256` est vérifié.
 - [ ] Les zones utiles restent **250 × 80 px** en Compact, **360 × 202 px** en Normal et **360 × 560 px** pour les paramètres à l’échelle 1.
 - [ ] Les viewports et les marges transparentes de **64 px** restent celles de la v0.3, sans clipping nouveau.
 - [ ] Le chargement avec un PNG illisible ou de mauvaises dimensions affiche une erreur explicite avant le démarrage de la capture.

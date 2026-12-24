@@ -105,6 +105,9 @@ os_pretty=$(source /etc/os-release && printf '%s' "$PRETTY_NAME")
   printf 'Sur une session Wayland, x11 utilise le chemin XWayland lorsqu’il est disponible.\n'
   printf 'Le mode --no-capture ne compte pas les clics. Pour le test de capture, suivre\n'
   printf 'tests/ACCEPTATION-LINUX.md et installer la règle udev seulement si nécessaire.\n'
+  if [[ -f tests/ACCEPTATION-V1-BADGES.md ]]; then
+    printf 'Pour les badges V1, suivre aussi tests/ACCEPTATION-V1-BADGES.md.\n'
+  fi
   printf '%s\n' '--data-dir isole les fichiers, pas les entrées du trousseau système.'
   printf '\nDépendances dynamiques relevées dans le conteneur de construction :\n'
   printf 'Elles ne constituent pas un diagnostic des bibliothèques du PC cible.\n'

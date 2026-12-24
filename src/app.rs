@@ -44,6 +44,9 @@ const NORMAL_BADGE_MARGIN_X: f32 = 12.0;
 const NORMAL_BADGE_MARGIN_BOTTOM: f32 = 6.0;
 const NORMAL_BADGE_HEADER_HEIGHT: f32 = 38.0;
 const NORMAL_BADGE_COUNTER_HEIGHT: f32 = 30.0;
+const NORMAL_BADGE_TOTAL_HEIGHT: f32 = 20.0;
+const NORMAL_BADGE_TOTAL_FONT_SIZE: f32 = 18.0;
+const NORMAL_BADGE_CLICS_FONT_SIZE: f32 = 7.0;
 const NORMAL_BADGE_NAME_GAP: f32 = 12.0;
 const GEAR_TEETH: usize = 8;
 const GEAR_TOOTH_HALF_ANGLE: f32 = 0.20;
@@ -941,18 +944,20 @@ fn show_normal_counter(
     );
     let formatted = format_total(view.total);
     if has_badge {
-        let total_rect = Rect::from_min_size(
-            Pos2::new(counter_rect.left() + 25.0, counter_rect.top()),
-            Vec2::new((counter_rect.width() - 50.0).max(0.0), 22.0),
+        let total_rect = normal_badge_total_rect(counter_rect);
+        let font_size = fitted_font_size(
+            ui,
+            &formatted,
+            total_rect.width(),
+            NORMAL_BADGE_TOTAL_FONT_SIZE,
         );
-        let font_size = fitted_font_size(ui, &formatted, (main_rect.width() - 50.0).max(0.0), 22.0);
         paint_fitted_total(ui, total_rect, &formatted, font_size);
         paint_text(
             ui,
-            Pos2::new(counter_rect.center().x, counter_rect.bottom() - 4.0),
+            normal_badge_clicks_center(counter_rect),
             egui::Align2::CENTER_CENTER,
             "CLICS",
-            8.0,
+            NORMAL_BADGE_CLICS_FONT_SIZE,
             900,
             MUTED,
             0.18,
@@ -1021,6 +1026,20 @@ fn show_normal_counter(
         );
         paint_badge_name(ui, main_rect, rect, badge, view.badge_animation);
     }
+}
+
+fn normal_badge_total_rect(counter_rect: Rect) -> Rect {
+    Rect::from_min_size(
+        Pos2::new(counter_rect.left() + 25.0, counter_rect.top()),
+        Vec2::new(
+            (counter_rect.width() - 50.0).max(0.0),
+            NORMAL_BADGE_TOTAL_HEIGHT,
+        ),
+    )
+}
+
+fn normal_badge_clicks_center(counter_rect: Rect) -> Pos2 {
+    Pos2::new(counter_rect.center().x, counter_rect.bottom() - 4.5)
 }
 
 fn normal_badge_rect(main_rect: Rect) -> Rect {
@@ -2890,6 +2909,63 @@ mod tests {
         assert_eq!(badge.max, Pos2::new(140.0, 196.0));
         assert_eq!(badge.size(), Vec2::splat(128.0));
         assert_eq!(main.bottom() - badge.bottom(), NORMAL_BADGE_MARGIN_BOTTOM);
+    }
+
+    #[test]
+    fn normal_badge_total_and_clicks_do_not_overlap() {
+        let ctx = egui::Context::default();
+        crate::fonts::install(&ctx);
+        let mut input = egui::RawInput::default();
+        input.screen_rect = Some(Rect::from_min_size(
+            Pos2::ZERO,
+            Vec2::new(480.0, 320.0),
+        ));
+        let _ = ctx.run(input, |ctx| {
+            egui::CentralPanel::default().show(ctx, |ui| {
+                let counter = Rect::from_min_size(
+                    Pos2::new(0.0, NORMAL_BADGE_HEADER_HEIGHT),
+                    Vec2::new(NORMAL_SIZE.x, NORMAL_BADGE_COUNTER_HEIGHT),
+                );
+                let total_rect = normal_badge_total_rect(counter);
+                let formatted = format_total(1_000_000);
+                let font_size = fitted_font_size(
+                    ui,
+                    &formatted,
+                    total_rect.width(),
+                    NORMAL_BADGE_TOTAL_FONT_SIZE,
+                );
+                let total_size = measure_text(ui, &formatted, font_size, 900, -0.045);
+                let total_painted = egui::Align2::CENTER_CENTER
+                    .anchor_size(total_rect.center(), total_size);
+                let clicks_size = measure_text(
+                    ui,
+                    "CLICS",
+                    NORMAL_BADGE_CLICS_FONT_SIZE,
+                    900,
+                    0.18,
+                );
+                let clicks_painted = egui::Align2::CENTER_CENTER.anchor_size(
+                    normal_badge_clicks_center(counter),
+                    clicks_size,
+                );
+                assert!(
+                    total_size.x <= total_rect.width() + 0.01,
+                    "Total trop large : {total_size:?} dans {total_rect:?}"
+                );
+                assert!(
+                    total_painted.top() >= counter.top() - 1.0,
+                    "Total trop haut : {total_painted:?} dans {counter:?}"
+                );
+                assert!(
+                    total_painted.bottom() <= clicks_painted.top() + 0.01,
+                    "Chevauchement : total {total_painted:?}, CLICS {clicks_painted:?}"
+                );
+                assert!(
+                    clicks_painted.bottom() <= counter.bottom() + 0.01,
+                    "CLICS trop bas : {clicks_painted:?} dans {counter:?}"
+                );
+            });
+        });
     }
 
     #[test]

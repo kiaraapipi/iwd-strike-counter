@@ -93,6 +93,9 @@ def main() -> None:
             Path("docs") / "v0.3-rendering-spike.md",
         ),
     ]
+    badge_acceptance = root / "tests" / "ACCEPTATION-V1-BADGES.md"
+    if badge_acceptance.is_file():
+        sources.append((badge_acceptance, Path("tests") / badge_acceptance.name))
     if args.platform == "linux":
         sources.extend(
             [
