@@ -1,5 +1,6 @@
 mod app;
 mod audio;
+mod badges;
 mod capture;
 mod core;
 mod fonts;
@@ -257,7 +258,15 @@ fn run() -> Result<(), Box<dyn Error>> {
                 }
             };
 
-            // Le rendu doit être valide avant de démarrer les threads de capture et de sauvegarde.
+            let badge_textures = match badges::BadgeTextures::new(&ctx) {
+                Ok(textures) => textures,
+                Err(error) => {
+                    eprintln!("iWD Strike Counter : {error}");
+                    return Box::new(GraphicsErrorApp::new(error)) as Box<dyn eframe::App>;
+                }
+            };
+
+            // Le rendu et les badges doivent être valides avant de démarrer les threads.
             let saver = spawn_saver(
                 storage,
                 Arc::clone(&shared),
@@ -286,6 +295,7 @@ fn run() -> Result<(), Box<dyn Error>> {
                 startup_warning,
                 native_wayland,
                 renderer,
+                badge_textures,
             )) as Box<dyn eframe::App>
         }),
     )?;

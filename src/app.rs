@@ -1,7 +1,8 @@
 use crate::{
     audio::{AudioPlayer, DisabledAudio},
+    badges::BadgeTextures,
     capture::CaptureHandle,
-    core::{visual_index, visual_name, SharedState, VISUAL_NAMES},
+    core::{badge_for_total, badge_index_for_total, BadgeRarity, SharedState},
     fonts::font,
     message::{AppEvent, SaveCommand},
     rendering::{self, GlassRenderer},
@@ -37,6 +38,13 @@ pub fn default_window_level() -> WindowLevel {
 }
 
 pub const GEAR_SIZE: f32 = 38.0;
+const COMPACT_BADGE_SIZE: f32 = 64.0;
+const NORMAL_BADGE_SIZE: f32 = 128.0;
+const NORMAL_BADGE_MARGIN_X: f32 = 12.0;
+const NORMAL_BADGE_MARGIN_BOTTOM: f32 = 6.0;
+const NORMAL_BADGE_HEADER_HEIGHT: f32 = 38.0;
+const NORMAL_BADGE_COUNTER_HEIGHT: f32 = 30.0;
+const NORMAL_BADGE_NAME_GAP: f32 = 12.0;
 const GEAR_TEETH: usize = 8;
 const GEAR_TOOTH_HALF_ANGLE: f32 = 0.20;
 const OPEN_HERE_SIZE: Vec2 = Vec2::new(104.0, 32.0);
@@ -46,17 +54,25 @@ const HINGE_SCREW_CENTER_Y: f32 = 8.5;
 const PANEL_ANIMATION_SECONDS: f32 = 0.18;
 const MODE_ANIMATION_SECONDS: f32 = 0.18;
 const TOGGLE_ANIMATION_SECONDS: f32 = 0.16;
-const GRAPHIC_ANIMATION_SECONDS: f64 = 0.36;
+const BADGE_ANIMATION_SECONDS: f64 = 0.36;
 const GEAR_OPEN_ANGLE_DEGREES: f32 = 35.0;
 const COMPACT_PADDING_LEFT: f32 = 16.0;
 const COMPACT_PADDING_RIGHT: f32 = 12.0;
 const COMPACT_CONTENT_GAP: f32 = 10.0;
+const COMPACT_BADGE_PADDING: f32 = 8.0;
+const COMPACT_BADGE_GAP: f32 = 6.0;
 const COMPACT_TEXT_WIDTH: f32 = COMPACT_SIZE.x
     - 2.0
     - COMPACT_PADDING_LEFT
     - COMPACT_PADDING_RIGHT
     - COMPACT_CONTENT_GAP
     - GEAR_SIZE;
+const COMPACT_BADGE_TEXT_WIDTH: f32 = COMPACT_SIZE.x
+    - 2.0
+    - 2.0 * COMPACT_BADGE_PADDING
+    - COMPACT_BADGE_SIZE
+    - GEAR_SIZE
+    - 2.0 * COMPACT_BADGE_GAP;
 
 const INK: Color32 = Color32::from_rgb(8, 15, 34);
 const NAVY: Color32 = Color32::from_rgb(17, 28, 56);
@@ -65,7 +81,6 @@ const WHITE: Color32 = Color32::WHITE;
 const TEXT: Color32 = Color32::from_rgb(244, 247, 255);
 const MUTED: Color32 = Color32::from_rgb(169, 182, 211);
 const HAIR: Color32 = Color32::from_rgb(246, 198, 220);
-const SKIN: Color32 = Color32::from_rgb(245, 230, 227);
 const PINK: Color32 = Color32::from_rgb(240, 46, 145);
 const PINK_LIGHT: Color32 = Color32::from_rgb(255, 126, 146);
 const BLUE: Color32 = Color32::from_rgb(85, 184, 255);
@@ -164,13 +179,18 @@ impl InterfaceActions {
     }
 }
 
+fn badge_animation_key(total: u64) -> usize {
+    badge_index_for_total(total).map_or(0, |index| index + 1)
+}
+
 #[derive(Clone, Copy)]
 struct MainView<'a> {
     total: u64,
     status: Option<&'a str>,
+    badge_textures: &'a BadgeTextures,
     compact: bool,
     options_animation: f32,
-    graphic_animation: f32,
+    badge_animation: f32,
     native_wayland: bool,
 }
 
@@ -193,9 +213,10 @@ pub struct ClickerApp {
     _saver: SaverHandle,
     capture: Option<CaptureHandle>,
     total: u64,
-    visual_index: usize,
-    rendered_visual_index: usize,
-    graphic_started_at: Option<f64>,
+    badge_key: usize,
+    rendered_badge_key: usize,
+    badge_started_at: Option<f64>,
+    badge_textures: BadgeTextures,
     audio: DisabledAudio,
     capture_error: Option<String>,
     capture_ignore: Arc<AtomicBool>,
@@ -232,10 +253,11 @@ impl ClickerApp {
         startup_warning: Option<String>,
         native_wayland: bool,
         renderer: Arc<Mutex<GlassRenderer>>,
+        badge_textures: BadgeTextures,
     ) -> Self {
         let command_tx = saver.sender();
         let total = lock_shared(&shared).counter.total();
-        let active_visual = visual_index(total);
+        let active_badge = badge_animation_key(total);
         let capture_error = capture.as_ref().and_then(|capture| {
             let status = capture.status();
             if status.errors.is_empty() {
@@ -255,9 +277,10 @@ impl ClickerApp {
             _saver: saver,
             capture,
             total,
-            visual_index: active_visual,
-            rendered_visual_index: usize::MAX,
-            graphic_started_at: None,
+            badge_key: active_badge,
+            rendered_badge_key: usize::MAX,
+            badge_started_at: None,
+            badge_textures,
             audio: DisabledAudio,
             capture_error,
             capture_ignore,
@@ -339,7 +362,7 @@ impl ClickerApp {
     fn sync_total_from_shared(&mut self) {
         let total = lock_shared(&self.shared).counter.total();
         self.total = total;
-        self.visual_index = visual_index(total);
+        self.badge_key = badge_animation_key(total);
     }
 
     fn handle_event(&mut self, event: AppEvent) {
@@ -510,7 +533,7 @@ impl ClickerApp {
         options_animation: f32,
         cover_linear: f32,
         toggle_animation: f32,
-        graphic_animation: f32,
+        badge_animation: f32,
         now: f64,
     ) {
         let origin = Pos2::ZERO;
@@ -524,9 +547,10 @@ impl ClickerApp {
         let main_view = MainView {
             total: self.total,
             status: status.as_deref(),
+            badge_textures: &self.badge_textures,
             compact: self.mode == DisplayMode::Compact,
             options_animation,
-            graphic_animation,
+            badge_animation,
             native_wayland: self.native_wayland,
         };
         let pulse = ((now * std::f32::consts::TAU as f64 / 1.15).sin() as f32 + 1.0) * 0.5;
@@ -630,14 +654,14 @@ impl eframe::App for ClickerApp {
         self.sync_viewport(ctx, layout);
 
         let now = ctx.input(|input| input.time);
-        if self.rendered_visual_index != self.visual_index {
-            self.rendered_visual_index = self.visual_index;
-            self.graphic_started_at = Some(now);
+        if self.rendered_badge_key != self.badge_key {
+            self.rendered_badge_key = self.badge_key;
+            self.badge_started_at = Some(now);
         }
-        let graphic_animation = self
-            .graphic_started_at
+        let badge_animation = self
+            .badge_started_at
             .map(|started| {
-                ((now - started) as f32 / GRAPHIC_ANIMATION_SECONDS as f32).clamp(0.0, 1.0)
+                ((now - started) as f32 / BADGE_ANIMATION_SECONDS as f32).clamp(0.0, 1.0)
             })
             .unwrap_or(0.0);
 
@@ -647,7 +671,7 @@ impl eframe::App for ClickerApp {
             options_animation,
             cover_linear,
             toggle_animation,
-            graphic_animation,
+            badge_animation,
             now,
         );
 
@@ -657,15 +681,15 @@ impl eframe::App for ClickerApp {
             self.main_anchor = None;
         }
 
-        let graphic_animating = self
-            .graphic_started_at
-            .is_some_and(|started| now - started < GRAPHIC_ANIMATION_SECONDS);
+        let badge_animating = self
+            .badge_started_at
+            .is_some_and(|started| now - started < BADGE_ANIMATION_SECONDS);
         let beacon_animating = self.cover_open && !self.confirming;
         if !options_settled
             || !mode_settled
             || (0.0..1.0).contains(&cover_linear)
             || (0.0..1.0).contains(&toggle_animation)
-            || graphic_animating
+            || badge_animating
             || beacon_animating
         {
             ctx.request_repaint_after(Duration::from_millis(16));
@@ -760,9 +784,9 @@ fn show_main_ui(ui: &mut egui::Ui, main_rect: Rect, view: MainView<'_>) -> Inter
     actions.start_drag = drag_response.drag_started() && !view.native_wayland;
 
     if compact {
-        show_compact_counter(ui, main_rect, view, &mut actions);
+        show_compact_counter(ui, main_rect, rounding, view, &mut actions);
     } else {
-        show_normal_counter(ui, main_rect, view, &mut actions);
+        show_normal_counter(ui, main_rect, rounding, view, &mut actions);
     }
     actions
 }
@@ -770,24 +794,74 @@ fn show_main_ui(ui: &mut egui::Ui, main_rect: Rect, view: MainView<'_>) -> Inter
 fn show_compact_counter(
     ui: &mut egui::Ui,
     main_rect: Rect,
+    rounding: Rounding,
     view: MainView<'_>,
     actions: &mut InterfaceActions,
 ) {
+    let badge_index = badge_index_for_total(view.total);
+    let badge = badge_for_total(view.total);
+    let badge_rect = badge.map(|_| {
+        Rect::from_center_size(
+            Pos2::new(
+                main_rect.left() + 1.0 + COMPACT_BADGE_PADDING + COMPACT_BADGE_SIZE * 0.5,
+                main_rect.center().y,
+            ),
+            Vec2::splat(COMPACT_BADGE_SIZE),
+        )
+    });
+    if let (Some(badge), Some(rect)) = (badge, badge_rect) {
+        paint_badge_halo(
+            ui,
+            main_rect,
+            rounding,
+            rect,
+            badge.rarity,
+            view.badge_animation,
+        );
+    }
+
+    let gear_padding = if badge.is_some() {
+        COMPACT_BADGE_PADDING
+    } else {
+        COMPACT_PADDING_RIGHT
+    };
     let gear_rect = Rect::from_center_size(
         Pos2::new(
-            main_rect.right() - 1.0 - COMPACT_PADDING_RIGHT - GEAR_SIZE * 0.5,
+            main_rect.right() - 1.0 - gear_padding - GEAR_SIZE * 0.5,
             main_rect.center().y,
         ),
         Vec2::splat(GEAR_SIZE),
     );
-    let text_right = gear_rect.left() - COMPACT_CONTENT_GAP;
-    let text_left = main_rect.left() + 1.0 + COMPACT_PADDING_LEFT;
+    let content_gap = if badge.is_some() {
+        COMPACT_BADGE_GAP
+    } else {
+        COMPACT_CONTENT_GAP
+    };
+    let text_right = gear_rect.left() - content_gap;
+    let text_left = badge_rect.map_or(
+        main_rect.left() + 1.0 + COMPACT_PADDING_LEFT,
+        |rect| rect.right() + content_gap,
+    );
     let text_rect = Rect::from_min_max(
         Pos2::new(text_left, main_rect.top()),
         Pos2::new(text_right, main_rect.bottom()),
     );
     let formatted = format_total(view.total);
-    let font_size = fitted_font_size(ui, &formatted, COMPACT_TEXT_WIDTH, 44.0);
+    let available_width = if badge.is_some() {
+        COMPACT_BADGE_TEXT_WIDTH
+    } else {
+        COMPACT_TEXT_WIDTH
+    };
+    let font_size = fitted_font_size(ui, &formatted, available_width, 44.0);
+
+    if let (Some(index), Some(rect)) = (badge_index, badge_rect) {
+        paint_badge(
+            ui,
+            rect,
+            view.badge_textures.get(index, true),
+            view.badge_animation,
+        );
+    }
     paint_fitted_total(ui, text_rect, &formatted, font_size);
     if let Some(message) = view.status {
         ui.interact(text_rect, Id::new("v03_compact_status"), Sense::hover())
@@ -804,23 +878,50 @@ fn show_compact_counter(
 fn show_normal_counter(
     ui: &mut egui::Ui,
     main_rect: Rect,
+    rounding: Rounding,
     view: MainView<'_>,
     actions: &mut InterfaceActions,
 ) {
-    let header_rect = Rect::from_min_size(main_rect.min, Vec2::new(main_rect.width(), 44.0));
+    let badge_index = badge_index_for_total(view.total);
+    let badge = badge_for_total(view.total);
+    let has_badge = badge.is_some();
+    let badge_rect = badge.map(|_| normal_badge_rect(main_rect));
+    if let (Some(badge), Some(rect)) = (badge, badge_rect) {
+        if view.status.is_none() {
+            paint_badge_halo(
+                ui,
+                main_rect,
+                rounding,
+                rect,
+                badge.rarity,
+                view.badge_animation,
+            );
+        }
+    }
+
+    let header_height = if has_badge {
+        NORMAL_BADGE_HEADER_HEIGHT
+    } else {
+        44.0
+    };
+    let header_rect = Rect::from_min_size(
+        main_rect.min,
+        Vec2::new(main_rect.width(), header_height),
+    );
     paint_text(
         ui,
         Pos2::new(header_rect.left() + 16.0, header_rect.center().y),
         egui::Align2::LEFT_CENTER,
         "iWD!",
-        23.0,
+        if has_badge { 20.0 } else { 23.0 },
         900,
         PINK,
         -0.06,
     );
+    let gear_margin = if has_badge { 20.0 } else { 16.0 };
     let gear_rect = Rect::from_center_size(
         Pos2::new(
-            header_rect.right() - 16.0 - GEAR_SIZE * 0.5,
+            header_rect.right() - gear_margin - GEAR_SIZE * 0.5,
             header_rect.center().y,
         ),
         Vec2::splat(GEAR_SIZE),
@@ -832,51 +933,124 @@ fn show_normal_counter(
         &mut actions.toggle_options,
     );
 
+    let counter_height = if has_badge {
+        NORMAL_BADGE_COUNTER_HEIGHT
+    } else {
+        86.0
+    };
     let counter_rect = Rect::from_min_size(
-        Pos2::new(main_rect.left(), main_rect.top() + 44.0),
-        Vec2::new(main_rect.width(), 86.0),
+        Pos2::new(main_rect.left(), main_rect.top() + header_height),
+        Vec2::new(main_rect.width(), counter_height),
     );
     let formatted = format_total(view.total);
-    let font_size = fitted_font_size(ui, &formatted, main_rect.width() - 50.0, 52.0);
-    let total_rect = Rect::from_min_size(
-        Pos2::new(counter_rect.left() + 25.0, counter_rect.top() + 4.0),
-        Vec2::new(counter_rect.width() - 50.0, 56.0),
-    );
-    paint_fitted_total(ui, total_rect, &formatted, font_size);
-    paint_text(
-        ui,
-        Pos2::new(counter_rect.center().x, counter_rect.bottom() - 13.0),
-        egui::Align2::CENTER_CENTER,
-        "CLICS",
-        13.0,
-        900,
-        MUTED,
-        0.18,
-    );
+    if has_badge {
+        let total_rect = Rect::from_min_size(
+            Pos2::new(counter_rect.left() + 25.0, counter_rect.top()),
+            Vec2::new((counter_rect.width() - 50.0).max(0.0), 24.0),
+        );
+        let font_size = fitted_font_size(
+            ui,
+            &formatted,
+            (main_rect.width() - 50.0).max(0.0),
+            26.0,
+        );
+        paint_fitted_total(ui, total_rect, &formatted, font_size);
+        paint_text(
+            ui,
+            Pos2::new(counter_rect.center().x, counter_rect.bottom() - 4.0),
+            egui::Align2::CENTER_CENTER,
+            "CLICS",
+            8.0,
+            900,
+            MUTED,
+            0.18,
+        );
+    } else {
+        let font_size = fitted_font_size(
+            ui,
+            &formatted,
+            (main_rect.width() - 50.0).max(0.0),
+            52.0,
+        );
+        let total_rect = Rect::from_min_size(
+            Pos2::new(counter_rect.left() + 25.0, counter_rect.top() + 4.0),
+            Vec2::new((counter_rect.width() - 50.0).max(0.0), 56.0),
+        );
+        paint_fitted_total(ui, total_rect, &formatted, font_size);
+        paint_text(
+            ui,
+            Pos2::new(counter_rect.center().x, counter_rect.bottom() - 13.0),
+            egui::Align2::CENTER_CENTER,
+            "CLICS",
+            13.0,
+            900,
+            MUTED,
+            0.18,
+        );
+    }
 
-    let graphic_rect = Rect::from_min_size(
-        Pos2::new(main_rect.left() + 16.0, main_rect.top() + 130.0),
-        Vec2::new(main_rect.width() - 32.0, 60.0),
-    );
     if let Some(message) = view.status {
+        let status_rect = if has_badge {
+            Rect::from_min_size(
+                Pos2::new(
+                    main_rect.left() + NORMAL_BADGE_MARGIN_X,
+                    main_rect.top() + NORMAL_BADGE_HEADER_HEIGHT + NORMAL_BADGE_COUNTER_HEIGHT,
+                ),
+                Vec2::new(
+                    (main_rect.width() - 2.0 * NORMAL_BADGE_MARGIN_X).max(0.0),
+                    NORMAL_BADGE_SIZE,
+                ),
+            )
+        } else {
+            Rect::from_min_size(
+                Pos2::new(main_rect.left() + 16.0, main_rect.top() + 130.0),
+                Vec2::new((main_rect.width() - 32.0).max(0.0), 60.0),
+            )
+        };
         ui.painter().rect(
-            graphic_rect,
+            status_rect,
             Rounding::same(12.0),
             INK,
             Stroke::new(1.0_f32, BORDER),
         );
         ui.painter().text(
-            graphic_rect.center(),
+            status_rect.center(),
             egui::Align2::CENTER_CENTER,
             shorten(message, 58),
             font(11.0, 400),
             ERROR,
         );
-        ui.interact(graphic_rect, Id::new("v03_status"), Sense::hover())
+        ui.interact(status_rect, Id::new("v03_status"), Sense::hover())
             .on_hover_text(message);
         return;
     }
-    paint_graphic(ui, graphic_rect, view.total, view.graphic_animation);
+
+    if let (Some(index), Some(badge), Some(rect)) = (badge_index, badge, badge_rect) {
+        paint_badge(
+            ui,
+            rect,
+            view.badge_textures.get(index, false),
+            view.badge_animation,
+        );
+        paint_badge_name(ui, main_rect, rect, badge, view.badge_animation);
+    }
+}
+
+fn normal_badge_rect(main_rect: Rect) -> Rect {
+    let available_height = (main_rect.height()
+        - NORMAL_BADGE_HEADER_HEIGHT
+        - NORMAL_BADGE_COUNTER_HEIGHT
+        - NORMAL_BADGE_MARGIN_BOTTOM)
+        .max(0.0);
+    let available_width = (main_rect.width() - 2.0 * NORMAL_BADGE_MARGIN_X).max(0.0);
+    let size = NORMAL_BADGE_SIZE.min(available_height).min(available_width);
+    Rect::from_min_size(
+        Pos2::new(
+            main_rect.left() + NORMAL_BADGE_MARGIN_X,
+            main_rect.bottom() - NORMAL_BADGE_MARGIN_BOTTOM - size,
+        ),
+        Vec2::splat(size),
+    )
 }
 
 fn show_gear(ui: &mut egui::Ui, rect: Rect, options_animation: f32, toggle_options: &mut bool) {
@@ -1929,292 +2103,96 @@ fn paint_hinge(ui: &mut egui::Ui, stage_rect: Rect, left: bool) {
     }
 }
 
-#[derive(Clone, Copy)]
-enum GraphicShape {
-    Diamond,
-    Circle,
-    Cross,
-    Square,
-    Blade,
-    Shield,
-    Orbit,
-}
-
-#[derive(Clone, Copy)]
-struct GraphicStyle {
-    accent: Color32,
-    secondary: Color32,
-    symbol: Option<&'static str>,
-    shape: GraphicShape,
-}
-
-fn graphic_style(index: usize) -> GraphicStyle {
-    match index % VISUAL_NAMES.len() {
-        0 => GraphicStyle {
-            accent: PINK,
-            secondary: HAIR,
-            symbol: Some("B"),
-            shape: GraphicShape::Diamond,
-        },
-        1 => GraphicStyle {
-            accent: Color32::from_rgb(183, 140, 255),
-            secondary: HAIR,
-            symbol: Some("CS"),
-            shape: GraphicShape::Circle,
-        },
-        2 => GraphicStyle {
-            accent: PINK_LIGHT,
-            secondary: SKIN,
-            symbol: Some("PD"),
-            shape: GraphicShape::Cross,
-        },
-        3 => GraphicStyle {
-            accent: Color32::from_rgb(245, 130, 32),
-            secondary: SKIN,
-            symbol: Some("S"),
-            shape: GraphicShape::Square,
-        },
-        4 => GraphicStyle {
-            accent: BLUE,
-            secondary: HAIR,
-            symbol: Some("É"),
-            shape: GraphicShape::Blade,
-        },
-        5 => GraphicStyle {
-            accent: PINK,
-            secondary: SKIN,
-            symbol: Some("F"),
-            shape: GraphicShape::Square,
-        },
-        6 => GraphicStyle {
-            accent: PINK,
-            secondary: WHITE,
-            symbol: Some("iWD"),
-            shape: GraphicShape::Shield,
-        },
-        7 => GraphicStyle {
-            accent: Color32::from_rgb(58, 164, 117),
-            secondary: WHITE,
-            symbol: None,
-            shape: GraphicShape::Circle,
-        },
-        8 => GraphicStyle {
-            accent: BLUE,
-            secondary: HAIR,
-            symbol: Some("SP"),
-            shape: GraphicShape::Orbit,
-        },
-        _ => GraphicStyle {
-            accent: PINK,
-            secondary: HAIR,
-            symbol: Some("D"),
-            shape: GraphicShape::Diamond,
-        },
-    }
-}
-
-fn paint_graphic(ui: &mut egui::Ui, rect: Rect, total: u64, animation: f32) {
-    let index = visual_index(total);
-    let style = graphic_style(index);
+fn badge_ease(animation: f32) -> f32 {
     let opacity = animation.clamp(0.0, 1.0);
-    let eased = 1.0 - (1.0 - opacity).powi(3);
+    1.0 - (1.0 - opacity).powi(3)
+}
+
+fn paint_badge(
+    ui: &mut egui::Ui,
+    rect: Rect,
+    texture: &egui::TextureHandle,
+    animation: f32,
+) {
+    let eased = badge_ease(animation);
+    if eased <= 0.0 || rect.width() <= 0.0 || rect.height() <= 0.0 {
+        return;
+    }
     let animated_rect = Rect::from_center_size(
         rect.center() + Vec2::new(0.0, 7.0 * (1.0 - eased)),
         rect.size() * (0.97 + 0.03 * eased),
     );
-    ui.painter().rect(
+    ui.painter().image(
+        texture.id(),
         animated_rect,
-        Rounding::same(12.0),
-        alpha(style.accent, 18).gamma_multiply(eased),
-        Stroke::new(1.0_f32, alpha(style.accent, 102).gamma_multiply(eased)),
-    );
-    let icon_rect =
-        Rect::from_min_size(animated_rect.min + Vec2::new(12.0, 7.0), Vec2::splat(46.0));
-    paint_abstract_graphic(ui, icon_rect, style, eased);
-    let text_x = icon_rect.right() + 12.0;
-    ui.painter().text(
-        Pos2::new(text_x, animated_rect.top() + 17.0),
-        egui::Align2::LEFT_CENTER,
-        visual_name(total),
-        font(14.0, 800),
+        Rect::from_min_max(Pos2::ZERO, Pos2::new(1.0, 1.0)),
         WHITE.gamma_multiply(eased),
     );
-    ui.painter().text(
-        Pos2::new(text_x, animated_rect.top() + 39.0),
+}
+
+fn paint_badge_name(
+    ui: &mut egui::Ui,
+    main_rect: Rect,
+    badge_rect: Rect,
+    badge: &crate::core::Badge,
+    animation: f32,
+) {
+    let eased = badge_ease(animation);
+    let text_x = badge_rect.right() + NORMAL_BADGE_NAME_GAP;
+    let max_width = (main_rect.right() - NORMAL_BADGE_MARGIN_X - text_x).max(0.0);
+    if eased <= 0.0 || max_width <= 0.0 {
+        return;
+    }
+    let size_ratio = (badge_rect.width() / NORMAL_BADGE_SIZE).clamp(0.0, 1.0);
+    let preferred_size = lerp(8.0, 20.0, size_ratio);
+    let font_size = fit_font_size(max_width, preferred_size, |size| {
+        measure_text(ui, badge.name, size, 800, -0.02).x
+    });
+    let color = match badge.rarity {
+        BadgeRarity::Classic | BadgeRarity::UltraCollector => WHITE,
+        BadgeRarity::Ultimate => PINK_LIGHT,
+    };
+    paint_text(
+        ui,
+        Pos2::new(text_x, badge_rect.center().y),
         egui::Align2::LEFT_CENTER,
-        format!(
-            "Visuel {} / {}",
-            index % VISUAL_NAMES.len() + 1,
-            VISUAL_NAMES.len()
-        ),
-        font(11.0, 400),
-        MUTED.gamma_multiply(eased),
+        badge.name,
+        font_size,
+        800,
+        color.gamma_multiply(eased),
+        -0.02,
     );
 }
 
-fn graphic_angle(shape: GraphicShape) -> f32 {
-    match shape {
-        GraphicShape::Diamond => 45.0_f32.to_radians(),
-        GraphicShape::Blade => -8.0_f32.to_radians(),
-        _ => 0.0,
-    }
-}
-
-fn paint_abstract_graphic(ui: &mut egui::Ui, rect: Rect, style: GraphicStyle, opacity: f32) {
-    let opacity = opacity.clamp(0.0, 1.0);
-    let outer = rect.shrink(3.0);
-    let rounding = match style.shape {
-        GraphicShape::Circle | GraphicShape::Orbit => Rounding::same(outer.width() * 0.5),
-        GraphicShape::Shield => Rounding {
-            nw: 14.0,
-            ne: 14.0,
-            sw: 20.0,
-            se: 20.0,
-        },
-        _ => Rounding::same(10.0),
-    };
-    let angle = graphic_angle(style.shape);
-
-    // drop-shadow(0 0 8px accent45), conservé comme ombre de contrôle.
-    for layer in (0..6).rev() {
-        let expansion = (layer + 1) as f32 * 8.0 / 6.0;
-        paint_solid_round_rect(
-            ui,
-            outer.expand(expansion),
-            Rounding::same(10.0 + expansion),
-            angle,
-            style.accent.gamma_multiply(0.035 * opacity),
-            Stroke::NONE,
-        );
-    }
-
-    let points = rounded_rect_points(outer, rounding, angle);
-    paint_gradient_polygon(ui.painter(), &points, outer, style, opacity);
-
-    // Ombre interne accent33, suivie par l'anneau secondaire à 9 px.
-    for layer in 0..6 {
-        let scale = 1.0 - (layer + 1) as f32 * 0.025;
-        let inner_points: Vec<Pos2> = points
-            .iter()
-            .map(|point| outer.center() + (*point - outer.center()) * scale)
-            .collect();
-        ui.painter().add(egui::Shape::Path(egui::epaint::PathShape {
-            points: inner_points,
-            closed: true,
-            fill: Color32::TRANSPARENT,
-            stroke: Stroke::new(
-                2.0_f32,
-                style
-                    .accent
-                    .gamma_multiply((0.10 - layer as f32 * 0.012) * opacity),
-            ),
-        }));
-    }
-
-    let inner = rect.shrink(9.0);
-    let inner_stroke = Stroke::new(1.0_f32, alpha(style.secondary, 153).gamma_multiply(opacity));
-    if matches!(style.shape, GraphicShape::Square) {
-        ui.painter().rect(
-            inner,
-            Rounding::same(4.0),
-            Color32::TRANSPARENT,
-            inner_stroke,
-        );
-    } else {
-        ui.painter()
-            .circle_stroke(inner.center(), inner.width() * 0.5, inner_stroke);
-    }
-    if matches!(style.shape, GraphicShape::Orbit) {
-        let center = Pos2::new(rect.right() - 3.5, rect.top() + 10.5);
-        for layer in (0..4).rev() {
-            ui.painter().circle_filled(
-                center,
-                3.5 + (layer + 1) as f32 * 2.0,
-                style.secondary.gamma_multiply(0.08 * opacity),
-            );
-        }
-        ui.painter()
-            .circle_filled(center, 3.5, style.secondary.gamma_multiply(opacity));
-    }
-
-    if let Some(symbol) = style.symbol {
-        let font_size = if symbol.chars().count() > 2 {
-            10.12
-        } else {
-            14.72
-        };
-        for (offset, color) in [
-            (
-                Vec2::new(0.0, 2.0),
-                Color32::BLACK.gamma_multiply(0.8 * opacity),
-            ),
-            (Vec2::ZERO, style.accent.gamma_multiply(0.40 * opacity)),
-            (Vec2::ZERO, style.secondary.gamma_multiply(opacity)),
-        ] {
-            paint_text(
-                ui,
-                rect.center() + offset,
-                egui::Align2::CENTER_CENTER,
-                symbol,
-                font_size,
-                900,
-                color,
-                -0.04,
-            );
-        }
-    } else {
-        paint_check_icon(
-            ui.painter(),
-            rect,
-            style.secondary.gamma_multiply(opacity),
-            style.accent.gamma_multiply(opacity),
-        );
-    }
-}
-
-fn paint_gradient_polygon(
-    painter: &egui::Painter,
-    points: &[Pos2],
-    bounds: Rect,
-    style: GraphicStyle,
-    opacity: f32,
+fn paint_badge_halo(
+    ui: &mut egui::Ui,
+    main_rect: Rect,
+    rounding: Rounding,
+    badge_rect: Rect,
+    rarity: BadgeRarity,
+    animation: f32,
 ) {
-    paint_gradient_points(painter, points, bounds, |point| {
-        graphic_gradient_color(point, bounds, style, opacity)
+    let (color, radius, strength) = match rarity {
+        BadgeRarity::Classic => return,
+        BadgeRarity::UltraCollector => (WHITE, 170.0, 0.22),
+        BadgeRarity::Ultimate => (PINK, 230.0, 0.38),
+    };
+    let eased = badge_ease(animation);
+    if eased <= 0.0 || main_rect.width() <= 0.0 || main_rect.height() <= 0.0 {
+        return;
+    }
+    let center = badge_rect.center();
+    let points = rounded_rect_points(main_rect, rounding, 0.0);
+    paint_gradient_points(ui.painter(), &points, main_rect, |point| {
+        let falloff = (1.0 - point.distance(center) / radius).clamp(0.0, 1.0);
+        color.gamma_multiply(strength * falloff * falloff * eased)
     });
-    painter.add(egui::Shape::Path(egui::epaint::PathShape {
-        points: points.to_vec(),
+    ui.painter().add(egui::Shape::Path(egui::epaint::PathShape {
+        points,
         closed: true,
         fill: Color32::TRANSPARENT,
-        stroke: Stroke::new(2.0_f32, style.accent.gamma_multiply(opacity)),
+        stroke: Stroke::new(1.0_f32, color.gamma_multiply(0.55 * eased)),
     }));
-}
-
-fn graphic_gradient_color(point: Pos2, bounds: Rect, style: GraphicStyle, opacity: f32) -> Color32 {
-    let angle = graphic_angle(style.shape);
-    let offset = point - bounds.center();
-    let (sine, cosine) = angle.sin_cos();
-    let unrotated = bounds.center()
-        + Vec2::new(
-            offset.x * cosine + offset.y * sine,
-            -offset.x * sine + offset.y * cosine,
-        );
-    sample_linear(
-        unrotated,
-        bounds,
-        145.0,
-        &[
-            GradientStop {
-                at: 0.0,
-                color: alpha(style.accent, 0x38),
-            },
-            GradientStop {
-                at: 1.0,
-                color: alpha(INK, 0xcc),
-            },
-        ],
-    )
-    .gamma_multiply(opacity)
 }
 
 fn rounded_rect_points(rect: Rect, rounding: Rounding, angle: f32) -> Vec<Pos2> {
@@ -2317,30 +2295,6 @@ fn paint_power_icon(painter: &egui::Painter, center: Pos2, radius: f32, color: C
         ],
         Stroke::new(2.2_f32, color),
     );
-}
-
-fn paint_check_icon(painter: &egui::Painter, rect: Rect, color: Color32, accent: Color32) {
-    let points = [
-        rect.center() + Vec2::new(-10.0, 0.0),
-        rect.center() + Vec2::new(-3.0, 7.0),
-        rect.center() + Vec2::new(11.0, -8.0),
-    ];
-    for (offset, stroke_color, width) in [
-        (
-            Vec2::new(0.0, 2.0),
-            Color32::BLACK.gamma_multiply(0.8),
-            4.0_f32,
-        ),
-        (Vec2::ZERO, alpha(accent, 102), 4.0_f32),
-        (Vec2::ZERO, color, 2.8),
-    ] {
-        painter.add(egui::Shape::Path(egui::epaint::PathShape {
-            points: points.iter().map(|point| *point + offset).collect(),
-            closed: false,
-            fill: Color32::TRANSPARENT,
-            stroke: Stroke::new(width, stroke_color),
-        }));
-    }
 }
 
 fn polar(center: Pos2, radius: f32, angle: f32) -> Pos2 {
@@ -2808,7 +2762,9 @@ mod tests {
         assert_eq!(HINGE_SCREW_OFFSETS, [9.5, 32.5]);
         assert_eq!(HINGE_SCREW_CENTER_Y, 8.5);
         assert_eq!(COMPACT_TEXT_WIDTH, 172.0);
-        assert_eq!(crate::core::VISUAL_INTERVAL, 2_000);
+        assert_eq!(COMPACT_BADGE_TEXT_WIDTH, 118.0);
+        assert_eq!(COMPACT_BADGE_SIZE, 64.0);
+        assert_eq!(NORMAL_BADGE_SIZE, 128.0);
     }
 
     #[test]
@@ -2926,13 +2882,24 @@ mod tests {
     }
 
     #[test]
-    fn all_ten_abstract_graphics_have_styles() {
-        for (index, name) in VISUAL_NAMES.iter().enumerate() {
-            let style = graphic_style(index);
-            assert!(style.symbol.is_some() || index == 7);
-            assert!(!name.is_empty());
-        }
-        assert_eq!(graphic_style(10).symbol, graphic_style(0).symbol);
+    fn badge_animation_key_tracks_the_highest_unlocked_badge() {
+        assert_eq!(badge_animation_key(0), 0);
+        assert_eq!(badge_animation_key(499), 0);
+        assert_eq!(badge_animation_key(500), 1);
+        assert_eq!(badge_animation_key(999), 1);
+        assert_eq!(badge_animation_key(1_000), 2);
+        assert_eq!(badge_animation_key(1_000_000), 19);
+        assert_eq!(badge_animation_key(u64::MAX), 19);
+    }
+
+    #[test]
+    fn normal_badge_fits_below_the_compact_counter() {
+        let main = Rect::from_min_size(Pos2::ZERO, NORMAL_SIZE);
+        let badge = normal_badge_rect(main);
+        assert_eq!(badge.min, Pos2::new(12.0, 68.0));
+        assert_eq!(badge.max, Pos2::new(140.0, 196.0));
+        assert_eq!(badge.size(), Vec2::splat(128.0));
+        assert_eq!(main.bottom() - badge.bottom(), NORMAL_BADGE_MARGIN_BOTTOM);
     }
 
     #[test]
