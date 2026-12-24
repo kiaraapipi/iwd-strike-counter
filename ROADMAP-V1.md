@@ -1,14 +1,19 @@
 # Roadmap V1 de iWD Strike Counter
 
-## Chantier courant, `feature/badges`
+## Chantier courant, `feature/sound-design`
 
-- Ajouter **19 paliers de badges** aux seuils de **500 à 2 000 000 clics**, avec **Nyarace à 1 000 000** et **iWD Transcendance à 2 000 000**. Le badge affiché est celui du plus haut palier atteint, sans cycle. Sous **500 clics**, le palier 00 n’a ni badge ni nom.
-- Conserver les zones utiles **250 × 80**, **360 × 202** et **360 × 560 px**, ainsi que les viewports v0.3.
+### Arbitrage du 2026-12-24
+
+- Conserver les **19 badges** et les seuils de `feature/badges`, sans modifier la table `BADGES` : **Nyarace à 1 000 000** et **iWD Transcendance à 2 000 000**. Le badge affiché est celui du plus haut palier atteint, sans cycle. Sous **500 clics**, le palier 00 n’a ni badge ni nom.
+- Conserver les zones utiles **250 × 80** et **360 × 202 px**. Les paramètres passent à **360 × 614 px** ; la confirmation du Reset mécanique conserve sa zone distincte de **360 × 720 px** et son tiroir de **240 px**. Les viewports ouvertes sont **488 × 944** en Normal et **488 × 822** en Compact ; celles avec confirmation du Reset sont **488 × 1050** et **488 × 928**.
 - En Compact avec badge : **badge 64 px | total adaptatif | roue 38 px**, centrés verticalement. En Normal : badge **128 px** à gauche, total à droite **centré verticalement sur la fenêtre**, `CLICS` juste en dessous et police adaptée à la longueur du total ; nom en plus petit tout en bas à droite.
 - Rangs 1 à 11 Classiques sans halo ajouté, rangs 12 à 18 Ultra Collector avec lumière blanche animée et intensité progressive de Hyoe à Nyarace, rang 19 Ultime avec lumière rose très brillante.
-- Conserver l’animation d’entrée de **360 ms** et préparer `ClickOutcome.unlocked_badge` pour le futur son de palier. Aucun son n’est déclenché sur cette branche.
-- Préparer les essais avec un mode test intégré à `feature/badges` : il est compilé seulement depuis `develop` ou `feature/*`, jamais depuis `main`, `release/*` ou une source sans branche éligible. `--allow-total-edit` exige aussi un `--data-dir` explicite vers un dossier neuf et jetable. La saisie directe dans Options applique et sauvegarde le total, affiche le badge avec son animation, puis suspend la capture jusqu’à la fermeture des Options. Hors mode test, le comptage pendant les Options reste inchangé.
-- Valider avec [tests/ACCEPTATION-V1-BADGES.md](tests/ACCEPTATION-V1-BADGES.md), puis demander l’autorisation avant toute PR vers `develop`. Après fusion, rebaser `feature/soundDesign` sur le nouveau `develop` pour `homm3-levelup.wav` et `softer-danger-alarm.mp3`.
+- Conserver l’animation d’entrée de **360 ms** et le mode test intégré : il est compilé seulement depuis `develop` ou `feature/*`, jamais depuis `main`, `release/*` ou une source sans branche éligible. `--allow-total-edit` exige aussi un `--data-dir` explicite vers un dossier neuf et jetable. La saisie directe dans Options applique et sauvegarde le total, affiche le badge avec son animation, puis suspend la capture jusqu’à la fermeture des Options. Hors mode test, le comptage pendant les Options reste inchangé.
+- Jouer `homm3-levelup.wav` pour les badges **Classiques**, `win-battle.mp3` pour les **Ultra Collector** et `win-scenario.mp3` pour l’**Ultime**, uniquement lors du déblocage indiqué par `ClickOutcome.unlocked_badge`, y compris pour les clics saisis sur le clavier mécanique du Reset.
+- Ajouter sous le sélecteur Compact/Normal un interrupteur devant le libellé exact **« Activer les sons de passage de palier »**. Activé par défaut, il vaut pour la session et ne concerne pas l’alarme.
+- À l’ouverture du couvercle du Reset, jouer `softer-danger-alarm.mp3` **jusqu’au bout sans boucle** ; à sa fermeture, arrêter le son. Si un Reset réussit pendant la lecture, le détacher pour le laisser terminer sans boucle.
+- Conserver les anciens paliers logiques de **1 000** et **10 000 clics** sans leur ajouter de son.
+- Valider les rendus, les sons et le Reset mécanique sur machines Linux et Windows avant toute PR vers `develop`, avec [tests/ACCEPTATION-V1-BADGES.md](tests/ACCEPTATION-V1-BADGES.md) pour les badges. Aucun merge sans accord explicite.
 
 Les sections suivantes conservent l’historique et la référence v0.3 ; leurs anciens cycles de dix visuels décrivent cette base, pas le chantier courant.
 
@@ -110,7 +115,7 @@ Cette autorisation ne déclare aucune correction validée sur machine. Aucune fo
 
 - Sous Linux, `evdev` ne fournit pas un filtrage fiable des clics injectés et les souris ne sont pas réénumerées à chaud.
 - Sous Wayland natif, positionnement, glissement et toujours-au-dessus dépendent des capacités du compositeur. Une règle KWin `keepAbove` peut être nécessaire. Le niveau natif `AlwaysOnTop` ne garantit rien contre un jeu en plein écran exclusif ; BG3 en borderless doit être testé séparément.
-- `DisabledAudio` ne joue aucun son. Les événements 1 000/10 000 restent logiques tant que les ressources audio ne sont pas fournies.
+- Les événements logiques 1 000/10 000 sont conservés sans son ajouté ; les sons de badges utilisent `unlocked_badge` et `SoundBoard`.
 - Les mesures du processus ne couvrent ni FPS, ni frame times, ni latence en jeu. Sous Windows, `WorkingSet64` n’est pas assimilé silencieusement au RSS Linux.
 - V2 reste la compétition en réseau local avec découverte des instances, progression, snapshots datés et signés, podium, pseudonymes et anti-triche à concevoir.
 - V3 reste les pouvoirs liés aux paliers, avec coût, durée, cumul, équilibrage et anti-triche à définir.

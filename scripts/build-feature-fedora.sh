@@ -71,7 +71,7 @@ fi
 # Le conteneur est jetable : les dépendances ne sont pas installées sur l’hôte.
 # Fedora nomme ces deux paquets glslang et wayland-devel, contrairement à Ubuntu.
 packages=(
-  gcc python3 glslang pkgconf-pkg-config dbus-devel
+  gcc python3 glslang pkgconf-pkg-config dbus-devel alsa-lib-devel
   libX11-devel libXcursor-devel libXrandr-devel libXi-devel libXinerama-devel
   wayland-devel libxkbcommon-devel libxkbcommon-x11-devel libxcb-devel
   curl ca-certificates

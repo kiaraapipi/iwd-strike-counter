@@ -444,13 +444,13 @@ fn print_help() {
     println!(
         "           -h, --help                 Affiche cette aide\n\n\
          --data-dir isole les fichiers, pas les entrées du trousseau système.\n\n\
-         Zones utiles : Normal 360 × 202 ; Compact 250 × 80 ; Paramètres 360 × 560.\n\
+         Zones utiles : Normal 360 × 202 ; Compact 250 × 80 ; Paramètres 360 × 614.\n\
          Confirmation du Reset : Paramètres 360 × 720, tiroir mécanique de 240 px.\n\
          Marges transparentes : 64 px par côté pour les ombres externes.\n\
          Viewports natives : Normal 488 × 330 ; Compact 378 × 208.\n\
-         Normal ouvert : zone utile 360 × 762, viewport 488 × 890.\n\
+         Normal ouvert : zone utile 360 × 816, viewport 488 × 944.\n\
          Normal + confirmation : zone utile 360 × 922, viewport 488 × 1050.\n\
-         Compact ouvert : zone utile 360 × 640, viewport 488 × 768.\n\
+         Compact ouvert : zone utile 360 × 694, viewport 488 × 822.\n\
          Compact + confirmation : zone utile 360 × 800, viewport 488 × 928.\n\
          Cible graphique : OpenGL desktop 3.3 et GLSL 3.30 ou plus récents.\n\
          La transparence, le positionnement et le toujours-au-dessus restent à valider sur machine."

@@ -174,6 +174,8 @@ pub enum Milestone {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct ClickOutcome {
     pub total: u64,
+    // Conservé pour les futurs pouvoirs V3 ; les sons utilisent `unlocked_badge`.
+    #[allow(dead_code)]
     pub milestone: Option<Milestone>,
     pub badge_index: Option<usize>,
     pub unlocked_badge: Option<usize>,
