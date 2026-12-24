@@ -5,6 +5,8 @@ mod core;
 mod fonts;
 mod keystore;
 mod message;
+#[allow(dead_code)] // Module V2 autonome, pas encore câblé à l’IHM (V1 en cours).
+mod net;
 mod rendering;
 mod saver;
 mod storage;
