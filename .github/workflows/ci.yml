@@ -70,8 +70,8 @@ jobs:
           exec > >(tee "$RUNNER_TEMP/msrv-lock.log") 2>&1
           set -euo pipefail
           cargo update -p encoding_rs --precise 0.8.35
-          cargo update -p coreaudio-sys --precise 0.2.16
           cargo update -p rustc-hash@2.1.5 --precise 2.1.1
+          cargo update -p coreaudio-sys --precise 0.2.16
           cp Cargo.lock "$RUNNER_TEMP/Cargo.lock.resolved"
           cargo metadata --locked --format-version 1 > "$RUNNER_TEMP/msrv-metadata.json"
           python3 scripts/check_msrv_metadata.py "$RUNNER_TEMP/msrv-metadata.json" --fail > "$RUNNER_TEMP/msrv-audit.txt" 2>&1

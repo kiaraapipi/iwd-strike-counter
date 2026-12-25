@@ -154,16 +154,16 @@ mod tests {
     #[test]
     fn rarity_maps_to_the_requested_sound() {
         assert_eq!(
-            tier_sound(BadgeRarity::Classic).1.as_ptr(),
-            CLASSIC_SOUND.as_ptr()
+            tier_sound(BadgeRarity::Classic),
+            ("son Classique", CLASSIC_SOUND)
         );
         assert_eq!(
-            tier_sound(BadgeRarity::UltraCollector).1.as_ptr(),
-            ULTRA_COLLECTOR_SOUND.as_ptr()
+            tier_sound(BadgeRarity::UltraCollector),
+            ("son Ultra Collector", ULTRA_COLLECTOR_SOUND)
         );
         assert_eq!(
-            tier_sound(BadgeRarity::Ultimate).1.as_ptr(),
-            ULTIMATE_SOUND.as_ptr()
+            tier_sound(BadgeRarity::Ultimate),
+            ("son Ultime", ULTIMATE_SOUND)
         );
     }
 
