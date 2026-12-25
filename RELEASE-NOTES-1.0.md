@@ -36,7 +36,7 @@ Le job Fedora 45 release effectue ces mêmes opérations dans son conteneur jeta
 - Tests, Clippy, vérifications Rust 1.75, build de release et packaging sous Fedora 45.
 - Vérification des shaders, des scripts et du packaging de test.
 
-La PR de validation `release/V1` vers `main` déclenche ces cinq jobs et publie les ZIP comme artefacts, sans autoriser leur fusion. Le commit préparatoire `[skip ci]` évite uniquement de dupliquer le run push avant l’ouverture de cette PR ; il ne désactive pas la CI de la PR.
+La PR de validation `release/V1` vers `main` déclenche ces cinq jobs et publie les ZIP comme artefacts, sans autoriser leur fusion. Sur cette branche de candidate, le déclencheur `push` de ce workflow ne cible que `main` et `develop` : la PR release est le point d’entrée CI afin d’éviter un double run push/PR.
 
 Artefacts Actions attendus :
 
