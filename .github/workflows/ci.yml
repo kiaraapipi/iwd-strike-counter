@@ -5,6 +5,7 @@ on:
     branches:
       - main
       - develop
+      - 'release/*'
   pull_request:
     types: [opened, synchronize, reopened, ready_for_review, labeled]
     branches:
@@ -226,8 +227,8 @@ jobs:
       - name: Package Linux test release
         id: package
         if: >-
-          github.event_name == 'pull_request' &&
-          startsWith(github.event.pull_request.head.ref, 'release/') &&
+          ((github.event_name == 'pull_request' && startsWith(github.event.pull_request.head.ref, 'release/')) ||
+          (github.event_name == 'push' && startsWith(github.ref_name, 'release/'))) &&
           steps.checks.outcome == 'success' &&
           steps.release_build.outcome == 'success'
         shell: bash
@@ -263,8 +264,8 @@ jobs:
           echo "stem=iwd-strike-counter-${version}-linux-x86_64" >> "$GITHUB_OUTPUT"
       - name: Upload Linux test release
         if: >-
-          github.event_name == 'pull_request' &&
-          startsWith(github.event.pull_request.head.ref, 'release/') &&
+          ((github.event_name == 'pull_request' && startsWith(github.event.pull_request.head.ref, 'release/')) ||
+          (github.event_name == 'push' && startsWith(github.ref_name, 'release/'))) &&
           steps.package.outcome == 'success'
         uses: actions/upload-artifact@v4
         with:
@@ -372,8 +373,8 @@ jobs:
       - name: Package Windows test release
         id: package
         if: >-
-          github.event_name == 'pull_request' &&
-          startsWith(github.event.pull_request.head.ref, 'release/') &&
+          ((github.event_name == 'pull_request' && startsWith(github.event.pull_request.head.ref, 'release/')) ||
+          (github.event_name == 'push' && startsWith(github.ref_name, 'release/'))) &&
           steps.checks.outcome == 'success' &&
           steps.release_build.outcome == 'success'
         shell: bash
@@ -409,8 +410,8 @@ jobs:
           echo "stem=iwd-strike-counter-${version}-windows-x86_64" >> "$GITHUB_OUTPUT"
       - name: Upload Windows test release
         if: >-
-          github.event_name == 'pull_request' &&
-          startsWith(github.event.pull_request.head.ref, 'release/') &&
+          ((github.event_name == 'pull_request' && startsWith(github.event.pull_request.head.ref, 'release/')) ||
+          (github.event_name == 'push' && startsWith(github.ref_name, 'release/'))) &&
           steps.package.outcome == 'success'
         uses: actions/upload-artifact@v4
         with:

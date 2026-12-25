@@ -36,7 +36,7 @@ Le job Fedora 45 release effectue ces mêmes opérations dans son conteneur jeta
 - Tests, Clippy, vérifications Rust 1.75, build de release et packaging sous Fedora 45.
 - Vérification des shaders, des scripts et du packaging de test.
 
-La PR de validation `release/V1` vers `main` déclenche ces cinq jobs et publie les ZIP comme artefacts, sans autoriser leur fusion. Sur cette branche de candidate, le déclencheur `push` de ce workflow ne cible que `main` et `develop` : la PR release est le point d’entrée CI afin d’éviter un double run push/PR.
+Les pushes `release/*` et les PR de release déclenchent ces cinq jobs et publient les ZIP comme artefacts, sans autoriser leur fusion. Pour la campagne courante, le push de `release/V1` est utilisé car la PR #27 présente un conflit de fusion avec `main`. La PR reste en draft pendant les tests et `main` n’est pas fusionné dans la release pour contourner ce blocage.
 
 Artefacts Actions attendus :
 
