@@ -2840,7 +2840,10 @@ fn paint_confirm_button(
                     Pos2::new(x, painted.bottom() + 12.0),
                     Pos2::new(x + painted.height() + 24.0, painted.top() - 12.0),
                 ],
-                Stroke::new(13.0_f32, Color32::from_rgb(23, 25, 29).gamma_multiply(opacity)),
+                Stroke::new(
+                    13.0_f32,
+                    Color32::from_rgb(23, 25, 29).gamma_multiply(opacity),
+                ),
             );
         }
     });
