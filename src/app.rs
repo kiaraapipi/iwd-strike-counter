@@ -518,9 +518,8 @@ impl ClickerApp {
             }
         };
         if !confirmation_matches(&self.confirmation_value, total_after_click) {
-            self.confirmation_error = Some(
-                "Valeur incorrecte. Utilise BACKSPACE ou referme le couvercle.".into(),
-            );
+            self.confirmation_error =
+                Some("Valeur incorrecte. Utilise BACKSPACE ou referme le couvercle.".into());
             return;
         }
         self.reset_in_flight = true;
@@ -944,11 +943,8 @@ impl eframe::App for ClickerApp {
         );
         let tier_sounds_animation = rendering::css_ease(tier_sounds_linear);
         let panel_present = options_target || options_linear > 0.0;
-        let layout = Layout::compute_with_reset(
-            mode_animation,
-            panel_present,
-            reset_tray_animation,
-        );
+        let layout =
+            Layout::compute_with_reset(mode_animation, panel_present, reset_tray_animation);
         self.sync_viewport(ctx, layout);
 
         let now = ctx.input(|input| input.time);
@@ -1374,25 +1370,17 @@ fn normal_badge_counter_text_layout(
     }
     let center_y = main_rect.center().y.clamp(min_center_y, max_center_y);
     let space_above = center_y - counter_rect.top();
-    let space_below = counter_rect.bottom()
-        - center_y
-        - NORMAL_BADGE_COUNTER_SECTION_GAP
-        - clicks_size.y;
+    let space_below =
+        counter_rect.bottom() - center_y - NORMAL_BADGE_COUNTER_SECTION_GAP - clicks_size.y;
     let max_total_height = 2.0 * space_above.min(space_below);
     if max_total_height < NORMAL_BADGE_TOTAL_MIN_FONT_SIZE {
         return None;
     }
-    let font_size = normal_badge_total_font_size(
-        ui,
-        formatted,
-        counter_rect.width(),
-        max_total_height,
-    );
+    let font_size =
+        normal_badge_total_font_size(ui, formatted, counter_rect.width(), max_total_height);
     let total_size = measure_text(ui, formatted, font_size, 900, -0.045);
-    let total_rect = egui::Align2::CENTER_CENTER.anchor_size(
-        Pos2::new(counter_rect.center().x, center_y),
-        total_size,
-    );
+    let total_rect = egui::Align2::CENTER_CENTER
+        .anchor_size(Pos2::new(counter_rect.center().x, center_y), total_size);
     let clicks_center = Pos2::new(
         counter_rect.center().x,
         total_rect.bottom() + NORMAL_BADGE_COUNTER_SECTION_GAP + clicks_size.y * 0.5,
@@ -1759,13 +1747,7 @@ fn show_settings_ui(
     } else {
         "Ouvre la protection avant d’accéder au bouton."
     };
-    let mut description_job = text_job(
-        description,
-        12.0,
-        400,
-        MUTED,
-        0.0,
-    );
+    let mut description_job = text_job(description, 12.0, 400, MUTED, 0.0);
     description_job.sections[0].format.line_height = Some(12.0 * 1.4);
     let description_galley = ui.painter().layout_job(description_job);
     ui.painter().galley(
@@ -2450,8 +2432,14 @@ fn show_reset_tray_ui(
         12.0,
         Vec2::new(0.0, -8.0),
     );
-    paint_tray_screw(ui, Pos2::new(layout.tray.left() + 5.0, layout.tray.top() + 5.0));
-    paint_tray_screw(ui, Pos2::new(layout.tray.right() - 5.0, layout.tray.top() + 5.0));
+    paint_tray_screw(
+        ui,
+        Pos2::new(layout.tray.left() + 5.0, layout.tray.top() + 5.0),
+    );
+    paint_tray_screw(
+        ui,
+        Pos2::new(layout.tray.right() - 5.0, layout.tray.top() + 5.0),
+    );
 
     let message = error.unwrap_or("entrer le nombre de clique actuel pour confirmer");
     let message_color = if error.is_some() { ERROR } else { BRASS_LIGHT };
@@ -2517,10 +2505,7 @@ fn paint_tray_screw(ui: &mut egui::Ui, center: Pos2) {
     ui.painter()
         .circle_filled(center, 2.2, Color32::from_rgb(117, 98, 63));
     ui.painter().line_segment(
-        [
-            center + Vec2::new(-1.4, -1.4),
-            center + Vec2::new(1.4, 1.4),
-        ],
+        [center + Vec2::new(-1.4, -1.4), center + Vec2::new(1.4, 1.4)],
         Stroke::new(0.7, alpha(INK, 0xaa)),
     );
 }
@@ -2656,16 +2641,16 @@ fn paint_seven_segment_display(ui: &mut egui::Ui, rect: Rect, value: &str, error
 
 fn paint_seven_digit(ui: &mut egui::Ui, rect: Rect, digit: Option<u8>, color: Color32, dim: bool) {
     const SEGMENTS: [[bool; 7]; 10] = [
-        [true, true, true, true, true, true, false],       // 0
-        [false, true, true, false, false, false, false],   // 1
-        [true, true, false, true, true, false, true],      // 2
-        [true, true, true, true, false, false, true],      // 3
-        [false, true, true, false, false, true, true],     // 4
-        [true, false, true, true, false, true, true],      // 5
-        [true, false, true, true, true, true, true],       // 6
-        [true, true, true, false, false, false, false],    // 7
-        [true, true, true, true, true, true, true],        // 8
-        [true, true, true, true, false, true, true],       // 9
+        [true, true, true, true, true, true, false],     // 0
+        [false, true, true, false, false, false, false], // 1
+        [true, true, false, true, true, false, true],    // 2
+        [true, true, true, true, false, false, true],    // 3
+        [false, true, true, false, false, true, true],   // 4
+        [true, false, true, true, false, true, true],    // 5
+        [true, false, true, true, true, true, true],     // 6
+        [true, true, true, false, false, false, false],  // 7
+        [true, true, true, true, true, true, true],      // 8
+        [true, true, true, true, false, true, true],     // 9
     ];
     let unit = rect.width() / 28.0;
     let segment_rects = [
@@ -2715,8 +2700,14 @@ fn paint_seven_digit(ui: &mut egui::Ui, rect: Rect, digit: Option<u8>, color: Co
 
 fn paint_segment(ui: &mut egui::Ui, rect: Rect, index: usize, color: Color32) {
     let horizontal = matches!(index, 0 | 3 | 6);
-    let thickness = if horizontal { rect.height() } else { rect.width() };
-    let inset = (thickness * 0.55).min(rect.width() * 0.25).min(rect.height() * 0.25);
+    let thickness = if horizontal {
+        rect.height()
+    } else {
+        rect.width()
+    };
+    let inset = (thickness * 0.55)
+        .min(rect.width() * 0.25)
+        .min(rect.height() * 0.25);
     let points = if horizontal {
         vec![
             Pos2::new(rect.left() + inset, rect.top()),
@@ -3452,12 +3443,7 @@ fn parse_total_edit(value: &str) -> Result<u64, &'static str> {
         .map_err(|_| "Total trop grand ; maximum : 18446744073709551615.")
 }
 
-fn normal_badge_total_font_size(
-    ui: &egui::Ui,
-    text: &str,
-    max_width: f32,
-    max_height: f32,
-) -> f32 {
+fn normal_badge_total_font_size(ui: &egui::Ui, text: &str, max_width: f32, max_height: f32) -> f32 {
     let fits = |size| {
         let measured = measure_text(ui, text, size, 900, -0.045);
         measured.x <= max_width && measured.y <= max_height
@@ -4178,8 +4164,8 @@ mod tests {
                         .expect("layout du compteur Normal");
                     let clicks_size =
                         measure_text(ui, "CLICS", NORMAL_BADGE_CLICS_FONT_SIZE, 900, 0.18);
-                    let clicks_painted = egui::Align2::CENTER_CENTER
-                        .anchor_size(layout.clicks_center, clicks_size);
+                    let clicks_painted =
+                        egui::Align2::CENTER_CENTER.anchor_size(layout.clicks_center, clicks_size);
                     assert!((layout.total_rect.center().y - main.center().y).abs() < 0.01);
                     assert!(layout.font_size < previous_font_size);
                     if index == 0 {
