@@ -99,7 +99,7 @@ jobs:
         run: |
           python3 scripts/check_render_shaders.py
           python3 -m py_compile scripts/package_test_release.py scripts/check_render_shaders.py scripts/check_msrv_metadata.py
-          bash -n scripts/build-bazzite.sh scripts/build-feature-fedora.sh scripts/measure-process.sh scripts/install-input-access.sh scripts/uninstall-input-access.sh
+          bash -n scripts/build-bazzite.sh scripts/build-feature-fedora.sh scripts/build-release-fedora.sh scripts/measure-process.sh scripts/install-input-access.sh scripts/uninstall-input-access.sh
       - name: Smoke-test Linux test packaging
         if: >-
           (github.event_name != 'pull_request' || github.event.pull_request.draft == false) && (github.event_name != 'pull_request' || github.base_ref == 'main' || startsWith(github.event.pull_request.head.ref, 'release/'))
@@ -574,5 +574,108 @@ jobs:
           gh pr comment "$PR_NUMBER" --repo "$GITHUB_REPOSITORY" --body-file "$RUNNER_TEMP/ci-comment.md"
       - name: Mark job as failed
         if: always() && steps.checks.outcome == 'failure'
+        shell: bash
+        run: exit 1
+
+  fedora-release:
+    name: Fedora 45 (release)
+    if: >-
+      (github.event_name == 'push' && startsWith(github.ref_name, 'release/')) ||
+      (github.event_name == 'pull_request' && github.event.pull_request.draft == false && startsWith(github.event.pull_request.head.ref, 'release/')) ||
+      (github.event_name == 'workflow_dispatch' && startsWith(github.ref_name, 'release/'))
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - name: Check out exact release head for Fedora package
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.sha || github.sha }}
+          path: release-src
+      - name: Resolve Fedora release package metadata
+        id: metadata
+        working-directory: release-src
+        env:
+          RELEASE_COMMIT: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.sha || github.sha }}
+        run: |
+          set -euo pipefail
+          actual_commit=$(git rev-parse HEAD)
+          test "$actual_commit" = "$RELEASE_COMMIT"
+          version=$(tr -d '\r\n' < PACKAGE_VERSION)
+          cargo_version=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -n 1 | tr -d '\r')
+          test "$cargo_version" = "${version}.0"
+          stem="iwd-strike-counter-${version}-linux-fedora45-x86_64"
+          echo "stem=$stem" >> "$GITHUB_OUTPUT"
+      - name: Build and package Fedora 45 release ZIP
+        id: package
+        continue-on-error: true
+        working-directory: release-src
+        env:
+          RELEASE_COMMIT: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.sha || github.sha }}
+          RELEASE_STEM: ${{ steps.metadata.outputs.stem }}
+          GITHUB_EVENT_NAME: ${{ github.event_name }}
+          GITHUB_REF: ${{ github.ref }}
+          GITHUB_HEAD_REF: ${{ github.head_ref }}
+          GITHUB_BASE_REF: ${{ github.base_ref }}
+        run: |
+          set -o pipefail
+          docker run --rm \
+            -e RELEASE_COMMIT \
+            -e RELEASE_STEM \
+            -e GITHUB_ACTIONS=true \
+            -e GITHUB_EVENT_NAME \
+            -e GITHUB_REF \
+            -e GITHUB_HEAD_REF \
+            -e GITHUB_BASE_REF \
+            -v "$PWD:/work" \
+            -w /work \
+            registry.fedoraproject.org/fedora-toolbox:45 \
+            bash scripts/build-release-fedora.sh \
+            2>&1 | tee "$RUNNER_TEMP/fedora-release.log"
+      - name: Verify Fedora release archive checksum
+        id: verify
+        if: steps.package.outcome == 'success'
+        working-directory: release-src/dist
+        env:
+          RELEASE_STEM: ${{ steps.metadata.outputs.stem }}
+        run: |
+          set -euo pipefail
+          test -s "$RELEASE_STEM.zip"
+          test -s "$RELEASE_STEM.zip.sha256"
+          sha256sum -c "$RELEASE_STEM.zip.sha256"
+      - name: Upload Fedora 45 release ZIP
+        if: steps.package.outcome == 'success' && steps.verify.outcome == 'success'
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ steps.metadata.outputs.stem }}-files
+          path: |
+            release-src/dist/${{ steps.metadata.outputs.stem }}.zip
+            release-src/dist/${{ steps.metadata.outputs.stem }}.zip.sha256
+          if-no-files-found: error
+          retention-days: 30
+      - name: Comment Fedora release failure log on PR
+        if: >-
+          always() &&
+          github.event_name == 'pull_request' &&
+          (steps.package.outcome == 'failure' || steps.verify.outcome == 'failure')
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+        run: |
+          {
+            printf '### Rapport CI : Fedora 45 release\n\n'
+            printf '```text\n'
+            if [ -f "$RUNNER_TEMP/fedora-release.log" ]; then
+              tail -c 55000 "$RUNNER_TEMP/fedora-release.log" | sed 's/```/[code]/g'
+            else
+              printf 'Journal Fedora release non disponible.\n'
+            fi
+            printf '\n```\n'
+          } > "$RUNNER_TEMP/fedora-release-comment.md"
+          gh pr comment "$PR_NUMBER" --repo "$GITHUB_REPOSITORY" --body-file "$RUNNER_TEMP/fedora-release-comment.md"
+      - name: Mark Fedora release job as failed
+        if: >-
+          always() &&
+          (steps.package.outcome == 'failure' || steps.verify.outcome == 'failure')
         shell: bash
         run: exit 1

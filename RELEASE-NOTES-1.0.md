@@ -26,16 +26,25 @@ Le dépôt conserve les quatre fichiers sources en Base64. Chacun des quatre job
 2. la vérification des quatre SHA-256 attendus ;
 3. `cargo metadata` sans `--locked`, afin de régénérer `Cargo.lock` dans le workspace CI avec `rodio` et ses dépendances avant les commandes `--locked`.
 
-Cette préparation ne committe ni les binaires décodés ni le lock régénéré et ne supprime aucun `.b64`. Pour une compilation locale, il faut reproduire ces étapes dans une copie de travail. Le lock présent dans le commit porte la version 1.0.0 de l’application ; sa résolution complète des dépendances audio est précisément l’un des points que cette campagne CI doit vérifier.
+Le job Fedora 45 release effectue ces mêmes opérations dans son conteneur jetable avant ses checks. Cette préparation ne committe ni les binaires décodés ni le lock régénéré et ne supprime aucun `.b64`. Pour une compilation locale, il faut reproduire ces étapes dans une copie de travail. Le lock présent dans le commit porte la version 1.0.0 de l’application ; sa résolution complète des dépendances audio est précisément l’un des points que cette campagne CI doit vérifier. Chaque workspace résout encore son lock indépendamment : un run vert ne rend pas encore cette résolution reproductible entre jobs.
 
 ## Vérifications automatisées demandées
 
 - Format Rust, tests et Clippy sous Linux et Windows stable.
 - Builds de release Linux et Windows.
 - Métadonnées, tests et builds avec Rust 1.75 sous Linux et Windows.
+- Tests, Clippy, vérifications Rust 1.75, build de release et packaging sous Fedora 45.
 - Vérification des shaders, des scripts et du packaging de test.
 
-Le push sur `release/V1` lance ces jobs. Les étapes qui publient les ZIP de test comme artefacts sont conditionnées à une PR dont la branche source commence par `release/` ; aucune PR vers `main` n’est ouverte automatiquement ici.
+La PR de validation `release/V1` vers `main` déclenche ces cinq jobs et publie les ZIP comme artefacts, sans autoriser leur fusion. Le commit préparatoire `[skip ci]` évite uniquement de dupliquer le run push avant l’ouverture de cette PR ; il ne désactive pas la CI de la PR.
+
+Artefacts Actions attendus :
+
+- `iwd-strike-counter-1.0-linux-x86_64-files` ;
+- `iwd-strike-counter-1.0-windows-x86_64-files` ;
+- `iwd-strike-counter-1.0-linux-fedora45-x86_64-files`.
+
+Leur présence et leur contenu devront être contrôlés dans la section **Artifacts** du run. Un job d’upload vert ne remplace pas ce contrôle.
 
 ## Acceptation interactive restant à faire
 
