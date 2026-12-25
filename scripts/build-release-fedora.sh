@@ -97,7 +97,7 @@ sha256sum -c <<'EOF'
 4002be441d8eeae421d1405f21e528ed1095796889f677e276347647c121ffec  assets/sounds/win-scenario.mp3
 4257200e0b2e5f043d3e3af29c97534ad7b7d9939e1abe6ba2c6a7f07e8fbd15  assets/sounds/softer-danger-alarm.mp3
 EOF
-cargo metadata --format-version 1 > /dev/null
+cargo metadata --locked --format-version 1 > /dev/null
 
 cargo fmt --all -- --check
 python3 scripts/check_render_shaders.py

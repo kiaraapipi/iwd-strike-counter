@@ -2506,7 +2506,7 @@ fn paint_tray_screw(ui: &mut egui::Ui, center: Pos2) {
         .circle_filled(center, 2.2, Color32::from_rgb(117, 98, 63));
     ui.painter().line_segment(
         [center + Vec2::new(-1.4, -1.4), center + Vec2::new(1.4, 1.4)],
-        Stroke::new(0.7, alpha(INK, 0xaa)),
+        Stroke::new(0.7_f32, alpha(INK, 0xaa)),
     );
 }
 
@@ -2840,7 +2840,7 @@ fn paint_confirm_button(
                     Pos2::new(x, painted.bottom() + 12.0),
                     Pos2::new(x + painted.height() + 24.0, painted.top() - 12.0),
                 ],
-                Stroke::new(13.0, Color32::from_rgb(23, 25, 29).gamma_multiply(opacity)),
+                Stroke::new(13.0_f32, Color32::from_rgb(23, 25, 29).gamma_multiply(opacity)),
             );
         }
     });
@@ -2848,13 +2848,13 @@ fn paint_confirm_button(
         painted,
         Rounding::same(8.0),
         Color32::TRANSPARENT,
-        Stroke::new(3.0, WARNING_YELLOW.gamma_multiply(opacity)),
+        Stroke::new(3.0_f32, WARNING_YELLOW.gamma_multiply(opacity)),
     );
     ui.painter().rect(
         painted.shrink(4.0),
         Rounding::same(5.0),
         Color32::TRANSPARENT,
-        Stroke::new(2.0, alpha(INK, 0xee).gamma_multiply(opacity)),
+        Stroke::new(2.0_f32, alpha(INK, 0xee).gamma_multiply(opacity)),
     );
     let label_rect = Rect::from_center_size(
         painted.center(),
@@ -2865,7 +2865,7 @@ fn paint_confirm_button(
         Rounding::same(2.0),
         alpha(Color32::from_rgb(10, 11, 12), 0xee).gamma_multiply(opacity),
         Stroke::new(
-            1.0,
+            1.0_f32,
             alpha(Color32::from_rgb(255, 225, 105), 0x6b).gamma_multiply(opacity),
         ),
     );
