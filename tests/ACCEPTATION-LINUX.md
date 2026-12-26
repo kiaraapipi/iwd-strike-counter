@@ -1,7 +1,22 @@
-# Acceptation Linux de iWD Strike Counter v0.3
+# Acceptation Linux de iWD Strike Counter v0.3 et candidate V1
+
+**Candidate `release/V1` :** [ACCEPTATION-V1-BADGES.md](ACCEPTATION-V1-BADGES.md) prévaut pour les badges, le mode admin, le comptage continu, le Reset, l’alarme du couvercle et ses arrêts, les dimensions étendues et le déplacement Normal. Les anciens cycles de dix visuels conservés plus bas décrivent uniquement la base historique v0.3.
 
 **Machine cible :** Bazzite, KDE Plasma, portable ASUS ROG/TUF ou PC de bureau disponible.  
 **Backend prioritaire :** X11/XWayland. Wayland natif fait l’objet de contrôles séparés, sans reprendre les garanties de X11.  
+
+Si le total ne bouge plus, lancer l’application depuis un terminal et relever la sortie suivante **sans modifier les permissions** :
+
+```bash
+for e in /dev/input/event*; do
+  printf '\n%s: ' "$e"
+  cat "/sys/class/input/$(basename "$e")/device/name"
+  udevadm info -q property -n "$e" | grep -E '^(ID_INPUT_MOUSE|ID_INPUT_KEYBOARD|ID_VENDOR_ID|ID_MODEL_ID)='
+  ls -l "$e"
+done
+```
+
+Joindre aussi les lignes `capture`/`evdev` du terminal. Cette collecte ne confirme pas à elle seule la cause du blocage.
 **Statut :** protocole à exécuter. Aucune case n’est cochée dans l’environnement de rédaction.  
 **Règle :** une compilation ou un test unitaire ne coche pas un contrôle visuel, matériel ou interactif.
 
@@ -30,20 +45,21 @@ bash scripts/build-bazzite.sh
 - [ ] Le titre visible est **iWD Strike Counter** et la signature dans le widget est **iWD!**.
 - [ ] Le mode Normal fermé mesure **360 × 202 px de zone utile** et **488 × 330 px de viewport native** à l’échelle 1.
 - [ ] Le mode Compact fermé mesure **250 × 80 px de zone utile** et **378 × 208 px de viewport native** à l’échelle 1.
-- [ ] Les paramètres mesurent **360 × 560 px de zone utile**, dans la même viewport native et au-dessus du compteur.
-- [ ] Une marge transparente de **64 px par côté** entoure les zones utiles. L’ensemble Normal ouvert mesure **360 × 762 px utile / 488 × 890 px natif** et l’ensemble Compact ouvert **360 × 640 px utile / 488 × 768 px natif**.
+- [ ] Les paramètres mesurent **360 × 614 px de zone utile**, dans la même viewport native et au-dessus du compteur.
+- [ ] Une marge transparente de **64 px par côté** entoure les zones utiles. L’ensemble Normal ouvert mesure **360 × 816 px utile / 488 × 944 px natif** et l’ensemble Compact ouvert **360 × 694 px utile / 488 × 822 px natif**.
+- [ ] Pendant la confirmation du Reset, les Paramètres s’étendent à **360 × 752 px**. Les viewports atteignent **488 × 1082 px** en Normal et **488 × 960 px** en Compact.
 - [ ] En Compact ouvert, le compteur conserve sa position et le panneau déborde de **55 px** de chaque côté dans la zone utile, hors marges transparentes.
 - [ ] Les ombres externes ne sont pas clippées par la viewport et les marges restent transparentes, sans rectangle noir ou blanc résiduel.
 - [ ] Seule la roue dentée ouvre les paramètres. Aucun bouton `OPTIONS` additionnel n’apparaît.
 - [ ] Le sélecteur **Compact / Normal** fonctionne dans les paramètres et le Reset reste dans les paramètres.
 - [ ] En Compact, le total et la roue de **38 px** sont alignés horizontalement et centrés verticalement, sans `CLICS` ni graphisme.
-- [ ] En Normal, le total ne déborde pas, `CLICS` reste visible et le graphisme est placé sous le compteur.
+- [ ] En Normal avec badge, le total est à droite du badge et centré verticalement sur la fenêtre, avec `CLICS` juste en dessous ; sa police s’adapte aux totaux courts et longs, et le nom réduit reste tout en bas à droite sans débordement.
 - [ ] Seuls les quatre fichiers **Lato 400/700/800/900** sont embarqués. Les replis **650→700, 750→800, 850→900, 950→900** et les chiffres tabulaires sont contrôlés visuellement.
 - [ ] Les espacements, dégradés, coins arrondis, bordures et compositions alpha sont comparés à la maquette de référence.
 - [ ] La roue et l’icône Power sont bien les créations vectorielles originales du projet, sans reprise des contours ou assets **nucleo-sharp**. La coche reste vectorielle car **✓ U+2713 est absent de Lato**.
 - [ ] Les ombres internes, externes et `drop-shadow` sont comparées. Tout écart malgré les marges de 64 px est consigné et corrigé ou arbitré, sans être masqué par un recadrage.
 - [ ] Les marges transparentes ne masquent pas le bureau et leur comportement de clic est consigné : aucune zone invisible ne doit intercepter les clics sans arbitrage explicite.
-- [ ] Les dix vignettes abstraites sont comparées une par une à la maquette. Leurs dégradés et ombres ne sont pas déclarés identiques sur la seule foi du code.
+- [ ] Pour la candidate V1, les **19 badges**, leurs halos et leurs noms sont comparés selon `ACCEPTATION-V1-BADGES.md`. Les dix vignettes abstraites v0.3 ne sont plus la référence visuelle courante.
 - [ ] Les messages d’erreur restent lisibles ou accessibles par survol sans introduire de cadre jaune de debug ou d’aide technique parasite.
 - [ ] Les conversions physiques sont relevées à l’échelle 1 puis avec la mise à l’échelle Plasma réellement configurée.
 
@@ -61,13 +77,13 @@ bash scripts/build-bazzite.sh
 - [ ] Un double-clic gauche ajoute exactement 2, puis un double-clic droit ajoute exactement 2.
 - [ ] Les mouvements, la molette, le bouton central et le clavier n’ajoutent rien.
 - [ ] La limite acceptée est consignée : les clics injectés Linux peuvent être comptés, aucun filtrage fiable n’est déclaré avec `evdev`.
-- [ ] Les clics sur le widget suivent la même règle, hors confirmation sensible de Reset.
+- [ ] Les clics sur le widget suivent la même règle, y compris pendant la confirmation du Reset.
 - [ ] Les clics pendant l’ouverture, la fermeture et l’affichage des Options sont enregistrés.
 - [ ] Les clics pendant les transitions Compact/Normal sont enregistrés.
 - [ ] Après dix ouvertures et fermetures des Options et dix changements de mode, sans Reset, les clics suivants augmentent encore exactement le total.
-- [ ] Les clics sur `open here`, le couvercle et le bouton Reset sont comptés tant que la confirmation sensible n’est pas ouverte.
-- [ ] Dès l’ouverture de la confirmation, les clics sont suspendus. Annuler restaure le comptage sans Reset. Confirmer avec une valeur incorrecte laisse le compteur inchangé et la capture suspendue.
-- [ ] Après un Reset réussi et la fermeture des Options, le comptage reprend sur le nouveau total.
+- [ ] Les clics sur `open here`, le couvercle, Reset, la croix, la roue, les touches du clavier, BACKSPACE et CONFIRMER sont comptés.
+- [ ] La capture n’est suspendue ni par les Options admin ni par la confirmation. Chaque appui physique ajoute exactement **1**, sans incrémentation manuelle supplémentaire par l’IHM.
+- [ ] Annuler ou fermer les Paramètres conserve le total et laisse la capture active. Après un Reset réussi, le comptage continue sur le nouveau total.
 - [ ] Fermer l’application arrête le comptage.
 
 ```bash
@@ -75,7 +91,9 @@ bash scripts/install-input-access.sh
 ./target/release/iwd-clicker-counter
 ```
 
-## D. Graphismes et paliers
+## D. Anciens graphismes et paliers v0.3, historique
+
+**Ne pas appliquer cet ancien cycle de dix visuels à `release/V1`.** Pour la candidate courante, utiliser les 19 badges et les seuils de `ACCEPTATION-V1-BADGES.md`.
 
 - [ ] Le premier visuel est Béret aux totaux de 0 à 1 999.
 - [ ] Le visuel change à **2 000 clics**, puis tous les 2 000 clics.
@@ -91,7 +109,7 @@ Pour éviter des milliers de clics manuels, utiliser un jeu de données de test 
 
 - [ ] Le couvercle fermé empêche l’accès au bouton Reset.
 - [ ] Deux charnières apparentes sont positionnées au-dessus du couvercle et leurs vis sont visibles.
-- [ ] Le bouton **open here** mesure **104 × 32 px**, reste relié au couvercle et commande son ouverture et sa fermeture.
+- [ ] Le bouton **open here** mesure **104 × 32 px**, reste relié au couvercle et commande son ouverture et sa fermeture. Pendant la confirmation, il reste entièrement visible au-dessus du tiroir, qui commence à **y = 512 px**.
 - [ ] L’ouverture est une véritable rotation autour de l’axe des charnières, de **0 à 105°**, avec perspective **900**, épaisseur visible et durée **700 ms**.
 - [ ] La courbe `cubic-bezier(.2,.8,.2,1)` et le flou candidat de **3 px** sont comparés visuellement à la maquette.
 - [ ] Le couvercle et la confirmation restent dans le panneau opaque. Le flou est comparé à la maquette en vérifiant que le callback copie le framebuffer de l’application après le contenu sous-jacent et avant le verre ou le formulaire. Toute nécessité de capturer le bureau doit être démontrée par un écart, sans ajout aveugle de capture desktop.
@@ -101,8 +119,11 @@ Pour éviter des milliers de clics manuels, utiliser un jeu de données de test 
 - [ ] Seuls les chiffres sont acceptés dans la saisie.
 - [ ] Une valeur vide, incorrecte ou supérieure à `u64::MAX` ne réinitialise rien et affiche une erreur.
 - [ ] La valeur courante exacte est requise. Les zéros initiaux sont acceptés seulement si la valeur numérique reste exacte.
-- [ ] Annuler conserve le total, ferme le flux de Reset et réactive la capture.
-- [ ] Confirmer remet le total à zéro, revient au premier visuel et ferme les Options.
+- [ ] Annuler conserve le total et ferme le flux de Reset sans interrompre la capture.
+- [ ] La croix et la roue ferment les Paramètres pendant la confirmation, hors écriture effective en cours.
+- [ ] Confirmer remet le total à zéro, revient au premier badge et ferme les Options.
+- [ ] `Alarme-3x-atelier.wav` joue une seule fois à l’ouverture, sans boucle, et s’arrête lors de toute fermeture effective du couvercle ou du flux Reset, notamment par `open here`, par les Options ou après un Reset réussi.
+- [ ] Ouvrir la confirmation ou échouer le Reset ne demande pas l’arrêt de l’alarme ; les trois sons de badges restent indépendants de ce comportement.
 - [ ] Le test automatique vérifie la nouvelle époque, la nouvelle clé et la suppression de l’ancienne clé.
 - [ ] Une ancienne sauvegarde ne peut plus être rechargée après suppression de sa clé.
 
@@ -138,7 +159,8 @@ Pour éviter des milliers de clics manuels, utiliser un jeu de données de test 
 - [ ] Une demande de backend impossible ou une valeur invalide produit une erreur explicite avant l’ouverture de l’interface.
 - [ ] Sous X11/XWayland, la position initiale conserve **16 px à l’échelle 1 entre le compteur visible et les bords droit et inférieur**. Elle est mesurée sans la présumer acquise ; la viewport native et ses marges transparentes peuvent dépasser de l’écran.
 - [ ] Sous Wayland natif, la position réelle est consignée sans supposer qu’un positionnement natif a été demandé ou obtenu.
-- [ ] Sous X11/XWayland, glisser `iWD!` déplace la fenêtre fermée puis le bloc complet ouvert lors de plusieurs essais.
+- [ ] Sous X11/XWayland, glisser dans la bande haute Normal déplace la fenêtre fermée puis le bloc complet ouvert. Toute la largeur disponible est prenable, sauf la roue et sa petite marge.
+- [ ] Une ligne discrète sépare cette bande de la zone basse. La zone basse ne lance aucun glissement.
 - [ ] Le glissement depuis la barre Paramètres est testé lorsque le panneau est ouvert.
 - [ ] Sous Wayland natif, le glissement est désactivé et aucune commande de déplacement n’est présentée comme garantie.
 - [ ] Le panneau se déploie au-dessus sans écart et sans déplacer le compteur. La fermeture suit le mouvement inverse.
@@ -149,7 +171,7 @@ Pour éviter des milliers de clics manuels, utiliser un jeu de données de test 
 - [ ] **La première activation suffit**, sans cycle préalable désactivation/réactivation ; l’état visuel et l’effet natif réel sont consignés séparément.
 - [ ] Après décochage puis recochage, l’état visuel et l’effet natif réel sont consignés séparément.
 - [ ] Sous Wayland natif, l’effet de toute règle KWin `keepAbove` est testé séparément. Aucune réussite n’est déduite du seul interrupteur.
-- [ ] Le comportement est consigné avec un jeu fenêtré, borderless et plein écran lorsque ces modes sont disponibles.
+- [ ] Le comportement est consigné séparément avec un jeu fenêtré, borderless et plein écran exclusif lorsque ces modes sont disponibles. BG3 ne doit pas être déclarée compatible sur la seule activation de `AlwaysOnTop`.
 - [ ] Le démarrage ne vole pas le focus : résultat observé et consigné.
 
 ## I. Ressources du processus

@@ -30,8 +30,8 @@ pub(crate) struct RecordedClick {
 }
 
 /// Enregistre le clic dans l'état partagé avant toute notification graphique.
-/// La seconde vérification sous le verrou ferme la course avec un Reset qui
-/// vient de suspendre la capture.
+/// La seconde vérification sous le verrou conserve le drapeau d'arrêt utilisé
+/// lors de la fermeture de l'application.
 pub(crate) fn record_click(
     shared: &Arc<Mutex<SharedState>>,
     ignore_clicks: &AtomicBool,
