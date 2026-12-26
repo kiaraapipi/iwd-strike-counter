@@ -113,37 +113,27 @@ fn github_branch() -> Option<String> {
     build_mode::branch_from_ref(&reference).map(str::to_owned)
 }
 
-fn development_base_allows_total_edit() -> bool {
-    env_value("DEV_BASE_BRANCH")
-        .map_or(true, |branch| build_mode::branch_allows_total_edit(&branch))
-}
-
 fn total_edit_compiled() -> bool {
     let github_actions = env_value("GITHUB_ACTIONS").as_deref() == Some("true");
     let event = env_value("GITHUB_EVENT_NAME").unwrap_or_default();
     if github_actions && (event == "pull_request" || event == "pull_request_target") {
-        // Une PR vers main ou release ne doit jamais activer le mode test,
-        // même lorsque sa branche source est une feature.
+        // La branche source de la PR fait foi. Sa cible ne change pas la
+        // capabilité : une release reste testable même dans une PR vers main.
         let head = env_value("GITHUB_HEAD_REF").unwrap_or_default();
-        let base = env_value("GITHUB_BASE_REF").unwrap_or_default();
-        return build_mode::branch_allows_total_edit(&head)
-            && build_mode::branch_allows_total_edit(&base);
+        return build_mode::branch_allows_total_edit(&head);
     }
 
     // Une branche locale réelle est prioritaire sur les variables d’ambiance.
     if let Some(branch) = local_branch() {
-        return development_base_allows_total_edit()
-            && build_mode::branch_allows_total_edit(&branch);
+        return build_mode::branch_allows_total_edit(&branch);
     }
     // Les checkouts GitHub sont généralement detached : la ref de l’événement
     // est alors la source de vérité, avant le fallback de packaging DEV_BRANCH.
     if let Some(branch) = github_branch() {
-        return development_base_allows_total_edit()
-            && build_mode::branch_allows_total_edit(&branch);
+        return build_mode::branch_allows_total_edit(&branch);
     }
     if let Some(branch) = env_value("DEV_BRANCH") {
-        return development_base_allows_total_edit()
-            && build_mode::branch_allows_total_edit(&branch);
+        return build_mode::branch_allows_total_edit(&branch);
     }
     false
 }
@@ -151,7 +141,6 @@ fn total_edit_compiled() -> bool {
 fn emit_total_edit_cfg() {
     for name in [
         "DEV_BRANCH",
-        "DEV_BASE_BRANCH",
         "GITHUB_ACTIONS",
         "GITHUB_EVENT_NAME",
         "GITHUB_REF",

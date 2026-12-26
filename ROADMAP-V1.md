@@ -1,19 +1,22 @@
 # Roadmap V1 de iWD Strike Counter
 
-## Chantier courant, `feature/sound-design`
+## Chantier courant, `release/V1`
 
-### Arbitrage du 2026-12-24
+### Arbitrages des 2026-12-24 et 2026-12-26
 
-- Conserver les **19 badges** et les seuils de `feature/badges`, sans modifier la table `BADGES` : **Nyarace à 1 000 000** et **iWD Transcendance à 2 000 000**. Le badge affiché est celui du plus haut palier atteint, sans cycle. Sous **500 clics**, le palier 00 n’a ni badge ni nom.
-- Conserver les zones utiles **250 × 80** et **360 × 202 px**. Les paramètres passent à **360 × 614 px** ; la confirmation du Reset mécanique conserve sa zone distincte de **360 × 720 px** et son tiroir de **240 px**. Les viewports ouvertes sont **488 × 944** en Normal et **488 × 822** en Compact ; celles avec confirmation du Reset sont **488 × 1050** et **488 × 928**.
-- En Compact avec badge : **badge 64 px | total adaptatif | roue 38 px**, centrés verticalement. En Normal : badge **128 px** à gauche, total à droite **centré verticalement sur la fenêtre**, `CLICS` juste en dessous et police adaptée à la longueur du total ; nom en plus petit tout en bas à droite.
-- Rangs 1 à 11 Classiques sans halo ajouté, rangs 12 à 18 Ultra Collector avec lumière blanche animée et intensité progressive de Hyoe à Nyarace, rang 19 Ultime avec lumière rose très brillante.
-- Conserver l’animation d’entrée de **360 ms** et le mode test intégré : il est compilé seulement depuis `develop` ou `feature/*`, jamais depuis `main`, `release/*` ou une source sans branche éligible. `--allow-total-edit` exige aussi un `--data-dir` explicite vers un dossier neuf et jetable. La saisie directe dans Options applique et sauvegarde le total, affiche le badge avec son animation, puis suspend la capture jusqu’à la fermeture des Options. Hors mode test, le comptage pendant les Options reste inchangé.
-- Jouer `homm3-levelup.wav` pour les badges **Classiques**, `win-battle.mp3` pour les **Ultra Collector** et `win-scenario.mp3` pour l’**Ultime**, uniquement lors du déblocage indiqué par `ClickOutcome.unlocked_badge`, y compris pour les clics saisis sur le clavier mécanique du Reset.
-- Ajouter sous le sélecteur Compact/Normal un interrupteur devant le libellé exact **« Activer les sons de passage de palier »**. Activé par défaut, il vaut pour la session et ne concerne pas l’alarme.
-- À l’ouverture du couvercle du Reset, jouer `softer-danger-alarm.mp3` **jusqu’au bout sans boucle** ; à sa fermeture, arrêter le son. Si un Reset réussit pendant la lecture, le détacher pour le laisser terminer sans boucle.
+- Conserver les **19 badges** et leurs seuils : **Nyarace à 1 000 000** et **iWD Transcendance à 2 000 000**. Le badge affiché est celui du plus haut palier atteint, sans cycle. Sous **500 clics**, le palier 00 n’a ni badge ni nom.
+- Conserver les zones utiles **250 × 80** et **360 × 202 px**. Les Paramètres mesurent **360 × 614 px** ; pendant la confirmation du Reset, le panneau s’étend à **360 × 854 px** et son tiroir de **240 px** commence à **y = 614 px**, sans recouvrir `open here`. Les viewports ouvertes sont **488 × 944** en Normal et **488 × 822** en Compact ; avec confirmation, elles atteignent **488 × 1184** et **488 × 1062**.
+- En Compact avec badge : **badge 64 px | total adaptatif | roue 38 px**, centrés verticalement. En Normal : badge **128 px** à gauche, total à droite centré verticalement, `CLICS` juste en dessous et nom en bas à droite.
+- Rangs 1 à 11 Classiques sans halo ajouté, rangs 12 à 18 Ultra Collector avec lumière blanche animée et intensité progressive, rang 19 Ultime avec double halo rose.
+- Le mode admin est compilé depuis `develop`, `feature/*` et `release/*`, jamais depuis `main`, `master` ou une source sans branche éligible. Pour une PR, la branche source fait foi. `--allow-total-edit` exige un `--data-dir` explicite vers un dossier neuf et jetable.
+- La capture native reste active partout et reste l’unique source d’incrémentation : chaque clic physique compte exactement une fois, y compris dans les Options admin, sur la roue, la croix, `open here`, Reset et le clavier mécanique. L’IHM n’ajoute plus de clic manuel et ne suspend plus la capture pendant ces écrans. Dans la candidate préparée, les clics dans les Options admin comptent aussi, y compris Appliquer et la fermeture ; ce point doit être confirmé avant le push.
+- La confirmation du Reset compare la saisie au total vivant au moment où CONFIRMER est traité. Pendant la confirmation, la croix et la roue ferment les Paramètres et annulent le flux ; seules les écritures en cours verrouillent ces fermetures.
+- Jouer `homm3-levelup.wav` pour les badges **Classiques**, `win-battle.mp3` pour les **Ultra Collector** et `win-scenario.mp3` pour l’**Ultime**, uniquement lors du déblocage indiqué par `ClickOutcome.unlocked_badge`.
+- Conserver sous le sélecteur Compact/Normal l’interrupteur **« Activer les sons de passage de palier »**, actif par défaut pour la session et indépendant de l’alarme.
+- À l’ouverture du couvercle, jouer le nouveau `reset-cover-alarm.mp3` **trois fois au maximum**, séquentiellement dans le même flux. Refermer le couvercle ou les Paramètres interrompt l’alarme. Après un Reset réussi, seules les boucles restantes se terminent, sans nouvelle relance ; après trois lectures, le son s’arrête même si le Reset n’est pas terminé.
+- En Normal, toute la bande haute disponible, hormis la roue et sa petite marge, lance le déplacement. Une ligne discrète la sépare de la zone basse, qui reste affichage seul et ne lance aucun glissement. Le Compact conserve son comportement antérieur.
 - Conserver les anciens paliers logiques de **1 000** et **10 000 clics** sans leur ajouter de son.
-- Valider les rendus, les sons et le Reset mécanique sur machines Linux et Windows avant toute PR vers `develop`, avec [tests/ACCEPTATION-V1-BADGES.md](tests/ACCEPTATION-V1-BADGES.md) pour les badges. Aucun merge sans accord explicite.
+- Valider les sept correctifs, les badges, les sons et le Reset sur machines Linux et Windows avec [tests/ACCEPTATION-V1-BADGES.md](tests/ACCEPTATION-V1-BADGES.md). Aucun push sans revue du diff et accord explicite, aucun merge sans autorisation séparée.
 
 Les sections suivantes conservent l’historique et la référence v0.3 ; leurs anciens cycles de dix visuels décrivent cette base, pas le chantier courant.
 

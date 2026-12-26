@@ -59,6 +59,7 @@ jobs:
           784bd1d8d2c8a1b41293730d6bcab9f6ec3602d2b8f326582220e3be0b0f92d6  assets/sounds/win-battle.mp3
           4002be441d8eeae421d1405f21e528ed1095796889f677e276347647c121ffec  assets/sounds/win-scenario.mp3
           4257200e0b2e5f043d3e3af29c97534ad7b7d9939e1abe6ba2c6a7f07e8fbd15  assets/sounds/softer-danger-alarm.mp3
+          71c1a1a023da949bfdd24c27450ba14409e5c72ea1dd9e8cd30560b846574621  assets/sounds/reset-cover-alarm.mp3
           EOF
           cargo metadata --locked --format-version 1 > /dev/null
       - name: Cache Cargo dependencies and build outputs
@@ -142,6 +143,41 @@ jobs:
           steps.checks.outcome == 'success'
         shell: bash
         run: cargo build --release --locked
+      - name: Probe compiled admin capability on Linux stable
+        if: steps.release_build.outcome == 'success'
+        shell: bash
+        env:
+          SOURCE_BRANCH: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.ref || github.ref_name }}
+        run: |
+          set -euo pipefail
+          binary=target/release/iwd-clicker-counter
+          help_log="$RUNNER_TEMP/admin-help-linux.log"
+          "$binary" --help > "$help_log"
+          case "$SOURCE_BRANCH" in
+            develop|feature/*|release/*) expected=present ;;
+            *) expected=absent ;;
+          esac
+          printf 'Branche source : %s ; capabilité admin attendue : %s.\n' "$SOURCE_BRANCH" "$expected"
+          if [[ "$expected" == present ]]; then
+            grep -F -- "--allow-total-edit" "$help_log"
+            if "$binary" --allow-total-edit --data-dir \
+              > "$RUNNER_TEMP/admin-probe-linux.log" 2>&1; then
+              printf 'Mode admin accepté sans chemin de dossier sur linux.\n' >&2
+              exit 1
+            fi
+            grep -F -- "--data-dir attend un chemin" "$RUNNER_TEMP/admin-probe-linux.log"
+          else
+            if grep -F -- "--allow-total-edit" "$help_log"; then
+              printf 'Mode admin annoncé par une source interdite : %s.\n' "$SOURCE_BRANCH" >&2
+              exit 1
+            fi
+            if "$binary" --allow-total-edit --data-dir \
+              > "$RUNNER_TEMP/forbidden-admin-linux.log" 2>&1; then
+              printf 'Mode admin accepté par une source interdite : %s.\n' "$SOURCE_BRANCH" >&2
+              exit 1
+            fi
+            grep -F 'réservé' "$RUNNER_TEMP/forbidden-admin-linux.log"
+          fi
       - name: Prepare Fedora development package metadata
         id: dev_metadata
         if: >-
@@ -250,16 +286,13 @@ jobs:
           "$binary" --help | tee "$RUNNER_TEMP/help-linux.log"
           grep -F "iWD Strike Counter ${version}" "$RUNNER_TEMP/help-linux.log"
           grep -F "300, 5 min" "$RUNNER_TEMP/help-linux.log"
-          if grep -F -- "--allow-total-edit" "$RUNNER_TEMP/help-linux.log"; then
-            printf 'Mode admin présent dans le packaging de release linux.\n' >&2
+          grep -F -- "--allow-total-edit" "$RUNNER_TEMP/help-linux.log"
+          if "$binary" --allow-total-edit --data-dir \
+            > "$RUNNER_TEMP/admin-probe-package-linux.log" 2>&1; then
+            printf 'Mode admin du paquet accepté sans chemin de dossier sur linux.\n' >&2
             exit 1
           fi
-          if "$binary" --allow-total-edit --data-dir "$RUNNER_TEMP/forbidden-admin" --help \
-            > "$RUNNER_TEMP/forbidden-admin-linux.log" 2>&1; then
-            printf 'Mode admin accepté dans le packaging de release linux.\n' >&2
-            exit 1
-          fi
-          grep -F 'allow-total-edit est' "$RUNNER_TEMP/forbidden-admin-linux.log"
+          grep -F -- "--data-dir attend un chemin" "$RUNNER_TEMP/admin-probe-package-linux.log"
           python3 scripts/package_test_release.py \
             --version "$version" \
             --platform linux \
@@ -373,6 +406,7 @@ jobs:
           784bd1d8d2c8a1b41293730d6bcab9f6ec3602d2b8f326582220e3be0b0f92d6  assets/sounds/win-battle.mp3
           4002be441d8eeae421d1405f21e528ed1095796889f677e276347647c121ffec  assets/sounds/win-scenario.mp3
           4257200e0b2e5f043d3e3af29c97534ad7b7d9939e1abe6ba2c6a7f07e8fbd15  assets/sounds/softer-danger-alarm.mp3
+          71c1a1a023da949bfdd24c27450ba14409e5c72ea1dd9e8cd30560b846574621  assets/sounds/reset-cover-alarm.mp3
           EOF
           cargo metadata --locked --format-version 1 > /dev/null
       - name: Cache Cargo dependencies and build outputs
@@ -417,6 +451,41 @@ jobs:
           steps.checks.outcome == 'success'
         shell: bash
         run: cargo build --release --locked
+      - name: Probe compiled admin capability on Windows stable
+        if: steps.release_build.outcome == 'success'
+        shell: bash
+        env:
+          SOURCE_BRANCH: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.ref || github.ref_name }}
+        run: |
+          set -euo pipefail
+          binary=target/release/iwd-clicker-counter.exe
+          help_log="$RUNNER_TEMP/admin-help-windows.log"
+          "$binary" --help > "$help_log"
+          case "$SOURCE_BRANCH" in
+            develop|feature/*|release/*) expected=present ;;
+            *) expected=absent ;;
+          esac
+          printf 'Branche source : %s ; capabilité admin attendue : %s.\n' "$SOURCE_BRANCH" "$expected"
+          if [[ "$expected" == present ]]; then
+            grep -F -- "--allow-total-edit" "$help_log"
+            if "$binary" --allow-total-edit --data-dir \
+              > "$RUNNER_TEMP/admin-probe-windows.log" 2>&1; then
+              printf 'Mode admin accepté sans chemin de dossier sur windows.\n' >&2
+              exit 1
+            fi
+            grep -F -- "--data-dir attend un chemin" "$RUNNER_TEMP/admin-probe-windows.log"
+          else
+            if grep -F -- "--allow-total-edit" "$help_log"; then
+              printf 'Mode admin annoncé par une source interdite : %s.\n' "$SOURCE_BRANCH" >&2
+              exit 1
+            fi
+            if "$binary" --allow-total-edit --data-dir \
+              > "$RUNNER_TEMP/forbidden-admin-windows.log" 2>&1; then
+              printf 'Mode admin accepté par une source interdite : %s.\n' "$SOURCE_BRANCH" >&2
+              exit 1
+            fi
+            grep -F 'réservé' "$RUNNER_TEMP/forbidden-admin-windows.log"
+          fi
       - name: Package Windows test release
         id: package
         if: >-
@@ -439,16 +508,13 @@ jobs:
           "$binary" --help | tee "$RUNNER_TEMP/help-windows.log"
           grep -F "iWD Strike Counter ${version}" "$RUNNER_TEMP/help-windows.log"
           grep -F "300, 5 min" "$RUNNER_TEMP/help-windows.log"
-          if grep -F -- "--allow-total-edit" "$RUNNER_TEMP/help-windows.log"; then
-            printf 'Mode admin présent dans le packaging de release windows.\n' >&2
+          grep -F -- "--allow-total-edit" "$RUNNER_TEMP/help-windows.log"
+          if "$binary" --allow-total-edit --data-dir \
+            > "$RUNNER_TEMP/admin-probe-package-windows.log" 2>&1; then
+            printf 'Mode admin du paquet accepté sans chemin de dossier sur windows.\n' >&2
             exit 1
           fi
-          if "$binary" --allow-total-edit --data-dir "$RUNNER_TEMP/forbidden-admin" --help \
-            > "$RUNNER_TEMP/forbidden-admin-windows.log" 2>&1; then
-            printf 'Mode admin accepté dans le packaging de release windows.\n' >&2
-            exit 1
-          fi
-          grep -F 'allow-total-edit est' "$RUNNER_TEMP/forbidden-admin-windows.log"
+          grep -F -- "--data-dir attend un chemin" "$RUNNER_TEMP/admin-probe-package-windows.log"
           python3 scripts/package_test_release.py \
             --version "$version" \
             --platform windows \
@@ -557,6 +623,7 @@ jobs:
           784bd1d8d2c8a1b41293730d6bcab9f6ec3602d2b8f326582220e3be0b0f92d6  assets/sounds/win-battle.mp3
           4002be441d8eeae421d1405f21e528ed1095796889f677e276347647c121ffec  assets/sounds/win-scenario.mp3
           4257200e0b2e5f043d3e3af29c97534ad7b7d9939e1abe6ba2c6a7f07e8fbd15  assets/sounds/softer-danger-alarm.mp3
+          71c1a1a023da949bfdd24c27450ba14409e5c72ea1dd9e8cd30560b846574621  assets/sounds/reset-cover-alarm.mp3
           EOF
           cargo +1.75.0 metadata --locked --format-version 1 > /dev/null
       - name: Cache Cargo dependencies and build outputs
@@ -667,6 +734,7 @@ jobs:
           784bd1d8d2c8a1b41293730d6bcab9f6ec3602d2b8f326582220e3be0b0f92d6  assets/sounds/win-battle.mp3
           4002be441d8eeae421d1405f21e528ed1095796889f677e276347647c121ffec  assets/sounds/win-scenario.mp3
           4257200e0b2e5f043d3e3af29c97534ad7b7d9939e1abe6ba2c6a7f07e8fbd15  assets/sounds/softer-danger-alarm.mp3
+          71c1a1a023da949bfdd24c27450ba14409e5c72ea1dd9e8cd30560b846574621  assets/sounds/reset-cover-alarm.mp3
           EOF
           cargo +1.75.0 metadata --locked --format-version 1 > /dev/null
       - name: Cache Cargo dependencies and build outputs

@@ -5,7 +5,8 @@ use std::io::Cursor;
 const CLASSIC_SOUND: &[u8] = include_bytes!("../assets/sounds/homm3-levelup.wav");
 const ULTRA_COLLECTOR_SOUND: &[u8] = include_bytes!("../assets/sounds/win-battle.mp3");
 const ULTIMATE_SOUND: &[u8] = include_bytes!("../assets/sounds/win-scenario.mp3");
-const ALARM_SOUND: &[u8] = include_bytes!("../assets/sounds/softer-danger-alarm.mp3");
+const ALARM_SOUND: &[u8] = include_bytes!("../assets/sounds/reset-cover-alarm.mp3");
+const ALARM_LOOP_COUNT: usize = 3;
 
 pub struct SoundBoard {
     handle: Option<OutputStreamHandle>,
@@ -60,14 +61,14 @@ impl SoundBoard {
         }
         self.tier_sinks.retain(|sink| !sink.empty());
         let (label, bytes) = tier_sound(rarity);
-        if let Some(sink) = self.play(bytes, label) {
+        if let Some(sink) = self.play(bytes, label, 1) {
             self.tier_sinks.push(sink);
         }
     }
 
     pub fn start_alarm(&mut self) {
         self.stop_alarm();
-        let sink = self.play(ALARM_SOUND, "alarme du Reset");
+        let sink = self.play(ALARM_SOUND, "alarme du Reset", ALARM_LOOP_COUNT);
         self.alarm = sink;
     }
 
@@ -89,7 +90,7 @@ impl SoundBoard {
         }
     }
 
-    fn play(&self, bytes: &'static [u8], label: &str) -> Option<Sink> {
+    fn play(&self, bytes: &'static [u8], label: &str, repetitions: usize) -> Option<Sink> {
         let handle = self.handle.as_ref()?;
         let sink = match Sink::try_new(handle) {
             Ok(sink) => sink,
@@ -98,17 +99,19 @@ impl SoundBoard {
                 return None;
             }
         };
-        match Decoder::new(Cursor::new(bytes)) {
-            Ok(decoder) => {
-                sink.append(decoder);
-                Some(sink)
-            }
-            Err(error) => {
-                eprintln!("Impossible de décoder {label} : {error}");
-                sink.stop();
-                None
+        // Chaque décodage est ajouté à la file du même Sink : les répétitions
+        // sont séquentielles, sans chevauchement ni nouveau départ après Reset.
+        for _ in 0..repetitions {
+            match Decoder::new(Cursor::new(bytes)) {
+                Ok(decoder) => sink.append(decoder),
+                Err(error) => {
+                    eprintln!("Impossible de décoder {label} : {error}");
+                    sink.stop();
+                    return None;
+                }
             }
         }
+        Some(sink)
     }
 }
 
@@ -148,6 +151,27 @@ mod tests {
     fn embedded_mp3s_have_a_valid_header() {
         for bytes in [ULTRA_COLLECTOR_SOUND, ULTIMATE_SOUND, ALARM_SOUND] {
             assert!(looks_like_mp3(bytes));
+        }
+    }
+
+    #[test]
+    fn alarm_is_limited_to_three_plays() {
+        assert_eq!(ALARM_LOOP_COUNT, 3);
+        assert!(looks_like_mp3(ALARM_SOUND));
+    }
+
+    #[test]
+    fn embedded_sounds_decode_to_nonempty_samples() {
+        for (label, bytes) in [
+            ("Classique", CLASSIC_SOUND),
+            ("Ultra Collector", ULTRA_COLLECTOR_SOUND),
+            ("Ultime", ULTIMATE_SOUND),
+            ("alarme du Reset", ALARM_SOUND),
+        ] {
+            let decoder = Decoder::new(Cursor::new(bytes))
+                .unwrap_or_else(|error| panic!("Décodage impossible pour {label} : {error}"));
+            let samples = decoder.count();
+            assert!(samples > 0, "aucun échantillon décodé pour {label}");
         }
     }
 

@@ -83,8 +83,8 @@ rustup default stable
 # Prépare les ressources audio et résout le lock dans ce workspace jetable.
 shopt -s nullglob
 encoded_sounds=(assets/sounds/*.b64)
-if [[ ${#encoded_sounds[@]} -ne 4 ]]; then
-  printf 'Quatre sources audio Base64 sont attendues, %s trouvées.\n' \
+if [[ ${#encoded_sounds[@]} -ne 5 ]]; then
+  printf 'Cinq sources audio Base64 sont attendues, %s trouvées.\n' \
     "${#encoded_sounds[@]}" >&2
   exit 1
 fi
@@ -96,6 +96,7 @@ sha256sum -c <<'EOF'
 784bd1d8d2c8a1b41293730d6bcab9f6ec3602d2b8f326582220e3be0b0f92d6  assets/sounds/win-battle.mp3
 4002be441d8eeae421d1405f21e528ed1095796889f677e276347647c121ffec  assets/sounds/win-scenario.mp3
 4257200e0b2e5f043d3e3af29c97534ad7b7d9939e1abe6ba2c6a7f07e8fbd15  assets/sounds/softer-danger-alarm.mp3
+71c1a1a023da949bfdd24c27450ba14409e5c72ea1dd9e8cd30560b846574621  assets/sounds/reset-cover-alarm.mp3
 EOF
 cargo metadata --locked --format-version 1 > /dev/null
 
@@ -130,16 +131,13 @@ binary=target/release/iwd-clicker-counter
 "$binary" --help | tee "$metadata_dir/help.txt"
 grep -F "iWD Strike Counter ${version}" "$metadata_dir/help.txt"
 grep -F "300, 5 min" "$metadata_dir/help.txt"
-if grep -F -- "--allow-total-edit" "$metadata_dir/help.txt"; then
-  printf 'Mode admin présent dans le packaging Fedora de release.\n' >&2
+grep -F -- "--allow-total-edit" "$metadata_dir/help.txt"
+if "$binary" --allow-total-edit --data-dir \
+  > "$metadata_dir/admin-probe.txt" 2>&1; then
+  printf 'Mode admin accepté sans chemin de dossier.\n' >&2
   exit 1
 fi
-if "$binary" --allow-total-edit --data-dir "$metadata_dir/forbidden-admin" --help \
-  > "$metadata_dir/forbidden-admin.txt" 2>&1; then
-  printf 'Mode admin accepté dans le packaging Fedora de release.\n' >&2
-  exit 1
-fi
-grep -F 'allow-total-edit est' "$metadata_dir/forbidden-admin.txt"
+grep -F -- "--data-dir attend un chemin" "$metadata_dir/admin-probe.txt"
 
 notes="$metadata_dir/RELEASE-NOTES-${version}.md"
 cp "RELEASE-NOTES-${version}.md" "$notes"

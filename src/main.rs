@@ -90,7 +90,7 @@ impl Config {
                 "--allow-total-edit" => {
                     if !total_edit_compiled {
                         return Err(
-                            "--allow-total-edit est réservé aux binaires compilés depuis develop ou feature/*"
+                            "--allow-total-edit est réservé aux binaires compilés depuis develop, feature/* ou release/* ; main et master sont exclus"
                                 .into(),
                         );
                     }
@@ -366,7 +366,6 @@ fn run() -> Result<(), Box<dyn Error>> {
                 event_rx,
                 saver,
                 capture,
-                capture_ignore,
                 startup_warning,
                 native_wayland,
                 renderer,
@@ -440,20 +439,20 @@ fn print_help() {
         println!(
             "           --allow-total-edit         Saisie du total dans Options, avec --data-dir jetable\n\
              Mode test : utiliser un dossier neuf, jamais une copie de la sauvegarde réelle.\n\
-             La capture est suspendue pendant les Options en mode test."
+             La capture reste active : chaque clic physique est compté une seule fois, même dans Options."
         );
     }
     println!(
         "           -h, --help                 Affiche cette aide\n\n\
          --data-dir isole les fichiers, pas les entrées du trousseau système.\n\n\
          Zones utiles : Normal 360 × 202 ; Compact 250 × 80 ; Paramètres 360 × 614.\n\
-         Confirmation du Reset : Paramètres 360 × 720, tiroir mécanique de 240 px.\n\
+         Confirmation du Reset : Paramètres étendus à 360 × 854, tiroir mécanique de 240 px.\n\
          Marges transparentes : 64 px par côté pour les ombres externes.\n\
          Viewports natives : Normal 488 × 330 ; Compact 378 × 208.\n\
          Normal ouvert : zone utile 360 × 816, viewport 488 × 944.\n\
-         Normal + confirmation : zone utile 360 × 922, viewport 488 × 1050.\n\
+         Normal + confirmation : zone utile 360 × 1056, viewport 488 × 1184.\n\
          Compact ouvert : zone utile 360 × 694, viewport 488 × 822.\n\
-         Compact + confirmation : zone utile 360 × 800, viewport 488 × 928.\n\
+         Compact + confirmation : zone utile 360 × 934, viewport 488 × 1062.\n\
          Cible graphique : OpenGL desktop 3.3 et GLSL 3.30 ou plus récents.\n\
          La transparence, le positionnement et le toujours-au-dessus restent à valider sur machine."
     );
@@ -535,7 +534,7 @@ mod tests {
     }
 
     #[test]
-    fn total_edit_is_rejected_when_the_binary_is_not_a_development_build() {
+    fn total_edit_is_rejected_when_the_binary_is_from_an_ineligible_branch() {
         let disposable = env::temp_dir()
             .join("iwd-total-edit-release-test")
             .to_string_lossy()
