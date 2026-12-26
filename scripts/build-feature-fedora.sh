@@ -21,20 +21,23 @@ if [[ "$DEV_STEM" != *-linux-fedora45-x86_64 ]]; then
   exit 1
 fi
 
-# Même allowlist que build_mode.rs. DEV_BASE_BRANCH est la branche cible
-# lorsqu’un packaging de PR est demandé ; une cible main/release désactive
-# le mode admin même si la branche source est une feature.
+# Même allowlist que build_mode.rs. La branche source fait foi, y compris
+# pour une PR : sa branche cible ne désactive pas le mode admin.
 branch_allows_total_edit() {
   local branch=$1
-  local suffix component
+  local prefix suffix component
   local components=()
   if [[ "$branch" == 'develop' ]]; then
     return 0
   fi
-  if [[ "$branch" != feature/* ]]; then
+  if [[ "$branch" == feature/* ]]; then
+    prefix='feature/'
+  elif [[ "$branch" == release/* ]]; then
+    prefix='release/'
+  else
     return 1
   fi
-  suffix=${branch#feature/}
+  suffix=${branch#"$prefix"}
   if [[ -z "$suffix" || "$suffix" == /* || "$suffix" == */ || "$suffix" == *//* ]]; then
     return 1
   fi
@@ -53,11 +56,6 @@ branch_allows_total_edit() {
 if ! branch_allows_total_edit "$DEV_BRANCH"; then
   printf 'Branche de développement invalide pour ce packaging : %s\n' "$DEV_BRANCH" >&2
   exit 1
-fi
-
-total_edit_expected=1
-if [[ -n "${DEV_BASE_BRANCH:-}" ]] && ! branch_allows_total_edit "$DEV_BASE_BRANCH"; then
-  total_edit_expected=0
 fi
 
 version=$(tr -d '\r\n' < PACKAGE_VERSION)
@@ -123,22 +121,13 @@ mkdir -p "$metadata_dir"
 "$binary" --help | tee "$metadata_dir/help.txt"
 grep -F "iWD Strike Counter ${version}" "$metadata_dir/help.txt"
 grep -F "300, 5 min" "$metadata_dir/help.txt"
-if [[ "$total_edit_expected" -eq 1 ]]; then
-  grep -F -- "--allow-total-edit" "$metadata_dir/help.txt"
-  "$binary" --allow-total-edit --data-dir "$metadata_dir/admin-probe" --help \
-    > "$metadata_dir/admin-probe.txt" 2>&1
-else
-  if grep -F -- "--allow-total-edit" "$metadata_dir/help.txt"; then
-    printf 'Le mode admin apparaît dans un build dont la branche cible est interdite.\n' >&2
-    exit 1
-  fi
-  if "$binary" --allow-total-edit --data-dir "$metadata_dir/admin-probe" --help \
-    > "$metadata_dir/admin-probe.txt" 2>&1; then
-    printf 'Le mode admin est accepté dans un build interdit.\n' >&2
-    exit 1
-  fi
-  grep -F 'réservé' "$metadata_dir/admin-probe.txt"
+grep -F -- "--allow-total-edit" "$metadata_dir/help.txt"
+if "$binary" --allow-total-edit --data-dir \
+  > "$metadata_dir/admin-probe.txt" 2>&1; then
+  printf 'Mode admin accepté sans chemin de dossier.\n' >&2
+  exit 1
 fi
+grep -F -- "--data-dir attend un chemin" "$metadata_dir/admin-probe.txt"
 
 os_pretty=$(source /etc/os-release && printf '%s' "$PRETTY_NAME")
 {
@@ -163,15 +152,12 @@ os_pretty=$(source /etc/os-release && printf '%s' "$PRETTY_NAME")
   printf 'tests/ACCEPTATION-LINUX.md et installer la règle udev seulement si nécessaire.\n'
   if [[ -f tests/ACCEPTATION-V1-BADGES.md ]]; then
     printf 'Pour les badges V1, suivre aussi tests/ACCEPTATION-V1-BADGES.md.\n'
-    if [[ "$total_edit_expected" -eq 1 ]]; then
-      printf 'Mode test des totaux compilé pour %s, avec capture et dossier neuf :\n' "$DEV_BRANCH"
-      printf '  TEST_DIR="$(mktemp -d /tmp/iwd-badges-admin.XXXXXX)"\n'
-      printf '  ./iwd-clicker-counter --window-backend x11 --data-dir "$TEST_DIR" --allow-total-edit\n'
-      printf 'Saisir le total dans Options, puis fermer les Options pour compter les clics.\n'
-      printf 'Conserver TEST_DIR pour le test de persistance. Ne jamais copier la sauvegarde réelle.\n'
-    else
-      printf 'Mode admin absent : branche cible interdite (%s).\n' "${DEV_BASE_BRANCH:-inconnue}"
-    fi
+    printf 'Mode test des totaux compilé pour %s, avec capture et dossier neuf :\n' "$DEV_BRANCH"
+    printf '  TEST_DIR="$(mktemp -d /tmp/iwd-badges-admin.XXXXXX)"\n'
+    printf '  ./iwd-clicker-counter --window-backend x11 --data-dir "$TEST_DIR" --allow-total-edit\n'
+    printf 'Saisir le total dans Options puis Appliquer. La capture reste active partout.\n'
+    printf 'Chaque clic, y compris Appliquer ou la fermeture, est compté une seule fois.\n'
+    printf 'Conserver TEST_DIR pour le test de persistance. Ne jamais copier la sauvegarde réelle.\n'
   fi
   printf '%s\n' '--data-dir isole les fichiers, pas les entrées du trousseau système.'
   printf '\nDépendances dynamiques relevées dans le conteneur de construction :\n'

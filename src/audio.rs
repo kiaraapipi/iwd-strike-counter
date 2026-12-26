@@ -5,13 +5,13 @@ use std::io::Cursor;
 const CLASSIC_SOUND: &[u8] = include_bytes!("../assets/sounds/homm3-levelup.wav");
 const ULTRA_COLLECTOR_SOUND: &[u8] = include_bytes!("../assets/sounds/win-battle.mp3");
 const ULTIMATE_SOUND: &[u8] = include_bytes!("../assets/sounds/win-scenario.mp3");
-const ALARM_SOUND: &[u8] = include_bytes!("../assets/sounds/softer-danger-alarm.mp3");
+const COVER_ALARM_SOUND: &[u8] = include_bytes!("../assets/sounds/Alarme-3x-atelier.wav");
 
 pub struct SoundBoard {
     handle: Option<OutputStreamHandle>,
     tier_enabled: bool,
     tier_sinks: Vec<Sink>,
-    alarm: Option<Sink>,
+    cover_alarm_sink: Option<Sink>,
     // Garder le flux après les sinks : ceux-ci sont ainsi arrêtés avant lui.
     _stream: Option<OutputStream>,
 }
@@ -23,7 +23,7 @@ impl SoundBoard {
                 handle: Some(handle),
                 tier_enabled: true,
                 tier_sinks: Vec::new(),
-                alarm: None,
+                cover_alarm_sink: None,
                 _stream: Some(stream),
             },
             Err(error) => {
@@ -38,7 +38,7 @@ impl SoundBoard {
             handle: None,
             tier_enabled: true,
             tier_sinks: Vec::new(),
-            alarm: None,
+            cover_alarm_sink: None,
             _stream: None,
         }
     }
@@ -65,26 +65,21 @@ impl SoundBoard {
         }
     }
 
-    pub fn start_alarm(&mut self) {
-        self.stop_alarm();
-        let sink = self.play(ALARM_SOUND, "alarme du Reset");
-        self.alarm = sink;
-    }
-
-    pub fn stop_alarm(&mut self) {
-        if let Some(sink) = self.alarm.take() {
+    fn stop_tier_sounds(&mut self) {
+        for sink in self.tier_sinks.drain(..) {
             sink.stop();
         }
     }
 
-    pub fn let_alarm_finish(&mut self) {
-        if let Some(sink) = self.alarm.take() {
-            sink.detach();
+    pub fn play_cover_alarm(&mut self) {
+        self.stop_cover_alarm();
+        if let Some(sink) = self.play(COVER_ALARM_SOUND, "alarme du couvercle") {
+            self.cover_alarm_sink = Some(sink);
         }
     }
 
-    fn stop_tier_sounds(&mut self) {
-        for sink in self.tier_sinks.drain(..) {
+    pub fn stop_cover_alarm(&mut self) {
+        if let Some(sink) = self.cover_alarm_sink.take() {
             sink.stop();
         }
     }
@@ -98,17 +93,16 @@ impl SoundBoard {
                 return None;
             }
         };
-        match Decoder::new(Cursor::new(bytes)) {
-            Ok(decoder) => {
-                sink.append(decoder);
-                Some(sink)
-            }
+        let decoder = match Decoder::new(Cursor::new(bytes)) {
+            Ok(decoder) => decoder,
             Err(error) => {
                 eprintln!("Impossible de décoder {label} : {error}");
                 sink.stop();
-                None
+                return None;
             }
-        }
+        };
+        sink.append(decoder);
+        Some(sink)
     }
 }
 
@@ -145,25 +139,46 @@ mod tests {
     }
 
     #[test]
+    fn embedded_cover_alarm_has_a_riff_wave_header() {
+        assert!(COVER_ALARM_SOUND.starts_with(b"RIFF"));
+        assert_eq!(&COVER_ALARM_SOUND[8..12], b"WAVE");
+    }
+
+    #[test]
     fn embedded_mp3s_have_a_valid_header() {
-        for bytes in [ULTRA_COLLECTOR_SOUND, ULTIMATE_SOUND, ALARM_SOUND] {
+        for bytes in [ULTRA_COLLECTOR_SOUND, ULTIMATE_SOUND] {
             assert!(looks_like_mp3(bytes));
+        }
+    }
+
+    #[test]
+    fn embedded_sounds_decode_to_nonempty_samples() {
+        for (label, bytes) in [
+            ("Classique", CLASSIC_SOUND),
+            ("Ultra Collector", ULTRA_COLLECTOR_SOUND),
+            ("Ultime", ULTIMATE_SOUND),
+            ("Alarme du couvercle", COVER_ALARM_SOUND),
+        ] {
+            let decoder = Decoder::new(Cursor::new(bytes))
+                .unwrap_or_else(|error| panic!("Décodage impossible pour {label} : {error}"));
+            let samples = decoder.count();
+            assert!(samples > 0, "aucun échantillon décodé pour {label}");
         }
     }
 
     #[test]
     fn rarity_maps_to_the_requested_sound() {
         assert_eq!(
-            tier_sound(BadgeRarity::Classic).1.as_ptr(),
-            CLASSIC_SOUND.as_ptr()
+            tier_sound(BadgeRarity::Classic),
+            ("son Classique", CLASSIC_SOUND)
         );
         assert_eq!(
-            tier_sound(BadgeRarity::UltraCollector).1.as_ptr(),
-            ULTRA_COLLECTOR_SOUND.as_ptr()
+            tier_sound(BadgeRarity::UltraCollector),
+            ("son Ultra Collector", ULTRA_COLLECTOR_SOUND)
         );
         assert_eq!(
-            tier_sound(BadgeRarity::Ultimate).1.as_ptr(),
-            ULTIMATE_SOUND.as_ptr()
+            tier_sound(BadgeRarity::Ultimate),
+            ("son Ultime", ULTIMATE_SOUND)
         );
     }
 
@@ -172,16 +187,14 @@ mod tests {
         let mut board = SoundBoard::silent();
         assert!(board.tier_enabled());
         board.play_tier(BadgeRarity::Classic);
-        board.start_alarm();
-        board.stop_alarm();
-        board.start_alarm();
-        board.let_alarm_finish();
         board.set_tier_enabled(false);
         assert!(!board.tier_enabled());
         board.set_tier_enabled(true);
         board.play_tier(BadgeRarity::Ultimate);
+        board.play_cover_alarm();
+        board.stop_cover_alarm();
         assert!(board.tier_sinks.is_empty());
-        assert!(board.alarm.is_none());
+        assert!(board.cover_alarm_sink.is_none());
         assert!(board.handle.is_none());
         assert!(board._stream.is_none());
     }

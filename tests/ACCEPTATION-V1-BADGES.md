@@ -1,88 +1,34 @@
-# Acceptation V1 des badges, branche `feature/badges`
+# Acceptation V1 des badges et correctifs, branche `release/V1`
 
 **Systèmes :** Linux/Bazzite puis Windows, séparément.  
-**Référence visuelle :** v0.3, avec les arbitrages V1 des badges.  
-**Statut :** protocole à exécuter. Aucune case n’est cochée par l’environnement de rédaction.  
-**Règle :** les tests unitaires et la compilation ne valident ni les pixels, ni les halos, ni les animations sur GPU.
+**Référence visuelle :** v0.3, avec les arbitrages V1 et les retours du 2026-12-26.  
+**Statut :** protocole à exécuter sur la nouvelle tête. Aucune case n’est cochée par l’environnement de rédaction.  
+**Règle :** les tests unitaires et la compilation ne valident ni les pixels, ni les halos, ni la capture réelle, ni les sons à l’oreille.
 
-## A. Contrôles automatisés et dimensions
+## A. Contrôles automatisés et paquet
 
-- [ ] `cargo fmt --all -- --check` réussit sur la tête exacte testée.
-- [ ] `cargo test --all-targets --locked` réussit, y compris les 19 seuils, la saisie stricte, `u64::MAX`, la persistance du total de test et le décodage des 38 PNG.
-- [ ] `cargo clippy --all-targets --locked -- -D warnings` réussit.
-- [ ] `cargo build --release --locked` réussit avec Rust stable et Rust 1.75.0.
-- [ ] Sur un build `develop` ou `feature/*`, `--allow-total-edit` figure dans `--help` et est accepté avec un dossier jetable. Sur `main` et `release/*`, il est absent de `--help` et refusé même avec `--data-dir`, sur Linux comme sur Windows.
-- [ ] Le ZIP de développement contient `DEV-BUILD.txt`, `SHA256SUMS.txt`, les licences et `tests/ACCEPTATION-V1-BADGES.md`, et son fichier `.zip.sha256` est vérifié.
-- [ ] Les zones utiles restent **250 × 80 px** en Compact, **360 × 202 px** en Normal et **360 × 560 px** pour les paramètres à l’échelle 1.
-- [ ] Les viewports et les marges transparentes de **64 px** restent celles de la v0.3, sans clipping nouveau.
-- [ ] Le chargement avec un PNG illisible ou de mauvaises dimensions affiche une erreur explicite avant le démarrage de la capture.
+- [ ] Les cinq jobs de la tête exacte sont verts : Linux stable avec le contrôle de format, Windows stable, Linux Rust 1.75, Windows Rust 1.75 et Fedora 45 release.
+- [ ] `cargo fmt --all -- --check`, `cargo test --all-targets --locked`, `cargo clippy --all-targets --locked -- -D warnings` et `cargo build --release --locked` réussissent avec Rust stable et Rust 1.75.0 selon les jobs applicables.
+- [ ] Les quatre enveloppes audio Base64 sont décodées et leurs quatre SHA-256 sont vérifiés. Trois sons de badges et `Alarme-3x-atelier.wav` sont embarqués, tandis que les deux anciennes alarmes sont absentes. Le test `embedded_sounds_decode_to_nonempty_samples` vérifie aussi que chaque fichier embarqué produit des échantillons décodés, sans remplacer l’écoute interactive.
+- [ ] Les sondes vérifient la présence du mode admin sur les branches éligibles et son absence sur `main` et `master`. Les tests unitaires vérifient aussi le refus de `master`, des branches invalides et du dossier de sauvegarde réel.
+- [ ] Le ZIP et son fichier `.zip.sha256` sont vérifiés. Le ZIP contient les notes 1.0, ce protocole, le protocole de la plateforme, les licences et son propre `SHA256SUMS.txt`.
+- [ ] La présence et le contenu des artefacts sont contrôlés dans la section **Artifacts** du run, pas déduits du seul job d’upload vert.
 
-## B. Palier 00 et progression
+## B. Mode admin : capabilité et lancement
 
-Utiliser uniquement un dossier neuf et jetable avec `--data-dir`, de préférence préparé par le mode test ci-dessous. Ne jamais modifier la sauvegarde réelle ni en copier les fichiers dans le dossier de test.
+La capabilité est déterminée à la **compilation**, pas seulement à l’exécution :
 
-- [ ] Aux totaux **0 à 499**, aucun badge ni nom n’apparaît.
-- [ ] En Compact sous 500 clics, la disposition v0.3 du total et de la roue est conservée, sans espace réservé au badge.
-- [ ] En Normal sous 500 clics, la hauteur reste **202 px**, sans ancien visuel abstrait ni nom de badge.
-- [ ] À chaque seuil, le nouveau badge remplace le précédent et reste affiché jusqu’au seuil suivant.
-- [ ] Un clic après un seuil ne débloque pas un badge supplémentaire.
-- [ ] Après un Reset, le total revient au palier 00 et aucun badge ne reste affiché.
-- [ ] Fermer puis rouvrir avec un total déjà élevé affiche le badge correspondant, sans débloquer les paliers intermédiaires visuellement.
+| Branche source compilée | Mode admin compilé |
+|---|---|
+| `develop` | Oui |
+| `feature/*` | Oui |
+| `release/*`, dont `release/V1` | Oui |
+| `main` ou `master` | Non |
+| Autre branche ou source sans branche éligible | Non |
 
-| Vérification à chaque ligne | Total avant | Total au seuil | Badge attendu |
-|---|---:|---:|---|
-| Rang 01 | 499 | 500 | Pince de désamorçage |
-| Rang 02 | 999 | 1 000 | Mitaines |
-| Rang 03 | 1 999 | 2 000 | Bottes tactiques |
-| Rang 04 | 2 999 | 3 000 | Béret |
-| Rang 05 | 3 999 | 4 000 | Gilet tactique |
-| Rang 06 | 4 999 | 5 000 | Stabba PIG |
-| Rang 07 | 9 999 | 10 000 | Gladius |
-| Rang 08 | 14 999 | 15 000 | FAMAS |
-| Rang 09 | 19 999 | 20 000 | Pendentif Counterspell |
-| Rang 10 | 29 999 | 30 000 | Blason officiel |
-| Rang 11 | 39 999 | 40 000 | Delicia |
-| Rang 12 | 49 999 | 50 000 | Hyoe |
-| Rang 13 | 99 999 | 100 000 | Marace |
-| Rang 14 | 199 999 | 200 000 | Ordo |
-| Rang 15 | 299 999 | 300 000 | Gerbi |
-| Rang 16 | 399 999 | 400 000 | Milamber |
-| Rang 17 | 499 999 | 500 000 | Zukkun |
-| Rang 18 | 999 999 | 1 000 000 | Nyarace |
-| Rang 19 | 1 999 999 | 2 000 000 | iWD Transcendance |
+Pour une PR, la branche source fait foi. Un binaire construit avant l’élargissement aux branches `release/*` ne peut pas activer ce mode, même avec les bons arguments. Il faut utiliser le nouveau build.
 
-- [ ] Pour chaque ligne, le badge précédent est visible juste avant le seuil et le badge attendu apparaît exactement au seuil.
-- [ ] Le nom **Milamber** est bien associé au fichier `iWD_16_0400000_Evilsmile.png`.
-- [ ] Le total reste lisible après **2 000 000 clics** et jusqu’à **18 446 744 073 709 551 615** en mode test, sans déborder de sa zone en Compact ou en Normal.
-- [ ] Les noms de fichiers historiques `iWD_18_0750000_Nyarace.png` et `iWD_19_1000000_iWD_Transcendance.png` sont conservés, sans utiliser leurs anciens nombres comme seuils logiques.
-
-## C. Compact
-
-- [ ] Avec un badge, une seule ligne centrée verticalement contient **badge 64 × 64 | total | roue 38 px**.
-- [ ] Les espacements restent dans la zone de **250 × 80 px**, sans agrandir la viewport utile.
-- [ ] Le total reste centré dans l’espace disponible et sa taille de police s’adapte aux grands nombres.
-- [ ] La roue reste cliquable et ouvre seule les paramètres.
-- [ ] Les rangs Classiques sont intégrés sans halo ajouté.
-- [ ] Les rangs **12 à 18** produisent une lumière blanche qui bouge légèrement et pulse sans masquer le total ou la roue.
-- [ ] La luminosité progresse visiblement de **Hyoe**, la plus discrète, à **Nyarace**, la plus lumineuse des Ultra Collector.
-- [ ] Le rang **19** produit une lumière rose très brillante, sans rendre le total illisible.
-- [ ] Les transitions Compact/Normal ne clippent pas durablement le badge et ne bloquent pas le comptage hors mode test.
-
-## D. Normal
-
-- [ ] Avec un badge, l’image mesure **128 × 128 px** une fois la transition terminée et reste dans la zone utile de **360 × 202 px**.
-- [ ] Le badge est à gauche ; le total est à droite et **centré verticalement sur la fenêtre**, avec `CLICS` juste en dessous.
-- [ ] La police est nettement agrandie pour les totaux courts comme **500**, puis réduite progressivement pour les totaux longs, sans vide excessif entre le total et `CLICS` ni chevauchement.
-- [ ] Le nom est plus petit et placé tout en bas à droite, sans rang, rareté, seuil ou texte additionnel.
-- [ ] Les noms longs, notamment **Pendentif Counterspell** et **iWD Transcendance**, restent dans leur bande sans chevaucher le total, `CLICS` ou le badge.
-- [ ] La signature, le total, `CLICS` et la roue restent lisibles.
-- [ ] Les halos Ultra Collector et Ultime sont comparés visuellement sur un GPU réel, en Compact et en Normal, à plusieurs instants pour observer le mouvement et la pulsation.
-- [ ] Les messages d’erreur restent lisibles ou accessibles par survol et ne chevauchent pas durablement le badge.
-- [ ] L’entrée animée de **360 ms** est observée à chaque nouveau palier, y compris avec la réduction système des animations activée et lors d’un changement de total en mode test.
-
-## E. Mode test de préparation des totaux
-
-Depuis le dossier extrait, utiliser un dossier neuf avec la capture activée :
+### Linux/Bazzite
 
 ```bash
 TEST_DIR="$(mktemp -d /tmp/iwd-badges-admin.XXXXXX)"
@@ -92,29 +38,114 @@ TEST_DIR="$(mktemp -d /tmp/iwd-badges-admin.XXXXXX)"
   --allow-total-edit
 ```
 
-- [ ] Sans `--allow-total-edit`, le champ est absent et les clics pendant les Options sont toujours comptés. Avec l’option sans `--data-dir` explicite, ou avec le dossier par défaut, le lancement est refusé.
-- [ ] Le binaire testé provient bien de `feature/badges` ou `develop`. Un binaire compilé depuis `main` ou `release/*` refuse le mode admin et ne l’annonce pas dans `--help` ; aucun contournement par `--data-dir` n’est possible.
-- [ ] Le champ **Mode test** figure dans le bas libre des Options, sans déplacer les contrôles v0.3 ni changer les dimensions. Il est masqué pendant le couvercle et la confirmation du Reset, sans chevauchement.
-- [ ] Les saisies vide, `-1`, `+1`, avec espaces, lettres, séparateurs ou chiffres non ASCII sont refusées sans transformation silencieuse ni changement du total. `0`, les zéros non significatifs et `u64::MAX` sont acceptés ; `18446744073709551616` est refusé.
-- [ ] **Appliquer** et **Entrée** appliquent le total, l’affichent avec le badge du plus haut palier atteint et jouent son animation lors d’un changement de badge, sans animation des paliers intermédiaires.
-- [ ] Pendant la sauvegarde, Reset, changement de mode, couvercle et fermeture sont verrouillés, y compris depuis la roue principale. Le succès ou l’erreur reste dans le panneau, avec survol pour un message long.
-- [ ] En mode test, les clics pendant les Options ne sont pas comptés. Le clic de fermeture n’est pas compté non plus et la capture reprend après drainage des événements.
-- [ ] Après avoir saisi **499** et fermé les Options, un seul clic physique produit exactement **500**, avec le rang 01 et son animation.
-- [ ] Les transitions **999 999 → 1 000 000** et **1 999 999 → 2 000 000** affichent respectivement Nyarace puis iWD Transcendance, avec la bonne animation et le bon halo.
-- [ ] Après application d’un total, fermeture puis relance avec le même `TEST_DIR`, le total et le badge persistent. Un nouveau dossier créé par `mktemp -d` repart de zéro.
-- [ ] À `u64::MAX`, le total reste dans sa zone et un clic supplémentaire signale la limite sans le modifier.
-- [ ] Hors mode test, la capture pendant les Options et la reprise après annulation ou Reset conservent leur comportement antérieur.
-- [ ] La sauvegarde réelle n’a pas été ouverte en écriture et aucun `counter.v1` ou `counter.v1.bak` réel n’a été copié. Le fait que `--data-dir` n’isole pas les entrées du trousseau système est consigné.
+Retirer `--window-backend x11` pour tester le choix automatique, ou remplacer `x11` par `wayland` pour un essai Wayland séparé.
 
-## F. Sons et périmètre GitFlow
+### Windows
 
-- [ ] Il est consigné qu’**aucun déclencheur sonore n’est implémenté sur cette branche** et qu’aucun essai auditif n’est déclaré réussi.
-- [ ] `homm3-levelup.wav` et `softer-danger-alarm.mp3` ne sont pas ajoutés à `feature/badges`.
-- [ ] La branche n’est pas fusionnée dans `develop` avant validation interactive et autorisation explicite.
-- [ ] Après validation et fusion des badges, `feature/soundDesign` est rebasée sur le nouveau `develop` avant l’implémentation des sons.
+```powershell
+$TEST_DIR = Join-Path $env:TEMP ("iwd-badges-admin-" + [guid]::NewGuid().ToString("N"))
+New-Item -ItemType Directory -Path $TEST_DIR | Out-Null
+.\iwd-clicker-counter.exe --data-dir $TEST_DIR --allow-total-edit
+```
 
-## G. Toujours-au-dessus et BG3
+- [ ] Sans `--allow-total-edit`, le champ **Mode test** est absent et `--help` ne l’annonce pas sur un build non éligible.
+- [ ] Sur `main` et `master`, l’option est absente de l’aide et refusée, même avec un `--data-dir`.
+- [ ] Sur un build éligible, l’option sans `--data-dir`, ou avec le dossier réel, est refusée avant l’ouverture de l’IHM.
+- [ ] Le champ **Mode test** apparaît dans le bas des Options sur le nouveau build `release/V1`.
+- [ ] `--data-dir` isole les fichiers, pas les entrées du trousseau système. Aucun `counter.v1` ou `counter.v1.bak` réel n’a été copié ou ouvert en écriture.
 
-- [ ] Le mode réel de BG3 est consigné : fenêtré, borderless ou plein écran exclusif, avec le backend Linux ou Windows utilisé.
-- [ ] Le comportement du widget est observé séparément dans chacun de ces modes, sans déduire le résultat du seul interrupteur.
-- [ ] Aucun succès n’est déclaré pour le plein écran exclusif sans preuve interactive. Une éventuelle règle KWin ou un overlay dédié fait l’objet d’un arbitrage et de tests séparés.
+## C. Procédure exacte pour tester chaque seuil
+
+Deux passages complémentaires sont nécessaires : la saisie admin directe teste la chaîne audio sans dépendre de la capture, puis le clic natif teste la capture et le son au franchissement réel.
+
+### Passage A : saisie admin directe
+
+1. Ouvrir les Options et placer le focus dans le champ **Mode test**. Les clics peuvent modifier le total courant, mais la saisie suivante le remplacera.
+2. Si le total courant est supérieur ou égal au seuil N de la ligne, saisir d’abord **0**, appuyer sur **Entrée** et attendre le message de succès. Conserver le focus dans le champ.
+3. Saisir **N**, la valeur de la colonne **Clic de validation** du tableau, puis appuyer sur **Entrée**, sans cliquer sur Appliquer.
+4. Vérifier que le total affiché est **N**, que le badge attendu apparaît avec son animation et que le son de sa rareté joue **une fois** lors de la transition, au plus tard avec le message de succès. Si plusieurs paliers ont été sautés depuis le total précédent, seul le son du plus haut palier franchi est attendu.
+
+### Passage B : capture native et clic de validation
+
+1. Ouvrir les Options et cliquer dans le champ **Mode test**. Ces clics peuvent modifier le total courant, mais la saisie suivante le remplacera.
+2. Saisir **N − 1**, où N est le seuil de la ligne à tester.
+3. Appuyer sur **Entrée**, sans cliquer sur Appliquer, puis attendre le message de succès.
+4. Sans fermer les Options et sans aucun autre clic, cliquer **exactement une fois** dans la zone d’affichage basse du compteur principal.
+5. Vérifier que le total affiché est **N**, que le badge attendu apparaît avec son animation et que le son de sa rareté joue une fois. Avant ce clic, contrôler que le total est bien **N − 1** ; sinon, ne pas cocher la ligne et consigner l’écart de comptage.
+
+| Rang | Total à saisir pour le clic | Clic de validation / total admin direct N | Badge et son attendus |
+|---|---:|---:|---|
+| 01 | 499 | 500 | Pince de désamorçage, Classique |
+| 02 | 999 | 1 000 | Mitaines, Classique |
+| 03 | 1 999 | 2 000 | Bottes tactiques, Classique |
+| 04 | 2 999 | 3 000 | Béret, Classique |
+| 05 | 3 999 | 4 000 | Gilet tactique, Classique |
+| 06 | 4 999 | 5 000 | Stabba PIG, Classique |
+| 07 | 9 999 | 10 000 | Gladius, Classique |
+| 08 | 14 999 | 15 000 | FAMAS, Classique |
+| 09 | 19 999 | 20 000 | Pendentif Counterspell, Classique |
+| 10 | 29 999 | 30 000 | Blason officiel, Classique |
+| 11 | 39 999 | 40 000 | Delicia, Classique |
+| 12 | 49 999 | 50 000 | Hyoe, Ultra Collector |
+| 13 | 99 999 | 100 000 | Marace, Ultra Collector |
+| 14 | 199 999 | 200 000 | Ordo, Ultra Collector |
+| 15 | 299 999 | 300 000 | Gerbi, Ultra Collector |
+| 16 | 399 999 | 400 000 | Milamber, Ultra Collector |
+| 17 | 499 999 | 500 000 | Zukkun, Ultra Collector |
+| 18 | 999 999 | 1 000 000 | Nyarace, Ultra Collector |
+| 19 | 1 999 999 | 2 000 000 | iWD Transcendance, Ultime |
+
+- [ ] Le passage A est exécuté pour chaque ligne et produit exactement un son admin direct, sans dépendre d’un clic natif.
+- [ ] Le passage B est exécuté sans clic parasite entre le message de succès et le clic de validation. Si le total ne bouge pas, ne pas cocher la ligne : relever le diagnostic evdev Linux ou le journal du hook Windows avant de conclure à un problème audio.
+- [ ] Une saisie admin qui saute plusieurs paliers ne joue que le son du plus haut ; une diminution ou un total identique ne joue aucun son.
+- [ ] Après une diminution admin, le prochain clic natif qui franchit un palier peut à nouveau jouer son son.
+- [ ] Le badge précédent est visible avant le seuil et le nouveau reste affiché après, sans cycle ni retour au premier.
+- [ ] Les sons sont `homm3-levelup.wav` pour Classique, `win-battle.mp3` pour Ultra Collector et `win-scenario.mp3` pour Ultime.
+- [ ] Les noms de fichiers historiques des rangs 18 et 19 sont conservés, sans utiliser leurs anciens nombres comme seuils logiques.
+- [ ] Après avoir noté le total effectivement affiché, fermer avec **Alt+F4** pour éviter un clic de souris, puis relancer avec le même `TEST_DIR` : le total et le badge persistent.
+- [ ] Un nouveau dossier créé avec `mktemp -d` ou un nouveau GUID repart de zéro.
+- [ ] À `u64::MAX`, le total reste lisible et un clic supplémentaire signale la limite sans le modifier.
+
+## D. Correctifs IHM et comptage à tester
+
+- [ ] Pendant la confirmation du Reset, le tiroir mécanique commence à **y = 512 px**, soit **102 px plus haut**. Le grand vide est réduit et `open here` reste entièrement visible et cliquable.
+- [ ] La croix des Paramètres ferme le panneau pendant la confirmation.
+- [ ] La roue dentée principale ferme aussi les Paramètres pendant la confirmation.
+- [ ] `open here` annule toujours la confirmation et referme le couvercle.
+- [ ] Les clics continuent dans le compteur, sur le logo, sur la roue, sur la croix, sur `open here`, sur Reset, sur chaque touche du clavier, sur BACKSPACE et sur CONFIRMER.
+- [ ] Chaque appui physique gauche ou droit ajoute exactement **1**, sans double comptage ajouté par l’IHM. Le relâchement n’ajoute rien et un double-clic ajoute **2**.
+- [ ] Les clics dans les Options admin suivent la règle arbitrée : dans cette candidate ils comptent aussi, y compris Appliquer et la fermeture.
+- [ ] En Normal, avec et sans badge, presque toute la bande haute est prenable pour déplacer la fenêtre. Seules la roue et sa petite marge sont exclues.
+- [ ] Une ligne discrète sépare cette bande de la zone basse. La zone basse ne lance aucun glissement et ne contient aucune commande de clic.
+- [ ] Le Compact conserve sa zone de **250 × 80 px** et son comportement antérieur.
+- [ ] Les dimensions à l’échelle 1 sont : Paramètres **360 × 614 px**, confirmation **360 × 752 px**, viewport Normal avec confirmation **488 × 1082 px**, viewport Compact avec confirmation **488 × 960 px**.
+- [ ] Les contrôles sont refaits à la mise à l’échelle DPI réellement configurée, sans recouvrement ni zone invisible.
+
+## E. Alarme du couvercle intégrée
+
+`Alarme-3x-atelier.wav` est le seul fichier d’alarme embarqué. Il contient déjà trois alarmes enchaînées et doit être écouté sur un périphérique réel, sous Linux puis sous Windows.
+
+- [ ] À l’ouverture par `open here`, le fichier complet est programmé en **une seule lecture**, sans boucle ni redémarrage tant que le couvercle reste ouvert.
+- [ ] Laisser le couvercle ouvert jusqu’à la fin du fichier ne provoque aucune répétition.
+- [ ] `open here` pendant la lecture arrête l’alarme et referme le couvercle ; une réouverture suivante lance une nouvelle lecture unique.
+- [ ] Ouvrir la confirmation Reset ne demande pas l’arrêt de l’alarme. Une valeur incorrecte ou un Reset échoué laisse le flux ouvert et ne demande pas non plus son arrêt.
+- [ ] Fermer les Options par la croix ou la roue arrête l’alarme et referme tout le flux Reset, couvercle et confirmation compris.
+- [ ] Un Reset réussi ferme automatiquement les Options et arrête l’alarme.
+- [ ] Annuler ou changer de mode, lorsqu’ils referment le flux Reset, arrête aussi l’alarme.
+- [ ] L’interrupteur des sons de palier ne déclenche ni n’arrête l’alarme ; les trois sons de badges restent audibles selon ce toggle.
+- [ ] L’absence des deux anciens assets et de leurs boucles est confirmée dans le paquet et dans le dépôt de `release/V1`.
+- [ ] Le comportement réel, y compris l’arrêt immédiat et la fin naturelle sans répétition, est consigné séparément pour Linux et Windows. Les tests unitaires ne cochent aucune de ces cases.
+
+## F. Affichage des badges et Reset
+
+- [ ] Aux totaux **0 à 499**, aucun badge ni nom n’apparaît.
+- [ ] En Compact avec badge : **badge 64 px | total adaptatif | roue 38 px**, sans débordement.
+- [ ] En Normal : badge **128 px** à gauche, total à droite centré verticalement, `CLICS` dessous et nom en bas à droite.
+- [ ] Les rangs 12 à 18 ont leur halo blanc progressif ; le rang 19 a son double halo rose. Ils sont observés sur GPU réel.
+- [ ] L’entrée animée de **360 ms** et le toggle sonore de session sont testés, y compris avec la réduction système des animations.
+- [ ] Après un Reset réussi, le total et les badges repartent de zéro et une nouvelle époque de sauvegarde est créée.
+
+## G. Périmètre Git
+
+- [ ] Seule `release/V1` a été modifiée pour ces correctifs. `main`, `develop` et la PR V2 #22 n’ont pas été touchés.
+- [ ] Aucune fusion, aucun tag et aucune publication ne sont considérés comme autorisés par ce protocole. Ils demanderont un feu vert explicite séparé après les essais.

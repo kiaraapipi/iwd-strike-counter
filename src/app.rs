@@ -2,7 +2,10 @@ use crate::{
     audio::SoundBoard,
     badges::BadgeTextures,
     capture::CaptureHandle,
-    core::{badge_for_total, badge_index_for_total, Badge, BadgeRarity, SharedState, BADGES},
+    core::{
+        badge_for_total, badge_index_for_total, highest_badge_crossed, Badge, BadgeRarity,
+        SharedState, BADGES,
+    },
     fonts::font,
     message::{AppEvent, SaveCommand},
     rendering::{self, GlassRenderer},
@@ -14,7 +17,6 @@ use eframe::egui::{
 };
 use eframe::egui_glow::{self, glow};
 use std::sync::{
-    atomic::{AtomicBool, Ordering},
     mpsc::{Receiver, Sender, TryRecvError},
     Arc, Mutex, MutexGuard,
 };
@@ -23,7 +25,7 @@ use std::time::Duration;
 pub const NORMAL_SIZE: Vec2 = Vec2::new(360.0, 202.0);
 pub const COMPACT_SIZE: Vec2 = Vec2::new(250.0, 80.0);
 pub const SETTINGS_SIZE: Vec2 = Vec2::new(360.0, 614.0);
-pub const SETTINGS_CONFIRM_SIZE: Vec2 = Vec2::new(360.0, 720.0);
+pub const SETTINGS_CONFIRM_SIZE: Vec2 = Vec2::new(360.0, 752.0);
 // La maquette déborde au maximum de 42 px latéralement, 56 px vers le haut
 // et 60 px vers le bas. Une marge uniforme de 64 px couvre ces trois cas.
 pub const SHADOW_MARGIN: f32 = 64.0;
@@ -44,6 +46,7 @@ const NORMAL_BADGE_SIZE: f32 = 128.0;
 const NORMAL_BADGE_MARGIN_X: f32 = 12.0;
 const NORMAL_BADGE_MARGIN_BOTTOM: f32 = 6.0;
 const NORMAL_BADGE_HEADER_HEIGHT: f32 = 38.0;
+const NORMAL_HEADER_HEIGHT: f32 = 44.0;
 // 38 px d’en-tête + 30 px de réserve historique : le badge garde exactement
 // sa position validée pendant les transitions, mais le compteur passe à droite.
 const NORMAL_BADGE_TOP_OFFSET: f32 = 68.0;
@@ -229,6 +232,15 @@ fn badge_animation_key(total: u64) -> usize {
     badge_index_for_total(total).map_or(0, |index| index + 1)
 }
 
+fn badge_floor_for_total(total: u64) -> u64 {
+    badge_index_for_total(total).map_or(0, |index| BADGES[index].threshold)
+}
+
+fn badge_sound_for_transition(previous_total: u64, total: u64, sound_floor: u64) -> Option<usize> {
+    highest_badge_crossed(previous_total, total)
+        .filter(|index| BADGES[*index].threshold > sound_floor)
+}
+
 #[derive(Clone, Copy)]
 struct MainView<'a> {
     total: u64,
@@ -264,8 +276,35 @@ impl SettingsView {
         self.confirming || self.total_edit_in_flight
     }
 
+    fn close_locked(&self) -> bool {
+        self.reset_in_flight || self.total_edit_in_flight
+    }
+
     fn cover_locked(&self) -> bool {
         self.reset_in_flight || self.total_edit_in_flight
+    }
+}
+
+fn options_are_locked(
+    confirming: bool,
+    reset_in_flight: bool,
+    total_edit_in_flight: bool,
+    reset_tray_animation: f32,
+) -> bool {
+    reset_in_flight || total_edit_in_flight || (!confirming && reset_tray_animation > 0.001)
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum CoverAlarmTransition {
+    Play,
+    Stop,
+}
+
+fn cover_alarm_transition(was_open: bool, is_open: bool) -> Option<CoverAlarmTransition> {
+    match (was_open, is_open) {
+        (false, true) => Some(CoverAlarmTransition::Play),
+        (_, false) => Some(CoverAlarmTransition::Stop),
+        (true, true) => None,
     }
 }
 
@@ -288,10 +327,9 @@ pub struct ClickerApp {
     badge_started_at: Option<f64>,
     badge_textures: BadgeTextures,
     audio: SoundBoard,
+    sound_floor: u64,
+    sound_epoch: u128,
     capture_error: Option<String>,
-    capture_ignore: Arc<AtomicBool>,
-    ignore_clicks: bool,
-    unsuspend_after_drain: bool,
     confirming: bool,
     reset_in_flight: bool,
     confirmation_value: String,
@@ -325,7 +363,6 @@ impl ClickerApp {
         events: Receiver<AppEvent>,
         saver: SaverHandle,
         capture: Option<CaptureHandle>,
-        capture_ignore: Arc<AtomicBool>,
         startup_warning: Option<String>,
         native_wayland: bool,
         renderer: Arc<Mutex<GlassRenderer>>,
@@ -333,7 +370,10 @@ impl ClickerApp {
         allow_total_edit: bool,
     ) -> Self {
         let command_tx = saver.sender();
-        let total = lock_shared(&shared).counter.total();
+        let (total, epoch) = {
+            let state = lock_shared(&shared);
+            (state.counter.total(), state.epoch)
+        };
         let active_badge = badge_animation_key(total);
         let capture_error = capture.as_ref().and_then(|capture| {
             let status = capture.status();
@@ -359,10 +399,9 @@ impl ClickerApp {
             badge_started_at: None,
             badge_textures,
             audio: SoundBoard::new(),
+            sound_floor: badge_floor_for_total(total),
+            sound_epoch: epoch,
             capture_error,
-            capture_ignore,
-            ignore_clicks: false,
-            unsuspend_after_drain: false,
             confirming: false,
             reset_in_flight: false,
             confirmation_value: String::new(),
@@ -390,12 +429,19 @@ impl ClickerApp {
         }
     }
 
-    fn clear_reset_flow(&mut self) {
-        if self.confirming {
-            self.unsuspend_after_drain = true;
+    fn set_cover_open(&mut self, open: bool) {
+        let transition = cover_alarm_transition(self.cover_open, open);
+        self.cover_open = open;
+        if let Some(CoverAlarmTransition::Play) = transition {
+            self.audio.play_cover_alarm();
+        } else if let Some(CoverAlarmTransition::Stop) = transition {
+            self.audio.stop_cover_alarm();
         }
-        self.audio.stop_alarm();
-        self.cover_open = false;
+    }
+
+    fn clear_reset_flow(&mut self) {
+        // Toute fermeture du flux coupe l'alarme, même si le couvercle était déjà fermé.
+        self.set_cover_open(false);
         self.confirming = false;
         self.reset_in_flight = false;
         // Conserver la saisie pendant la rentrée du tiroir évite un clignotement.
@@ -403,68 +449,33 @@ impl ClickerApp {
     }
 
     fn close_options(&mut self) {
+        // Fermer Options referme tout le Reset et arrête donc aussi l'alarme.
         self.clear_reset_flow();
         self.show_options = false;
         if self.allow_total_edit {
             self.total_edit_error = None;
             self.total_edit_notice = None;
-            self.unsuspend_after_drain = true;
         }
-    }
-
-    fn capture_suspension_required(&self) -> bool {
-        self.confirming || self.total_edit_in_flight || (self.allow_total_edit && self.show_options)
-    }
-
-    fn register_reset_command_click(&mut self) -> Result<u64, String> {
-        let outcome = {
-            let mut state = lock_shared(&self.shared);
-            let outcome = state
-                .counter
-                .register_click()
-                .map_err(|error| error.to_string())?;
-            state.dirty = true;
-            outcome
-        };
-        self.total = outcome.total;
-        self.badge_key = badge_animation_key(self.total);
-        if let Some(index) = outcome.unlocked_badge {
-            self.audio.play_tier(BADGES[index].rarity);
-        }
-        Ok(outcome.total)
     }
 
     fn push_confirmation_digit(&mut self, digit: u8) {
         if !self.confirming || self.reset_in_flight {
             return;
         }
-        match self.register_reset_command_click() {
-            Ok(_) if self.confirmation_value.len() < RESET_MAX_DIGITS => {
-                self.confirmation_value.push(char::from(b'0' + digit));
-                self.confirmation_error = None;
-            }
-            Ok(_) => {
-                self.confirmation_error = Some("20 chiffres maximum sur l’afficheur.".into());
-            }
-            Err(error) => {
-                self.confirmation_error = Some(format!("Clic impossible : {error}"));
-            }
+        if self.confirmation_value.len() >= RESET_MAX_DIGITS {
+            self.confirmation_error = Some("20 chiffres maximum sur l’afficheur.".into());
+            return;
         }
+        self.confirmation_value.push(char::from(b'0' + digit));
+        self.confirmation_error = None;
     }
 
     fn backspace_confirmation(&mut self) {
         if !self.confirming || self.reset_in_flight {
             return;
         }
-        match self.register_reset_command_click() {
-            Ok(_) => {
-                self.confirmation_value.pop();
-                self.confirmation_error = None;
-            }
-            Err(error) => {
-                self.confirmation_error = Some(format!("Clic impossible : {error}"));
-            }
-        }
+        self.confirmation_value.pop();
+        self.confirmation_error = None;
     }
 
     fn apply_total_edit(&mut self) {
@@ -483,7 +494,6 @@ impl ClickerApp {
                 return;
             }
         };
-        self.suspend_capture();
         self.total_edit_in_flight = true;
         self.total_edit_error = None;
         self.total_edit_notice = None;
@@ -497,7 +507,6 @@ impl ClickerApp {
         if !self.cover_open || self.confirming || self.total_edit_in_flight {
             return;
         }
-        self.suspend_capture();
         self.confirming = true;
         self.reset_in_flight = false;
         self.confirmation_value.clear();
@@ -508,19 +517,13 @@ impl ClickerApp {
         if self.reset_in_flight || !self.confirming {
             return;
         }
-        // Le clic sur CONFIRMER est enregistré avant la comparaison. La capture
-        // matérielle est suspendue : ce clic ne peut donc pas être compté deux fois.
-        let total_after_click = match self.register_reset_command_click() {
-            Ok(total) => total,
-            Err(error) => {
-                self.confirmation_error = Some(format!("Clic impossible : {error}"));
-                return;
-            }
-        };
-        if !confirmation_matches(&self.confirmation_value, total_after_click) {
-            self.confirmation_error = Some(
-                "Valeur incorrecte. Utilise BACKSPACE ou referme le couvercle.".into(),
-            );
+        // La capture native reste active et compte ce clic comme tous les autres.
+        // L'IHM ne l'ajoute jamais une seconde fois : elle compare la saisie au
+        // total partagé vivant au moment où CONFIRMER est traité.
+        let current_total = lock_shared(&self.shared).counter.total();
+        if !confirmation_matches(&self.confirmation_value, current_total) {
+            self.confirmation_error =
+                Some("Valeur incorrecte. Utilise BACKSPACE ou referme le couvercle.".into());
             return;
         }
         self.reset_in_flight = true;
@@ -531,73 +534,87 @@ impl ClickerApp {
         }
     }
 
-    fn suspend_capture(&mut self) {
-        self.capture_ignore.store(true, Ordering::SeqCst);
-        self.ignore_clicks = true;
-        self.unsuspend_after_drain = false;
-        // Prendre le verrou après le drapeau attend les captures déjà en cours.
-        // Pendant la confirmation, seules les touches du clavier sont ensuite
-        // enregistrées explicitement, dans l'ordre exact des actions de l'IHM.
-        self.sync_total_from_shared();
-    }
-
     fn sync_total_from_shared(&mut self) {
-        let total = lock_shared(&self.shared).counter.total();
+        let (total, epoch) = {
+            let state = lock_shared(&self.shared);
+            (state.counter.total(), state.epoch)
+        };
+        if epoch != self.sound_epoch {
+            // Un Reset change d'époque : ne jamais rejouer les badges de
+            // l'ancienne époque, même si un ancien événement arrive en retard.
+            self.sound_epoch = epoch;
+            self.sound_floor = badge_floor_for_total(total);
+        } else if total < self.total {
+            // Une diminution admin réarme les paliers au niveau réellement visible.
+            self.sound_floor = badge_floor_for_total(total);
+        } else if let Some(index) = badge_sound_for_transition(self.total, total, self.sound_floor)
+        {
+            // Une seule transition sonore par rafraîchissement : si plusieurs
+            // paliers sont sautés, seul le plus haut est joué.
+            let badge = &BADGES[index];
+            self.audio.play_tier(badge.rarity);
+            self.sound_floor = badge.threshold;
+        }
         self.total = total;
         self.badge_key = badge_animation_key(total);
+    }
+
+    fn handle_reset_finished(&mut self, result: Result<Option<String>, String>) {
+        self.reset_in_flight = false;
+        match result {
+            Ok(warning) => {
+                self.sync_total_from_shared();
+                self.warning = warning;
+                self.status = None;
+                // Le Reset réussi ferme Options, ce qui arrête également l'alarme.
+                self.close_options();
+            }
+            Err(error) => {
+                self.confirmation_error = Some(format!("Reset impossible : {error}"));
+            }
+        }
+    }
+
+    fn handle_total_set_finished(&mut self, result: Result<(), String>) {
+        self.total_edit_in_flight = false;
+        match result {
+            Ok(()) => {
+                // Lire le total vivant après l'écriture, pas une ancienne valeur
+                // transportée par l'événement : le clic Appliquer peut avoir
+                // déjà incrémenté le compteur entre-temps.
+                self.sync_total_from_shared();
+                self.total_edit_value = self.total.to_string();
+                self.total_edit_error = None;
+                self.total_edit_notice =
+                    Some("Total appliqué et sauvegardé dans le dossier de test.".into());
+                self.status = None;
+            }
+            Err(error) => {
+                self.total_edit_error = Some(format!("Sauvegarde impossible : {error}"));
+                self.total_edit_notice = None;
+            }
+        }
     }
 
     fn handle_event(&mut self, event: AppEvent) {
         match event {
             AppEvent::ClickRecorded { epoch, outcome } => {
-                if self.ignore_clicks {
-                    return;
-                }
-                let current_epoch = lock_shared(&self.shared).epoch;
-                if current_epoch == epoch {
-                    if let Some(index) = outcome.unlocked_badge {
-                        self.audio.play_tier(BADGES[index].rarity);
-                    }
+                // Ignorer les notifications d'une ancienne époque ou d'un total
+                // déjà remplacé. La mise à jour périodique rattrape ces notifications ;
+                // la transition sonore relit toujours l'état partagé vivant.
+                let is_current = {
+                    let state = lock_shared(&self.shared);
+                    epoch == state.epoch && outcome.total <= state.counter.total()
+                };
+                if is_current {
+                    self.sync_total_from_shared();
                 }
             }
             AppEvent::CounterFailed(error) => self.status = Some(error),
             AppEvent::CaptureStopped(error) => self.capture_error = Some(error),
             AppEvent::SaveFailed(error) => self.status = Some(error),
-            AppEvent::ResetFinished(result) => {
-                self.reset_in_flight = false;
-                match result {
-                    Ok(warning) => {
-                        self.sync_total_from_shared();
-                        self.warning = warning;
-                        self.status = None;
-                        self.audio.let_alarm_finish();
-                        self.close_options();
-                    }
-                    Err(error) => {
-                        self.confirmation_error = Some(format!("Reset impossible : {error}"));
-                    }
-                }
-            }
-            AppEvent::TotalSetFinished(result) => {
-                self.total_edit_in_flight = false;
-                match result {
-                    Ok(()) => {
-                        self.sync_total_from_shared();
-                        self.total_edit_value = self.total.to_string();
-                        self.total_edit_error = None;
-                        self.total_edit_notice =
-                            Some("Total appliqué et sauvegardé dans le dossier de test.".into());
-                        self.status = None;
-                    }
-                    Err(error) => {
-                        self.total_edit_error = Some(format!("Sauvegarde impossible : {error}"));
-                        self.total_edit_notice = None;
-                    }
-                }
-                if !self.show_options {
-                    self.unsuspend_after_drain = true;
-                }
-            }
+            AppEvent::ResetFinished(result) => self.handle_reset_finished(result),
+            AppEvent::TotalSetFinished(result) => self.handle_total_set_finished(result),
         }
     }
 
@@ -611,11 +628,6 @@ impl ClickerApp {
                     break;
                 }
             }
-        }
-        if self.unsuspend_after_drain && !self.capture_suspension_required() {
-            self.ignore_clicks = false;
-            self.unsuspend_after_drain = false;
-            self.capture_ignore.store(false, Ordering::SeqCst);
         }
     }
 
@@ -688,22 +700,24 @@ impl ClickerApp {
         if actions.start_drag && !self.native_wayland {
             ctx.send_viewport_cmd(ViewportCommand::StartDrag);
         }
-        if actions.toggle_options && !self.total_edit_in_flight && !self.confirming {
+        if actions.toggle_options && !self.total_edit_in_flight && !self.reset_in_flight {
             if self.show_options {
+                // La roue ferme aussi les Paramètres pendant la confirmation.
                 self.close_options();
-            } else {
+            } else if !self.confirming {
                 self.clear_reset_flow();
                 self.show_options = true;
                 if self.allow_total_edit {
-                    // Le clic sur la roue est synchronisé avant de figer le champ.
-                    self.suspend_capture();
+                    // Instantané du total vivant à l'ouverture. La capture native
+                    // reste active, y compris dans le mode admin et pendant Reset.
+                    self.sync_total_from_shared();
                     self.total_edit_value = self.total.to_string();
                     self.total_edit_error = None;
                     self.total_edit_notice = None;
                 }
             }
         }
-        if actions.close_options && !self.total_edit_in_flight && !self.confirming {
+        if actions.close_options && !self.total_edit_in_flight && !self.reset_in_flight {
             self.close_options();
         }
         if let Some(mode) = actions.mode {
@@ -723,13 +737,13 @@ impl ClickerApp {
                 self.audio.set_tier_enabled(enabled);
             }
         }
-        if actions.toggle_cover && !self.confirming && !self.total_edit_in_flight {
-            self.cover_open = !self.cover_open;
-            if self.cover_open {
-                self.audio.start_alarm();
-            } else {
-                self.audio.stop_alarm();
-            }
+        if actions.toggle_cover
+            && !self.confirming
+            && !self.reset_in_flight
+            && !self.total_edit_in_flight
+        {
+            let open = !self.cover_open;
+            self.set_cover_open(open);
         }
         if actions.request_reset && !self.total_edit_in_flight {
             self.enter_confirmation();
@@ -778,7 +792,12 @@ impl ClickerApp {
             badge_textures: &self.badge_textures,
             compact: self.mode == DisplayMode::Compact,
             options_animation,
-            options_locked: self.confirming || reset_tray_animation > 0.001,
+            options_locked: options_are_locked(
+                self.confirming,
+                self.reset_in_flight,
+                self.total_edit_in_flight,
+                reset_tray_animation,
+            ),
             badge_animation,
             now,
             native_wayland: self.native_wayland,
@@ -875,10 +894,6 @@ impl ClickerApp {
         }
         self.confirmation_value = filtered_value;
         self.apply_actions(ctx, actions);
-        if self.unsuspend_after_drain && !self.capture_suspension_required() {
-            // La reprise attend le prochain drainage, jamais le clic de fermeture.
-            ctx.request_repaint();
-        }
     }
 }
 
@@ -889,9 +904,7 @@ impl eframe::App for ClickerApp {
 
     fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
         self.drain_events();
-        if !self.ignore_clicks {
-            self.sync_total_from_shared();
-        }
+        self.sync_total_from_shared();
         self.configure_viewport_once(ctx);
         self.position_once(ctx);
 
@@ -944,11 +957,8 @@ impl eframe::App for ClickerApp {
         );
         let tier_sounds_animation = rendering::css_ease(tier_sounds_linear);
         let panel_present = options_target || options_linear > 0.0;
-        let layout = Layout::compute_with_reset(
-            mode_animation,
-            panel_present,
-            reset_tray_animation,
-        );
+        let layout =
+            Layout::compute_with_reset(mode_animation, panel_present, reset_tray_animation);
         self.sync_viewport(ctx, layout);
 
         let now = ctx.input(|input| input.time);
@@ -1014,7 +1024,6 @@ impl eframe::App for ClickerApp {
 
 impl Drop for ClickerApp {
     fn drop(&mut self) {
-        self.capture_ignore.store(true, Ordering::SeqCst);
         if let Some(capture) = self.capture.as_mut() {
             capture.shutdown();
         }
@@ -1078,7 +1087,7 @@ fn show_main_ui(ui: &mut egui::Ui, main_rect: Rect, view: MainView<'_>) -> Inter
             ),
         )
     } else {
-        Rect::from_min_size(main_rect.min, Vec2::new(150.0, 44.0))
+        normal_drag_rect(main_rect, badge_for_total(view.total).is_some())
     };
     let drag_sense = if view.native_wayland {
         Sense::hover()
@@ -1185,6 +1194,41 @@ fn show_compact_counter(
     );
 }
 
+fn normal_header_rect(main_rect: Rect, has_badge: bool) -> Rect {
+    let height = if has_badge {
+        NORMAL_BADGE_HEADER_HEIGHT
+    } else {
+        NORMAL_HEADER_HEIGHT
+    };
+    Rect::from_min_size(main_rect.min, Vec2::new(main_rect.width(), height))
+}
+
+fn normal_gear_rect(main_rect: Rect, has_badge: bool) -> Rect {
+    let header_rect = normal_header_rect(main_rect, has_badge);
+    let gear_margin = if has_badge { 20.0 } else { 16.0 };
+    Rect::from_center_size(
+        Pos2::new(
+            header_rect.right() - gear_margin - GEAR_SIZE * 0.5,
+            header_rect.center().y,
+        ),
+        Vec2::splat(GEAR_SIZE),
+    )
+}
+
+fn normal_drag_rect(main_rect: Rect, has_badge: bool) -> Rect {
+    let header_rect = normal_header_rect(main_rect, has_badge);
+    let gear_rect = normal_gear_rect(main_rect, has_badge);
+    // Toute la bande haute est prenable, sauf la roue et sa petite marge.
+    // La zone d'affichage sous le seuil ne lance jamais de glissement.
+    Rect::from_min_max(
+        header_rect.min,
+        Pos2::new(
+            (gear_rect.left() - 8.0).max(header_rect.left()),
+            header_rect.bottom(),
+        ),
+    )
+}
+
 fn show_normal_counter(
     ui: &mut egui::Ui,
     main_rect: Rect,
@@ -1210,13 +1254,12 @@ fn show_normal_counter(
         }
     }
 
-    let header_height = if has_badge {
-        NORMAL_BADGE_HEADER_HEIGHT
-    } else {
-        44.0
-    };
-    let header_rect =
-        Rect::from_min_size(main_rect.min, Vec2::new(main_rect.width(), header_height));
+    let header_height = normal_header_rect(main_rect, has_badge).height();
+    let header_rect = normal_header_rect(main_rect, has_badge);
+    ui.painter().line_segment(
+        [header_rect.left_bottom(), header_rect.right_bottom()],
+        Stroke::new(1.0_f32, alpha(HAIR, 0x22)),
+    );
     paint_text(
         ui,
         Pos2::new(header_rect.left() + 16.0, header_rect.center().y),
@@ -1227,14 +1270,7 @@ fn show_normal_counter(
         PINK,
         -0.06,
     );
-    let gear_margin = if has_badge { 20.0 } else { 16.0 };
-    let gear_rect = Rect::from_center_size(
-        Pos2::new(
-            header_rect.right() - gear_margin - GEAR_SIZE * 0.5,
-            header_rect.center().y,
-        ),
-        Vec2::splat(GEAR_SIZE),
-    );
+    let gear_rect = normal_gear_rect(main_rect, has_badge);
     show_gear(
         ui,
         gear_rect,
@@ -1374,25 +1410,17 @@ fn normal_badge_counter_text_layout(
     }
     let center_y = main_rect.center().y.clamp(min_center_y, max_center_y);
     let space_above = center_y - counter_rect.top();
-    let space_below = counter_rect.bottom()
-        - center_y
-        - NORMAL_BADGE_COUNTER_SECTION_GAP
-        - clicks_size.y;
+    let space_below =
+        counter_rect.bottom() - center_y - NORMAL_BADGE_COUNTER_SECTION_GAP - clicks_size.y;
     let max_total_height = 2.0 * space_above.min(space_below);
     if max_total_height < NORMAL_BADGE_TOTAL_MIN_FONT_SIZE {
         return None;
     }
-    let font_size = normal_badge_total_font_size(
-        ui,
-        formatted,
-        counter_rect.width(),
-        max_total_height,
-    );
+    let font_size =
+        normal_badge_total_font_size(ui, formatted, counter_rect.width(), max_total_height);
     let total_size = measure_text(ui, formatted, font_size, 900, -0.045);
-    let total_rect = egui::Align2::CENTER_CENTER.anchor_size(
-        Pos2::new(counter_rect.center().x, center_y),
-        total_size,
-    );
+    let total_rect = egui::Align2::CENTER_CENTER
+        .anchor_size(Pos2::new(counter_rect.center().x, center_y), total_size);
     let clicks_center = Pos2::new(
         counter_rect.center().x,
         total_rect.bottom() + NORMAL_BADGE_COUNTER_SECTION_GAP + clicks_size.y * 0.5,
@@ -1589,19 +1617,19 @@ fn show_settings_ui(
         Pos2::new(header_rect.right() - 14.0 - 16.0, header_rect.center().y),
         Vec2::splat(32.0),
     );
-    let close_sense = if view.interaction_locked() {
+    let close_sense = if view.close_locked() {
         Sense::hover()
     } else {
         Sense::click()
     };
     let close_response = ui
         .interact(close_rect, Id::new("v03_close_settings"), close_sense)
-        .on_hover_cursor(if view.interaction_locked() {
+        .on_hover_cursor(if view.close_locked() {
             CursorIcon::Default
         } else {
             CursorIcon::PointingHand
         });
-    actions.close_options = close_response.clicked() && !view.interaction_locked();
+    actions.close_options = close_response.clicked() && !view.close_locked();
     paint_close_icon(ui, close_rect, MUTED);
     paint_focus(ui, close_rect, &close_response, Rounding::same(8.0));
 
@@ -1755,17 +1783,11 @@ fn show_settings_ui(
     );
     let description_y = reset_title_y + reset_title_height + 4.0;
     let description = if view.confirming {
-        "Referme le couvercle pour annuler."
+        "Referme le couvercle ou les Paramètres pour annuler."
     } else {
         "Ouvre la protection avant d’accéder au bouton."
     };
-    let mut description_job = text_job(
-        description,
-        12.0,
-        400,
-        MUTED,
-        0.0,
-    );
+    let mut description_job = text_job(description, 12.0, 400, MUTED, 0.0);
     description_job.sections[0].format.line_height = Some(12.0 * 1.4);
     let description_galley = ui.painter().layout_job(description_job);
     ui.painter().galley(
@@ -1780,6 +1802,7 @@ fn show_settings_ui(
         body_x,
         body_width,
         stage_y,
+        panel_rect.top() + SETTINGS_CONFIRM_SIZE.y - RESET_TRAY_HEIGHT,
         view,
         renderer,
         &mut actions,
@@ -2008,6 +2031,7 @@ fn show_reset_assembly(
     body_x: f32,
     body_width: f32,
     stage_y: f32,
+    tray_top: f32,
     view: SettingsView,
     renderer: &Arc<Mutex<GlassRenderer>>,
     actions: &mut InterfaceActions,
@@ -2180,6 +2204,8 @@ fn show_reset_assembly(
         ),
         OPEN_HERE_SIZE,
     );
+    // Le tiroir, y compris pendant son animation, ne doit pas recouvrir ce bouton.
+    debug_assert!(button_rect.bottom() <= tray_top);
     let button_sense = if view.cover_locked() {
         Sense::hover()
     } else {
@@ -2450,8 +2476,14 @@ fn show_reset_tray_ui(
         12.0,
         Vec2::new(0.0, -8.0),
     );
-    paint_tray_screw(ui, Pos2::new(layout.tray.left() + 5.0, layout.tray.top() + 5.0));
-    paint_tray_screw(ui, Pos2::new(layout.tray.right() - 5.0, layout.tray.top() + 5.0));
+    paint_tray_screw(
+        ui,
+        Pos2::new(layout.tray.left() + 5.0, layout.tray.top() + 5.0),
+    );
+    paint_tray_screw(
+        ui,
+        Pos2::new(layout.tray.right() - 5.0, layout.tray.top() + 5.0),
+    );
 
     let message = error.unwrap_or("entrer le nombre de clique actuel pour confirmer");
     let message_color = if error.is_some() { ERROR } else { BRASS_LIGHT };
@@ -2517,11 +2549,8 @@ fn paint_tray_screw(ui: &mut egui::Ui, center: Pos2) {
     ui.painter()
         .circle_filled(center, 2.2, Color32::from_rgb(117, 98, 63));
     ui.painter().line_segment(
-        [
-            center + Vec2::new(-1.4, -1.4),
-            center + Vec2::new(1.4, 1.4),
-        ],
-        Stroke::new(0.7, alpha(INK, 0xaa)),
+        [center + Vec2::new(-1.4, -1.4), center + Vec2::new(1.4, 1.4)],
+        Stroke::new(0.7_f32, alpha(INK, 0xaa)),
     );
 }
 
@@ -2656,16 +2685,16 @@ fn paint_seven_segment_display(ui: &mut egui::Ui, rect: Rect, value: &str, error
 
 fn paint_seven_digit(ui: &mut egui::Ui, rect: Rect, digit: Option<u8>, color: Color32, dim: bool) {
     const SEGMENTS: [[bool; 7]; 10] = [
-        [true, true, true, true, true, true, false],       // 0
-        [false, true, true, false, false, false, false],   // 1
-        [true, true, false, true, true, false, true],      // 2
-        [true, true, true, true, false, false, true],      // 3
-        [false, true, true, false, false, true, true],     // 4
-        [true, false, true, true, false, true, true],      // 5
-        [true, false, true, true, true, true, true],       // 6
-        [true, true, true, false, false, false, false],    // 7
-        [true, true, true, true, true, true, true],        // 8
-        [true, true, true, true, false, true, true],       // 9
+        [true, true, true, true, true, true, false],     // 0
+        [false, true, true, false, false, false, false], // 1
+        [true, true, false, true, true, false, true],    // 2
+        [true, true, true, true, false, false, true],    // 3
+        [false, true, true, false, false, true, true],   // 4
+        [true, false, true, true, false, true, true],    // 5
+        [true, false, true, true, true, true, true],     // 6
+        [true, true, true, false, false, false, false],  // 7
+        [true, true, true, true, true, true, true],      // 8
+        [true, true, true, true, false, true, true],     // 9
     ];
     let unit = rect.width() / 28.0;
     let segment_rects = [
@@ -2715,8 +2744,14 @@ fn paint_seven_digit(ui: &mut egui::Ui, rect: Rect, digit: Option<u8>, color: Co
 
 fn paint_segment(ui: &mut egui::Ui, rect: Rect, index: usize, color: Color32) {
     let horizontal = matches!(index, 0 | 3 | 6);
-    let thickness = if horizontal { rect.height() } else { rect.width() };
-    let inset = (thickness * 0.55).min(rect.width() * 0.25).min(rect.height() * 0.25);
+    let thickness = if horizontal {
+        rect.height()
+    } else {
+        rect.width()
+    };
+    let inset = (thickness * 0.55)
+        .min(rect.width() * 0.25)
+        .min(rect.height() * 0.25);
     let points = if horizontal {
         vec![
             Pos2::new(rect.left() + inset, rect.top()),
@@ -2849,7 +2884,10 @@ fn paint_confirm_button(
                     Pos2::new(x, painted.bottom() + 12.0),
                     Pos2::new(x + painted.height() + 24.0, painted.top() - 12.0),
                 ],
-                Stroke::new(13.0, Color32::from_rgb(23, 25, 29).gamma_multiply(opacity)),
+                Stroke::new(
+                    13.0_f32,
+                    Color32::from_rgb(23, 25, 29).gamma_multiply(opacity),
+                ),
             );
         }
     });
@@ -2857,13 +2895,13 @@ fn paint_confirm_button(
         painted,
         Rounding::same(8.0),
         Color32::TRANSPARENT,
-        Stroke::new(3.0, WARNING_YELLOW.gamma_multiply(opacity)),
+        Stroke::new(3.0_f32, WARNING_YELLOW.gamma_multiply(opacity)),
     );
     ui.painter().rect(
         painted.shrink(4.0),
         Rounding::same(5.0),
         Color32::TRANSPARENT,
-        Stroke::new(2.0, alpha(INK, 0xee).gamma_multiply(opacity)),
+        Stroke::new(2.0_f32, alpha(INK, 0xee).gamma_multiply(opacity)),
     );
     let label_rect = Rect::from_center_size(
         painted.center(),
@@ -2874,7 +2912,7 @@ fn paint_confirm_button(
         Rounding::same(2.0),
         alpha(Color32::from_rgb(10, 11, 12), 0xee).gamma_multiply(opacity),
         Stroke::new(
-            1.0,
+            1.0_f32,
             alpha(Color32::from_rgb(255, 225, 105), 0x6b).gamma_multiply(opacity),
         ),
     );
@@ -3452,12 +3490,7 @@ fn parse_total_edit(value: &str) -> Result<u64, &'static str> {
         .map_err(|_| "Total trop grand ; maximum : 18446744073709551615.")
 }
 
-fn normal_badge_total_font_size(
-    ui: &egui::Ui,
-    text: &str,
-    max_width: f32,
-    max_height: f32,
-) -> f32 {
+fn normal_badge_total_font_size(ui: &egui::Ui, text: &str, max_width: f32, max_height: f32) -> f32 {
     let fits = |size| {
         let measured = measure_text(ui, text, size, 900, -0.045);
         measured.x <= max_width && measured.y <= max_height
@@ -3846,7 +3879,7 @@ mod tests {
         assert_eq!(NORMAL_SIZE, Vec2::new(360.0, 202.0));
         assert_eq!(COMPACT_SIZE, Vec2::new(250.0, 80.0));
         assert_eq!(SETTINGS_SIZE, Vec2::new(360.0, 614.0));
-        assert_eq!(SETTINGS_CONFIRM_SIZE, Vec2::new(360.0, 720.0));
+        assert_eq!(SETTINGS_CONFIRM_SIZE, Vec2::new(360.0, 752.0));
         assert_eq!(RESET_TRAY_HEIGHT, 240.0);
         assert_eq!(RESET_MAX_DIGITS, 20);
         assert_eq!(SHADOW_MARGIN, 64.0);
@@ -3857,12 +3890,12 @@ mod tests {
             Vec2::new(488.0, 944.0)
         );
         assert_eq!(
-            with_shadow_margins(Vec2::new(360.0, 922.0)),
-            Vec2::new(488.0, 1050.0)
+            with_shadow_margins(Vec2::new(360.0, 954.0)),
+            Vec2::new(488.0, 1082.0)
         );
         assert_eq!(
-            with_shadow_margins(Vec2::new(360.0, 800.0)),
-            Vec2::new(488.0, 928.0)
+            with_shadow_margins(Vec2::new(360.0, 832.0)),
+            Vec2::new(488.0, 960.0)
         );
         assert_eq!(GEAR_SIZE, 38.0);
         assert_eq!(OPEN_HERE_SIZE, Vec2::new(104.0, 32.0));
@@ -3934,8 +3967,8 @@ mod tests {
     #[test]
     fn reset_layout_extends_the_panel_without_moving_the_counter() {
         for (mode_animation, expected_viewport) in [
-            (1.0, Vec2::new(488.0, 1050.0)),
-            (0.0, Vec2::new(488.0, 928.0)),
+            (1.0, Vec2::new(488.0, 1082.0)),
+            (0.0, Vec2::new(488.0, 960.0)),
         ] {
             let opened = Layout::compute(mode_animation, true);
             let confirming = Layout::compute_with_reset(mode_animation, true, 1.0);
@@ -4013,20 +4046,47 @@ mod tests {
         let closed_panel = Rect::from_min_size(Pos2::ZERO, SETTINGS_SIZE);
         let closed = reset_tray_layout(closed_panel, 0.0);
         assert!(closed.tray.top() >= closed_panel.bottom());
+        for step in 0..=20 {
+            let animation = step as f32 / 20.0;
+            let panel = Rect::from_min_size(
+                Pos2::ZERO,
+                Vec2::new(
+                    SETTINGS_SIZE.x,
+                    lerp(SETTINGS_SIZE.y, SETTINGS_CONFIRM_SIZE.y, animation),
+                ),
+            );
+            let layout = reset_tray_layout(panel, animation);
+            let visible = layout.tray.intersect(layout.viewport);
+            if visible.is_positive() {
+                assert!(
+                    visible.top() >= SETTINGS_CONFIRM_SIZE.y - RESET_TRAY_HEIGHT - 0.001,
+                    "le tiroir approche trop de open here à animation={animation}"
+                );
+            }
+        }
 
         let panel = Rect::from_min_size(Pos2::ZERO, SETTINGS_CONFIRM_SIZE);
         let layout = reset_tray_layout(panel, 1.0);
-        assert_eq!(layout.viewport.min, Pos2::new(0.0, 480.0));
+        // Le tiroir remonte de 102 px sans recouvrir open here, la croix ou la roue.
+        assert_eq!(
+            layout.viewport.min.y,
+            SETTINGS_CONFIRM_SIZE.y - RESET_TRAY_HEIGHT
+        );
+        assert_eq!(
+            layout.tray.top(),
+            SETTINGS_CONFIRM_SIZE.y - RESET_TRAY_HEIGHT
+        );
+        assert_eq!(layout.viewport.min, Pos2::new(0.0, 512.0));
         assert_eq!(layout.viewport.size(), Vec2::new(360.0, 240.0));
-        assert_eq!(layout.tray.min, Pos2::new(19.0, 480.0));
+        assert_eq!(layout.tray.min, Pos2::new(19.0, 512.0));
         assert_eq!(layout.tray.size(), Vec2::new(322.0, 240.0));
-        assert_eq!(layout.message.min, Pos2::new(27.0, 487.0));
+        assert_eq!(layout.message.min, Pos2::new(27.0, 519.0));
         assert_eq!(layout.message.size(), Vec2::new(306.0, 13.0));
-        assert_eq!(layout.display.min, Pos2::new(27.0, 503.0));
+        assert_eq!(layout.display.min, Pos2::new(27.0, 535.0));
         assert_eq!(layout.display.size(), Vec2::new(306.0, 45.0));
-        assert_eq!(layout.keypad.min, Pos2::new(27.0, 555.0));
+        assert_eq!(layout.keypad.min, Pos2::new(27.0, 587.0));
         assert_eq!(layout.keypad.size(), Vec2::new(206.0, 154.0));
-        assert_eq!(layout.confirm.min, Pos2::new(243.0, 555.0));
+        assert_eq!(layout.confirm.min, Pos2::new(243.0, 587.0));
         assert_eq!(layout.confirm.size(), Vec2::new(90.0, 154.0));
         for index in 0..11 {
             let key = reset_key_rect(&layout, index);
@@ -4074,24 +4134,84 @@ mod tests {
     }
 
     #[test]
-    fn confirm_click_is_counted_before_comparing_the_entered_total() {
+    fn confirmation_uses_the_live_total_without_an_extra_ui_click() {
         let mut counter = crate::core::Counter::new(504);
-        assert!(!confirmation_matches("505", counter.total()));
+        assert!(confirmation_matches("504", counter.total()));
         let outcome = counter.register_click().unwrap();
         assert_eq!(outcome.total, 505);
-        assert!(confirmation_matches("505", outcome.total));
         assert!(!confirmation_matches("504", outcome.total));
+        assert!(confirmation_matches("505", outcome.total));
     }
 
     #[test]
-    fn backspace_is_also_a_counted_command_click() {
-        let mut counter = crate::core::Counter::new(324);
-        let mut value = "3255".to_owned();
-        value.pop();
-        let outcome = counter.register_click().unwrap();
-        assert_eq!(value, "325");
-        assert_eq!(outcome.total, 325);
-        assert!(confirmation_matches(&value, outcome.total));
+    fn cover_alarm_starts_on_opening_and_stops_on_every_close() {
+        assert_eq!(
+            cover_alarm_transition(false, true),
+            Some(CoverAlarmTransition::Play)
+        );
+        assert_eq!(cover_alarm_transition(true, true), None);
+        assert_eq!(
+            cover_alarm_transition(true, false),
+            Some(CoverAlarmTransition::Stop)
+        );
+        assert_eq!(
+            cover_alarm_transition(false, false),
+            Some(CoverAlarmTransition::Stop)
+        );
+    }
+
+    #[test]
+    fn confirmation_allows_closing_but_write_operations_lock_the_controls() {
+        let mut view = SettingsView {
+            mode: DisplayMode::Normal,
+            always_on_top: false,
+            toggle_animation: 0.0,
+            tier_sounds: true,
+            tier_sounds_animation: 1.0,
+            cover_open: true,
+            cover_angle: 0.0,
+            confirming: true,
+            reset_in_flight: false,
+            pulse: 0.0,
+            native_wayland: false,
+            allow_total_edit: true,
+            total_edit_in_flight: false,
+        };
+        assert!(view.interaction_locked());
+        assert!(!view.close_locked());
+        assert!(!options_are_locked(true, false, false, 1.0));
+
+        view.reset_in_flight = true;
+        assert!(view.close_locked());
+        assert!(options_are_locked(true, true, false, 1.0));
+
+        view.reset_in_flight = false;
+        view.total_edit_in_flight = true;
+        assert!(view.close_locked());
+        assert!(options_are_locked(true, false, true, 1.0));
+
+        assert!(options_are_locked(false, false, false, 0.5));
+        assert!(!options_are_locked(false, false, false, 0.0));
+    }
+
+    #[test]
+    fn normal_drag_covers_the_available_header_and_stops_at_its_separator() {
+        let main = Rect::from_min_size(Pos2::ZERO, NORMAL_SIZE);
+        for has_badge in [false, true] {
+            let header = normal_header_rect(main, has_badge);
+            let gear = normal_gear_rect(main, has_badge);
+            let drag = normal_drag_rect(main, has_badge);
+            assert_eq!(drag.min, header.min);
+            assert_eq!(drag.bottom(), header.bottom());
+            assert_eq!(drag.right(), gear.left() - 8.0);
+            assert!(drag.width() > 250.0);
+            assert!(drag.bottom() < main.bottom());
+            let display_only = Rect::from_min_size(
+                Pos2::new(main.left(), header.bottom()),
+                Vec2::new(main.width(), main.height() - header.height()),
+            );
+            assert!(drag.bottom() <= display_only.top());
+        }
     }
 
     #[test]
@@ -4115,6 +4235,27 @@ mod tests {
                 assert!((radius - 7.0).abs() < 0.001 || (radius - 10.0).abs() < 0.001);
             }
         }
+    }
+
+    #[test]
+    fn badge_sound_transition_handles_jumps_and_replays() {
+        assert_eq!(badge_sound_for_transition(0, 499, 0), None);
+        assert_eq!(badge_sound_for_transition(0, 500, 0), Some(0));
+        assert_eq!(badge_sound_for_transition(0, 1_000, 0), Some(1));
+        assert_eq!(badge_sound_for_transition(0, 50_000, 0), Some(11));
+        assert_eq!(badge_sound_for_transition(0, 1_000, 1_000), None);
+        assert_eq!(badge_sound_for_transition(1_000, 500, 1_000), None);
+        assert_eq!(badge_sound_for_transition(500, 500, 0), None);
+    }
+
+    #[test]
+    fn badge_sound_floor_tracks_the_highest_available_badge() {
+        assert_eq!(badge_floor_for_total(0), 0);
+        assert_eq!(badge_floor_for_total(499), 0);
+        assert_eq!(badge_floor_for_total(500), 500);
+        assert_eq!(badge_floor_for_total(999), 500);
+        assert_eq!(badge_floor_for_total(1_000), 1_000);
+        assert_eq!(badge_floor_for_total(u64::MAX), 2_000_000);
     }
 
     #[test]
@@ -4178,8 +4319,8 @@ mod tests {
                         .expect("layout du compteur Normal");
                     let clicks_size =
                         measure_text(ui, "CLICS", NORMAL_BADGE_CLICS_FONT_SIZE, 900, 0.18);
-                    let clicks_painted = egui::Align2::CENTER_CENTER
-                        .anchor_size(layout.clicks_center, clicks_size);
+                    let clicks_painted =
+                        egui::Align2::CENTER_CENTER.anchor_size(layout.clicks_center, clicks_size);
                     assert!((layout.total_rect.center().y - main.center().y).abs() < 0.01);
                     assert!(layout.font_size < previous_font_size);
                     if index == 0 {
