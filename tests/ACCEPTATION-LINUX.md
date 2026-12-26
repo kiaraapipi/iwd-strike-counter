@@ -1,6 +1,6 @@
 # Acceptation Linux de iWD Strike Counter v0.3 et candidate V1
 
-**Candidate `release/V1` :** [ACCEPTATION-V1-BADGES.md](ACCEPTATION-V1-BADGES.md) prévaut pour les badges, le mode admin, le comptage continu, le Reset, l’absence temporaire d’alarme, les dimensions étendues et le déplacement Normal. Les anciens cycles de dix visuels conservés plus bas décrivent uniquement la base historique v0.3.
+**Candidate `release/V1` :** [ACCEPTATION-V1-BADGES.md](ACCEPTATION-V1-BADGES.md) prévaut pour les badges, le mode admin, le comptage continu, le Reset, l’alarme du couvercle et ses arrêts, les dimensions étendues et le déplacement Normal. Les anciens cycles de dix visuels conservés plus bas décrivent uniquement la base historique v0.3.
 
 **Machine cible :** Bazzite, KDE Plasma, portable ASUS ROG/TUF ou PC de bureau disponible.  
 **Backend prioritaire :** X11/XWayland. Wayland natif fait l’objet de contrôles séparés, sans reprendre les garanties de X11.  
@@ -122,7 +122,8 @@ Pour éviter des milliers de clics manuels, utiliser un jeu de données de test 
 - [ ] Annuler conserve le total et ferme le flux de Reset sans interrompre la capture.
 - [ ] La croix et la roue ferment les Paramètres pendant la confirmation, hors écriture effective en cours.
 - [ ] Confirmer remet le total à zéro, revient au premier badge et ferme les Options.
-- [ ] Aucune ancienne alarme n’est embarquée : le couvercle reste silencieux sur cette tête en attendant le nouveau fichier unique, qui fera l’objet d’un protocole séparé.
+- [ ] `Alarme-3x-atelier.wav` joue une seule fois à l’ouverture, sans boucle, et s’arrête lors de toute fermeture effective du couvercle ou du flux Reset, notamment par `open here`, par les Options ou après un Reset réussi.
+- [ ] Ouvrir la confirmation ou échouer le Reset ne demande pas l’arrêt de l’alarme ; les trois sons de badges restent indépendants de ce comportement.
 - [ ] Le test automatique vérifie la nouvelle époque, la nouvelle clé et la suppression de l’ancienne clé.
 - [ ] Une ancienne sauvegarde ne peut plus être rechargée après suppression de sa clé.
 

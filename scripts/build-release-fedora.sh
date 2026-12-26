@@ -83,8 +83,8 @@ rustup default stable
 # Prépare les ressources audio et résout le lock dans ce workspace jetable.
 shopt -s nullglob
 encoded_sounds=(assets/sounds/*.b64)
-if [[ ${#encoded_sounds[@]} -ne 3 ]]; then
-  printf 'Trois sources audio Base64 sont attendues, %s trouvées.\n' \
+if [[ ${#encoded_sounds[@]} -ne 4 ]]; then
+  printf 'Quatre sources audio Base64 sont attendues, %s trouvées.\n' \
     "${#encoded_sounds[@]}" >&2
   exit 1
 fi
@@ -95,6 +95,7 @@ sha256sum -c <<'EOF'
 7fbfb0d15bade85ef4c4134a6737a6266ca258d3fde6ca41cdac70c56456b179  assets/sounds/homm3-levelup.wav
 784bd1d8d2c8a1b41293730d6bcab9f6ec3602d2b8f326582220e3be0b0f92d6  assets/sounds/win-battle.mp3
 4002be441d8eeae421d1405f21e528ed1095796889f677e276347647c121ffec  assets/sounds/win-scenario.mp3
+e03a9539dfa40f63d37f71a8cef7820279fde67a61a05ec87731b9de8611c351  assets/sounds/Alarme-3x-atelier.wav
 EOF
 cargo metadata --locked --format-version 1 > /dev/null
 

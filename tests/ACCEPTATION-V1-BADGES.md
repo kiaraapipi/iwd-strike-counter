@@ -9,7 +9,7 @@
 
 - [ ] Les cinq jobs de la tête exacte sont verts : Linux stable avec le contrôle de format, Windows stable, Linux Rust 1.75, Windows Rust 1.75 et Fedora 45 release.
 - [ ] `cargo fmt --all -- --check`, `cargo test --all-targets --locked`, `cargo clippy --all-targets --locked -- -D warnings` et `cargo build --release --locked` réussissent avec Rust stable et Rust 1.75.0 selon les jobs applicables.
-- [ ] Les trois enveloppes audio Base64 sont décodées et leurs trois SHA-256 sont vérifiés. Trois sons de badges sont embarqués et les deux anciennes alarmes sont absentes. Le test `embedded_sounds_decode_to_nonempty_samples` vérifie aussi que chaque son embarqué produit des échantillons décodés, sans remplacer l’écoute interactive.
+- [ ] Les quatre enveloppes audio Base64 sont décodées et leurs quatre SHA-256 sont vérifiés. Trois sons de badges et `Alarme-3x-atelier.wav` sont embarqués, tandis que les deux anciennes alarmes sont absentes. Le test `embedded_sounds_decode_to_nonempty_samples` vérifie aussi que chaque fichier embarqué produit des échantillons décodés, sans remplacer l’écoute interactive.
 - [ ] Les sondes vérifient la présence du mode admin sur les branches éligibles et son absence sur `main` et `master`. Les tests unitaires vérifient aussi le refus de `master`, des branches invalides et du dossier de sauvegarde réel.
 - [ ] Le ZIP et son fichier `.zip.sha256` sont vérifiés. Le ZIP contient les notes 1.0, ce protocole, le protocole de la plateforme, les licences et son propre `SHA256SUMS.txt`.
 - [ ] La présence et le contenu des artefacts sont contrôlés dans la section **Artifacts** du run, pas déduits du seul job d’upload vert.
@@ -121,14 +121,20 @@ Deux passages complémentaires sont nécessaires : la saisie admin directe teste
 - [ ] Les dimensions à l’échelle 1 sont : Paramètres **360 × 614 px**, confirmation **360 × 752 px**, viewport Normal avec confirmation **488 × 1082 px**, viewport Compact avec confirmation **488 × 960 px**.
 - [ ] Les contrôles sont refaits à la mise à l’échelle DPI réellement configurée, sans recouvrement ni zone invisible.
 
-## E. Alarme du couvercle, en attente du nouveau fichier
+## E. Alarme du couvercle intégrée
 
-Cette tête ne contient volontairement **aucune alarme** : les deux anciens fichiers, leurs enveloppes Base64 et leurs boucles ont été supprimés.
+`Alarme-3x-atelier.wav` est le seul fichier d’alarme embarqué. Il contient déjà trois alarmes enchaînées et doit être écouté sur un périphérique réel, sous Linux puis sous Windows.
 
-- [ ] L’ouverture et la fermeture du couvercle restent silencieuses sur Linux et Windows, tandis que les trois sons de badges restent audibles selon le toggle.
-- [ ] L’absence des deux anciens assets est confirmée dans le paquet et dans le dépôt de `release/V1`.
-
-À réception du fichier unique, un protocole séparé vérifiera une **seule lecture** à l’ouverture par `open here`, sans boucle, avec interruption **uniquement** lorsque `open here` ferme le couvercle. Ni la fermeture des Paramètres ni un Reset réussi ne devront l’interrompre. Ces cases futures ne sont pas cochables sur la présente tête.
+- [ ] À l’ouverture par `open here`, le fichier complet est programmé en **une seule lecture**, sans boucle ni redémarrage tant que le couvercle reste ouvert.
+- [ ] Laisser le couvercle ouvert jusqu’à la fin du fichier ne provoque aucune répétition.
+- [ ] `open here` pendant la lecture arrête l’alarme et referme le couvercle ; une réouverture suivante lance une nouvelle lecture unique.
+- [ ] Ouvrir la confirmation Reset ne demande pas l’arrêt de l’alarme. Une valeur incorrecte ou un Reset échoué laisse le flux ouvert et ne demande pas non plus son arrêt.
+- [ ] Fermer les Options par la croix ou la roue arrête l’alarme et referme tout le flux Reset, couvercle et confirmation compris.
+- [ ] Un Reset réussi ferme automatiquement les Options et arrête l’alarme.
+- [ ] Annuler ou changer de mode, lorsqu’ils referment le flux Reset, arrête aussi l’alarme.
+- [ ] L’interrupteur des sons de palier ne déclenche ni n’arrête l’alarme ; les trois sons de badges restent audibles selon ce toggle.
+- [ ] L’absence des deux anciens assets et de leurs boucles est confirmée dans le paquet et dans le dépôt de `release/V1`.
+- [ ] Le comportement réel, y compris l’arrêt immédiat et la fin naturelle sans répétition, est consigné séparément pour Linux et Windows. Les tests unitaires ne cochent aucune de ces cases.
 
 ## F. Affichage des badges et Reset
 

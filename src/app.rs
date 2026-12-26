@@ -294,6 +294,20 @@ fn options_are_locked(
     reset_in_flight || total_edit_in_flight || (!confirming && reset_tray_animation > 0.001)
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum CoverAlarmTransition {
+    Play,
+    Stop,
+}
+
+fn cover_alarm_transition(was_open: bool, is_open: bool) -> Option<CoverAlarmTransition> {
+    match (was_open, is_open) {
+        (false, true) => Some(CoverAlarmTransition::Play),
+        (_, false) => Some(CoverAlarmTransition::Stop),
+        (true, true) => None,
+    }
+}
+
 struct TotalEditView<'a> {
     value: &'a mut String,
     error: Option<&'a str>,
@@ -415,8 +429,19 @@ impl ClickerApp {
         }
     }
 
+    fn set_cover_open(&mut self, open: bool) {
+        let transition = cover_alarm_transition(self.cover_open, open);
+        self.cover_open = open;
+        if let Some(CoverAlarmTransition::Play) = transition {
+            self.audio.play_cover_alarm();
+        } else if let Some(CoverAlarmTransition::Stop) = transition {
+            self.audio.stop_cover_alarm();
+        }
+    }
+
     fn clear_reset_flow(&mut self) {
-        self.cover_open = false;
+        // Toute fermeture du flux coupe l'alarme, même si le couvercle était déjà fermé.
+        self.set_cover_open(false);
         self.confirming = false;
         self.reset_in_flight = false;
         // Conserver la saisie pendant la rentrée du tiroir évite un clignotement.
@@ -424,6 +449,7 @@ impl ClickerApp {
     }
 
     fn close_options(&mut self) {
+        // Fermer Options referme tout le Reset et arrête donc aussi l'alarme.
         self.clear_reset_flow();
         self.show_options = false;
         if self.allow_total_edit {
@@ -540,6 +566,7 @@ impl ClickerApp {
                 self.sync_total_from_shared();
                 self.warning = warning;
                 self.status = None;
+                // Le Reset réussi ferme Options, ce qui arrête également l'alarme.
                 self.close_options();
             }
             Err(error) => {
@@ -715,7 +742,8 @@ impl ClickerApp {
             && !self.reset_in_flight
             && !self.total_edit_in_flight
         {
-            self.cover_open = !self.cover_open;
+            let open = !self.cover_open;
+            self.set_cover_open(open);
         }
         if actions.request_reset && !self.total_edit_in_flight {
             self.enter_confirmation();
@@ -4113,6 +4141,23 @@ mod tests {
         assert_eq!(outcome.total, 505);
         assert!(!confirmation_matches("504", outcome.total));
         assert!(confirmation_matches("505", outcome.total));
+    }
+
+    #[test]
+    fn cover_alarm_starts_on_opening_and_stops_on_every_close() {
+        assert_eq!(
+            cover_alarm_transition(false, true),
+            Some(CoverAlarmTransition::Play)
+        );
+        assert_eq!(cover_alarm_transition(true, true), None);
+        assert_eq!(
+            cover_alarm_transition(true, false),
+            Some(CoverAlarmTransition::Stop)
+        );
+        assert_eq!(
+            cover_alarm_transition(false, false),
+            Some(CoverAlarmTransition::Stop)
+        );
     }
 
     #[test]
