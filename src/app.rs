@@ -279,9 +279,7 @@ fn options_are_locked(
     total_edit_in_flight: bool,
     reset_tray_animation: f32,
 ) -> bool {
-    reset_in_flight
-        || total_edit_in_flight
-        || (!confirming && reset_tray_animation > 0.001)
+    reset_in_flight || total_edit_in_flight || (!confirming && reset_tray_animation > 0.001)
 }
 
 struct TotalEditView<'a> {
