@@ -1,9 +1,22 @@
 # Acceptation Linux de iWD Strike Counter v0.3 et candidate V1
 
-**Candidate `release/V1` :** [ACCEPTATION-V1-BADGES.md](ACCEPTATION-V1-BADGES.md) prévaut pour les badges, le mode admin, le comptage continu, le Reset, la nouvelle alarme, les dimensions étendues et le déplacement Normal. Les anciens cycles de dix visuels conservés plus bas décrivent uniquement la base historique v0.3.
+**Candidate `release/V1` :** [ACCEPTATION-V1-BADGES.md](ACCEPTATION-V1-BADGES.md) prévaut pour les badges, le mode admin, le comptage continu, le Reset, l’absence temporaire d’alarme, les dimensions étendues et le déplacement Normal. Les anciens cycles de dix visuels conservés plus bas décrivent uniquement la base historique v0.3.
 
 **Machine cible :** Bazzite, KDE Plasma, portable ASUS ROG/TUF ou PC de bureau disponible.  
 **Backend prioritaire :** X11/XWayland. Wayland natif fait l’objet de contrôles séparés, sans reprendre les garanties de X11.  
+
+Si le total ne bouge plus, lancer l’application depuis un terminal et relever la sortie suivante **sans modifier les permissions** :
+
+```bash
+for e in /dev/input/event*; do
+  printf '\n%s: ' "$e"
+  cat "/sys/class/input/$(basename "$e")/device/name"
+  udevadm info -q property -n "$e" | grep -E '^(ID_INPUT_MOUSE|ID_INPUT_KEYBOARD|ID_VENDOR_ID|ID_MODEL_ID)='
+  ls -l "$e"
+done
+```
+
+Joindre aussi les lignes `capture`/`evdev` du terminal. Cette collecte ne confirme pas à elle seule la cause du blocage.
 **Statut :** protocole à exécuter. Aucune case n’est cochée dans l’environnement de rédaction.  
 **Règle :** une compilation ou un test unitaire ne coche pas un contrôle visuel, matériel ou interactif.
 
@@ -34,7 +47,7 @@ bash scripts/build-bazzite.sh
 - [ ] Le mode Compact fermé mesure **250 × 80 px de zone utile** et **378 × 208 px de viewport native** à l’échelle 1.
 - [ ] Les paramètres mesurent **360 × 614 px de zone utile**, dans la même viewport native et au-dessus du compteur.
 - [ ] Une marge transparente de **64 px par côté** entoure les zones utiles. L’ensemble Normal ouvert mesure **360 × 816 px utile / 488 × 944 px natif** et l’ensemble Compact ouvert **360 × 694 px utile / 488 × 822 px natif**.
-- [ ] Pendant la confirmation du Reset, les Paramètres s’étendent à **360 × 854 px**. Les viewports atteignent **488 × 1184 px** en Normal et **488 × 1062 px** en Compact.
+- [ ] Pendant la confirmation du Reset, les Paramètres s’étendent à **360 × 752 px**. Les viewports atteignent **488 × 1082 px** en Normal et **488 × 960 px** en Compact.
 - [ ] En Compact ouvert, le compteur conserve sa position et le panneau déborde de **55 px** de chaque côté dans la zone utile, hors marges transparentes.
 - [ ] Les ombres externes ne sont pas clippées par la viewport et les marges restent transparentes, sans rectangle noir ou blanc résiduel.
 - [ ] Seule la roue dentée ouvre les paramètres. Aucun bouton `OPTIONS` additionnel n’apparaît.
@@ -96,7 +109,7 @@ Pour éviter des milliers de clics manuels, utiliser un jeu de données de test 
 
 - [ ] Le couvercle fermé empêche l’accès au bouton Reset.
 - [ ] Deux charnières apparentes sont positionnées au-dessus du couvercle et leurs vis sont visibles.
-- [ ] Le bouton **open here** mesure **104 × 32 px**, reste relié au couvercle et commande son ouverture et sa fermeture. Pendant la confirmation, il reste entièrement visible au-dessus du tiroir, qui commence à **y = 614 px**.
+- [ ] Le bouton **open here** mesure **104 × 32 px**, reste relié au couvercle et commande son ouverture et sa fermeture. Pendant la confirmation, il reste entièrement visible au-dessus du tiroir, qui commence à **y = 512 px**.
 - [ ] L’ouverture est une véritable rotation autour de l’axe des charnières, de **0 à 105°**, avec perspective **900**, épaisseur visible et durée **700 ms**.
 - [ ] La courbe `cubic-bezier(.2,.8,.2,1)` et le flou candidat de **3 px** sont comparés visuellement à la maquette.
 - [ ] Le couvercle et la confirmation restent dans le panneau opaque. Le flou est comparé à la maquette en vérifiant que le callback copie le framebuffer de l’application après le contenu sous-jacent et avant le verre ou le formulaire. Toute nécessité de capturer le bureau doit être démontrée par un écart, sans ajout aveugle de capture desktop.
@@ -109,7 +122,7 @@ Pour éviter des milliers de clics manuels, utiliser un jeu de données de test 
 - [ ] Annuler conserve le total et ferme le flux de Reset sans interrompre la capture.
 - [ ] La croix et la roue ferment les Paramètres pendant la confirmation, hors écriture effective en cours.
 - [ ] Confirmer remet le total à zéro, revient au premier badge et ferme les Options.
-- [ ] La nouvelle alarme joue au maximum trois lectures séquentielles, s’arrête après la troisième et est interrompue si le couvercle ou les Paramètres se ferment.
+- [ ] Aucune ancienne alarme n’est embarquée : le couvercle reste silencieux sur cette tête en attendant le nouveau fichier unique, qui fera l’objet d’un protocole séparé.
 - [ ] Le test automatique vérifie la nouvelle époque, la nouvelle clé et la suppression de l’ancienne clé.
 - [ ] Une ancienne sauvegarde ne peut plus être rechargée après suppression de sa clé.
 

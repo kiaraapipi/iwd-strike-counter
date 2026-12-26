@@ -2,7 +2,10 @@ use crate::{
     audio::SoundBoard,
     badges::BadgeTextures,
     capture::CaptureHandle,
-    core::{badge_for_total, badge_index_for_total, Badge, BadgeRarity, SharedState, BADGES},
+    core::{
+        badge_for_total, badge_index_for_total, highest_badge_crossed, Badge, BadgeRarity,
+        SharedState, BADGES,
+    },
     fonts::font,
     message::{AppEvent, SaveCommand},
     rendering::{self, GlassRenderer},
@@ -22,7 +25,7 @@ use std::time::Duration;
 pub const NORMAL_SIZE: Vec2 = Vec2::new(360.0, 202.0);
 pub const COMPACT_SIZE: Vec2 = Vec2::new(250.0, 80.0);
 pub const SETTINGS_SIZE: Vec2 = Vec2::new(360.0, 614.0);
-pub const SETTINGS_CONFIRM_SIZE: Vec2 = Vec2::new(360.0, 854.0);
+pub const SETTINGS_CONFIRM_SIZE: Vec2 = Vec2::new(360.0, 752.0);
 // La maquette déborde au maximum de 42 px latéralement, 56 px vers le haut
 // et 60 px vers le bas. Une marge uniforme de 64 px couvre ces trois cas.
 pub const SHADOW_MARGIN: f32 = 64.0;
@@ -229,6 +232,15 @@ fn badge_animation_key(total: u64) -> usize {
     badge_index_for_total(total).map_or(0, |index| index + 1)
 }
 
+fn badge_floor_for_total(total: u64) -> u64 {
+    badge_index_for_total(total).map_or(0, |index| BADGES[index].threshold)
+}
+
+fn badge_sound_for_transition(previous_total: u64, total: u64, sound_floor: u64) -> Option<usize> {
+    highest_badge_crossed(previous_total, total)
+        .filter(|index| BADGES[*index].threshold > sound_floor)
+}
+
 #[derive(Clone, Copy)]
 struct MainView<'a> {
     total: u64,
@@ -301,6 +313,8 @@ pub struct ClickerApp {
     badge_started_at: Option<f64>,
     badge_textures: BadgeTextures,
     audio: SoundBoard,
+    sound_floor: u64,
+    sound_epoch: u128,
     capture_error: Option<String>,
     confirming: bool,
     reset_in_flight: bool,
@@ -342,7 +356,10 @@ impl ClickerApp {
         allow_total_edit: bool,
     ) -> Self {
         let command_tx = saver.sender();
-        let total = lock_shared(&shared).counter.total();
+        let (total, epoch) = {
+            let state = lock_shared(&shared);
+            (state.counter.total(), state.epoch)
+        };
         let active_badge = badge_animation_key(total);
         let capture_error = capture.as_ref().and_then(|capture| {
             let status = capture.status();
@@ -368,6 +385,8 @@ impl ClickerApp {
             badge_started_at: None,
             badge_textures,
             audio: SoundBoard::new(),
+            sound_floor: badge_floor_for_total(total),
+            sound_epoch: epoch,
             capture_error,
             confirming: false,
             reset_in_flight: false,
@@ -397,7 +416,6 @@ impl ClickerApp {
     }
 
     fn clear_reset_flow(&mut self) {
-        self.audio.stop_alarm();
         self.cover_open = false;
         self.confirming = false;
         self.reset_in_flight = false;
@@ -491,56 +509,79 @@ impl ClickerApp {
     }
 
     fn sync_total_from_shared(&mut self) {
-        let total = lock_shared(&self.shared).counter.total();
+        let (total, epoch) = {
+            let state = lock_shared(&self.shared);
+            (state.counter.total(), state.epoch)
+        };
+        if epoch != self.sound_epoch {
+            // Un Reset change d'époque : ne jamais rejouer les badges de
+            // l'ancienne époque, même si un ancien événement arrive en retard.
+            self.sound_epoch = epoch;
+            self.sound_floor = badge_floor_for_total(total);
+        } else if total < self.total {
+            // Une diminution admin réarme les paliers au niveau réellement visible.
+            self.sound_floor = badge_floor_for_total(total);
+        } else if let Some(index) =
+            badge_sound_for_transition(self.total, total, self.sound_floor)
+        {
+            // Une seule transition sonore par rafraîchissement : si plusieurs
+            // paliers sont sautés, seul le plus haut est joué.
+            let badge = &BADGES[index];
+            self.audio.play_tier(badge.rarity);
+            self.sound_floor = badge.threshold;
+        }
         self.total = total;
         self.badge_key = badge_animation_key(total);
     }
 
+    fn handle_reset_finished(&mut self, result: Result<Option<String>, String>) {
+        self.reset_in_flight = false;
+        match result {
+            Ok(warning) => {
+                self.sync_total_from_shared();
+                self.warning = warning;
+                self.status = None;
+                self.close_options();
+            }
+            Err(error) => {
+                self.confirmation_error = Some(format!("Reset impossible : {error}"));
+            }
+        }
+    }
+
+    fn handle_total_set_finished(&mut self, result: Result<(), String>) {
+        self.total_edit_in_flight = false;
+        match result {
+            Ok(()) => {
+                // Lire le total vivant après l'écriture, pas une ancienne valeur
+                // transportée par l'événement : le clic Appliquer peut avoir
+                // déjà incrémenté le compteur entre-temps.
+                self.sync_total_from_shared();
+                self.total_edit_value = self.total.to_string();
+                self.total_edit_error = None;
+                self.total_edit_notice =
+                    Some("Total appliqué et sauvegardé dans le dossier de test.".into());
+                self.status = None;
+            }
+            Err(error) => {
+                self.total_edit_error = Some(format!("Sauvegarde impossible : {error}"));
+                self.total_edit_notice = None;
+            }
+        }
+    }
+
     fn handle_event(&mut self, event: AppEvent) {
         match event {
-            AppEvent::ClickRecorded { epoch, outcome } => {
-                let current_epoch = lock_shared(&self.shared).epoch;
-                if current_epoch == epoch {
-                    if let Some(index) = outcome.unlocked_badge {
-                        self.audio.play_tier(BADGES[index].rarity);
-                    }
-                }
+            AppEvent::ClickRecorded { .. } => {
+                // L'événement réveille l'IHM ; la transition sonore est calculée
+                // depuis l'état partagé pour éviter les courses avec le saver.
+                self.sync_total_from_shared();
             }
             AppEvent::CounterFailed(error) => self.status = Some(error),
             AppEvent::CaptureStopped(error) => self.capture_error = Some(error),
             AppEvent::SaveFailed(error) => self.status = Some(error),
-            AppEvent::ResetFinished(result) => {
-                self.reset_in_flight = false;
-                match result {
-                    Ok(warning) => {
-                        self.sync_total_from_shared();
-                        self.warning = warning;
-                        self.status = None;
-                        // close_options() interrompt l'alarme dès que le Reset est terminé.
-                        self.close_options();
-                    }
-                    Err(error) => {
-                        self.confirmation_error = Some(format!("Reset impossible : {error}"));
-                    }
-                }
-            }
-            AppEvent::TotalSetFinished(result) => {
-                self.total_edit_in_flight = false;
-                match result {
-                    Ok(()) => {
-                        self.sync_total_from_shared();
-                        self.total_edit_value = self.total.to_string();
-                        self.total_edit_error = None;
-                        self.total_edit_notice =
-                            Some("Total appliqué et sauvegardé dans le dossier de test.".into());
-                        self.status = None;
-                    }
-                    Err(error) => {
-                        self.total_edit_error = Some(format!("Sauvegarde impossible : {error}"));
-                        self.total_edit_notice = None;
-                    }
-                }
-            }
+            AppEvent::ResetFinished(result) => self.handle_reset_finished(result),
+            AppEvent::TotalSetFinished(result) => self.handle_total_set_finished(result),
         }
     }
 
@@ -669,11 +710,6 @@ impl ClickerApp {
             && !self.total_edit_in_flight
         {
             self.cover_open = !self.cover_open;
-            if self.cover_open {
-                self.audio.start_alarm();
-            } else {
-                self.audio.stop_alarm();
-            }
         }
         if actions.request_reset && !self.total_edit_in_flight {
             self.enter_confirmation();
@@ -1732,6 +1768,7 @@ fn show_settings_ui(
         body_x,
         body_width,
         stage_y,
+        panel_rect.top() + SETTINGS_CONFIRM_SIZE.y - RESET_TRAY_HEIGHT,
         view,
         renderer,
         &mut actions,
@@ -1960,6 +1997,7 @@ fn show_reset_assembly(
     body_x: f32,
     body_width: f32,
     stage_y: f32,
+    tray_top: f32,
     view: SettingsView,
     renderer: &Arc<Mutex<GlassRenderer>>,
     actions: &mut InterfaceActions,
@@ -2132,6 +2170,8 @@ fn show_reset_assembly(
         ),
         OPEN_HERE_SIZE,
     );
+    // Le tiroir, y compris pendant son animation, ne doit pas recouvrir ce bouton.
+    debug_assert!(button_rect.bottom() <= tray_top);
     let button_sense = if view.cover_locked() {
         Sense::hover()
     } else {
@@ -3805,7 +3845,7 @@ mod tests {
         assert_eq!(NORMAL_SIZE, Vec2::new(360.0, 202.0));
         assert_eq!(COMPACT_SIZE, Vec2::new(250.0, 80.0));
         assert_eq!(SETTINGS_SIZE, Vec2::new(360.0, 614.0));
-        assert_eq!(SETTINGS_CONFIRM_SIZE, Vec2::new(360.0, 854.0));
+        assert_eq!(SETTINGS_CONFIRM_SIZE, Vec2::new(360.0, 752.0));
         assert_eq!(RESET_TRAY_HEIGHT, 240.0);
         assert_eq!(RESET_MAX_DIGITS, 20);
         assert_eq!(SHADOW_MARGIN, 64.0);
@@ -3816,12 +3856,12 @@ mod tests {
             Vec2::new(488.0, 944.0)
         );
         assert_eq!(
-            with_shadow_margins(Vec2::new(360.0, 1056.0)),
-            Vec2::new(488.0, 1184.0)
+            with_shadow_margins(Vec2::new(360.0, 954.0)),
+            Vec2::new(488.0, 1082.0)
         );
         assert_eq!(
-            with_shadow_margins(Vec2::new(360.0, 934.0)),
-            Vec2::new(488.0, 1062.0)
+            with_shadow_margins(Vec2::new(360.0, 832.0)),
+            Vec2::new(488.0, 960.0)
         );
         assert_eq!(GEAR_SIZE, 38.0);
         assert_eq!(OPEN_HERE_SIZE, Vec2::new(104.0, 32.0));
@@ -3893,8 +3933,8 @@ mod tests {
     #[test]
     fn reset_layout_extends_the_panel_without_moving_the_counter() {
         for (mode_animation, expected_viewport) in [
-            (1.0, Vec2::new(488.0, 1184.0)),
-            (0.0, Vec2::new(488.0, 1062.0)),
+            (1.0, Vec2::new(488.0, 1082.0)),
+            (0.0, Vec2::new(488.0, 960.0)),
         ] {
             let opened = Layout::compute(mode_animation, true);
             let confirming = Layout::compute_with_reset(mode_animation, true, 1.0);
@@ -3985,29 +4025,31 @@ mod tests {
             let visible = layout.tray.intersect(layout.viewport);
             if visible.is_positive() {
                 assert!(
-                    visible.top() >= SETTINGS_SIZE.y - 0.001,
-                    "le tiroir recouvre les anciens contrôles à animation={animation}"
+                    visible.top() >= SETTINGS_CONFIRM_SIZE.y - RESET_TRAY_HEIGHT - 0.001,
+                    "le tiroir approche trop de open here à animation={animation}"
                 );
             }
         }
 
         let panel = Rect::from_min_size(Pos2::ZERO, SETTINGS_CONFIRM_SIZE);
         let layout = reset_tray_layout(panel, 1.0);
-        // Les 614 px des Paramètres d'origine restent au-dessus du tiroir :
-        // open here, la croix et la roue ne sont plus recouverts.
-        assert_eq!(layout.viewport.min.y, SETTINGS_SIZE.y);
-        assert_eq!(layout.tray.top(), SETTINGS_SIZE.y);
-        assert_eq!(layout.viewport.min, Pos2::new(0.0, 614.0));
+        // Le tiroir remonte de 102 px sans recouvrir open here, la croix ou la roue.
+        assert_eq!(
+            layout.viewport.min.y,
+            SETTINGS_CONFIRM_SIZE.y - RESET_TRAY_HEIGHT
+        );
+        assert_eq!(layout.tray.top(), SETTINGS_CONFIRM_SIZE.y - RESET_TRAY_HEIGHT);
+        assert_eq!(layout.viewport.min, Pos2::new(0.0, 512.0));
         assert_eq!(layout.viewport.size(), Vec2::new(360.0, 240.0));
-        assert_eq!(layout.tray.min, Pos2::new(19.0, 614.0));
+        assert_eq!(layout.tray.min, Pos2::new(19.0, 512.0));
         assert_eq!(layout.tray.size(), Vec2::new(322.0, 240.0));
-        assert_eq!(layout.message.min, Pos2::new(27.0, 621.0));
+        assert_eq!(layout.message.min, Pos2::new(27.0, 519.0));
         assert_eq!(layout.message.size(), Vec2::new(306.0, 13.0));
-        assert_eq!(layout.display.min, Pos2::new(27.0, 637.0));
+        assert_eq!(layout.display.min, Pos2::new(27.0, 535.0));
         assert_eq!(layout.display.size(), Vec2::new(306.0, 45.0));
-        assert_eq!(layout.keypad.min, Pos2::new(27.0, 689.0));
+        assert_eq!(layout.keypad.min, Pos2::new(27.0, 587.0));
         assert_eq!(layout.keypad.size(), Vec2::new(206.0, 154.0));
-        assert_eq!(layout.confirm.min, Pos2::new(243.0, 689.0));
+        assert_eq!(layout.confirm.min, Pos2::new(243.0, 587.0));
         assert_eq!(layout.confirm.size(), Vec2::new(90.0, 154.0));
         for index in 0..11 {
             let key = reset_key_rect(&layout, index);
@@ -4139,6 +4181,27 @@ mod tests {
                 assert!((radius - 7.0).abs() < 0.001 || (radius - 10.0).abs() < 0.001);
             }
         }
+    }
+
+    #[test]
+    fn badge_sound_transition_handles_jumps_and_replays() {
+        assert_eq!(badge_sound_for_transition(0, 499, 0), None);
+        assert_eq!(badge_sound_for_transition(0, 500, 0), Some(0));
+        assert_eq!(badge_sound_for_transition(0, 1_000, 0), Some(1));
+        assert_eq!(badge_sound_for_transition(0, 50_000, 0), Some(11));
+        assert_eq!(badge_sound_for_transition(0, 1_000, 1_000), None);
+        assert_eq!(badge_sound_for_transition(1_000, 500, 1_000), None);
+        assert_eq!(badge_sound_for_transition(500, 500, 0), None);
+    }
+
+    #[test]
+    fn badge_sound_floor_tracks_the_highest_available_badge() {
+        assert_eq!(badge_floor_for_total(0), 0);
+        assert_eq!(badge_floor_for_total(499), 0);
+        assert_eq!(badge_floor_for_total(500), 500);
+        assert_eq!(badge_floor_for_total(999), 500);
+        assert_eq!(badge_floor_for_total(1_000), 1_000);
+        assert_eq!(badge_floor_for_total(u64::MAX), 2_000_000);
     }
 
     #[test]

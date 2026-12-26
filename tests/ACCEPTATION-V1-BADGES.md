@@ -9,7 +9,7 @@
 
 - [ ] Les cinq jobs de la tête exacte sont verts : Linux stable avec le contrôle de format, Windows stable, Linux Rust 1.75, Windows Rust 1.75 et Fedora 45 release.
 - [ ] `cargo fmt --all -- --check`, `cargo test --all-targets --locked`, `cargo clippy --all-targets --locked -- -D warnings` et `cargo build --release --locked` réussissent avec Rust stable et Rust 1.75.0 selon les jobs applicables.
-- [ ] Les cinq enveloppes audio Base64 sont décodées et leurs cinq SHA-256 sont vérifiés. Quatre sons sont embarqués ; l’ancienne alarme reste seulement archivée. Le test `embedded_sounds_decode_to_nonempty_samples` vérifie aussi que chaque son embarqué produit des échantillons décodés, sans remplacer l’écoute interactive.
+- [ ] Les trois enveloppes audio Base64 sont décodées et leurs trois SHA-256 sont vérifiés. Trois sons de badges sont embarqués et les deux anciennes alarmes sont absentes. Le test `embedded_sounds_decode_to_nonempty_samples` vérifie aussi que chaque son embarqué produit des échantillons décodés, sans remplacer l’écoute interactive.
 - [ ] Les sondes vérifient la présence du mode admin sur les branches éligibles et son absence sur `main` et `master`. Les tests unitaires vérifient aussi le refus de `master`, des branches invalides et du dossier de sauvegarde réel.
 - [ ] Le ZIP et son fichier `.zip.sha256` sont vérifiés. Le ZIP contient les notes 1.0, ce protocole, le protocole de la plateforme, les licences et son propre `SHA256SUMS.txt`.
 - [ ] La présence et le contenu des artefacts sont contrôlés dans la section **Artifacts** du run, pas déduits du seul job d’upload vert.
@@ -31,7 +31,7 @@ Pour une PR, la branche source fait foi. Un binaire construit avant l’élargis
 ### Linux/Bazzite
 
 ```bash
-TEST_DIR="$(mktemp -d /tmp/iwd-v1-admin.XXXXXX)"
+TEST_DIR="$(mktemp -d /tmp/iwd-badges-admin.XXXXXX)"
 ./iwd-clicker-counter \
   --window-backend x11 \
   --data-dir "$TEST_DIR" \
@@ -43,7 +43,7 @@ Retirer `--window-backend x11` pour tester le choix automatique, ou remplacer `x
 ### Windows
 
 ```powershell
-$TEST_DIR = Join-Path $env:TEMP ("iwd-v1-admin-" + [guid]::NewGuid().ToString("N"))
+$TEST_DIR = Join-Path $env:TEMP ("iwd-badges-admin-" + [guid]::NewGuid().ToString("N"))
 New-Item -ItemType Directory -Path $TEST_DIR | Out-Null
 .\iwd-clicker-counter.exe --data-dir $TEST_DIR --allow-total-edit
 ```
@@ -56,7 +56,16 @@ New-Item -ItemType Directory -Path $TEST_DIR | Out-Null
 
 ## C. Procédure exacte pour tester chaque seuil
 
-Dans la version préparée, **la capture reste active partout**. Les clics sur le champ, Appliquer, la roue, la croix, le clavier du Reset ou la fermeture comptent donc aussi. Pour éviter toute ambiguïté, utiliser **Entrée**, puis un seul clic dans la zone d’affichage basse :
+Deux passages complémentaires sont nécessaires : la saisie admin directe teste la chaîne audio sans dépendre de la capture, puis le clic natif teste la capture et le son au franchissement réel.
+
+### Passage A : saisie admin directe
+
+1. Ouvrir les Options et placer le focus dans le champ **Mode test**. Les clics peuvent modifier le total courant, mais la saisie suivante le remplacera.
+2. Si le total courant est supérieur ou égal au seuil N de la ligne, saisir d’abord **0**, appuyer sur **Entrée** et attendre le message de succès. Conserver le focus dans le champ.
+3. Saisir **N**, la valeur de la colonne **Clic de validation** du tableau, puis appuyer sur **Entrée**, sans cliquer sur Appliquer.
+4. Vérifier que le total affiché est **N**, que le badge attendu apparaît avec son animation et que le son de sa rareté joue **une fois** lors de la transition, au plus tard avec le message de succès. Si plusieurs paliers ont été sautés depuis le total précédent, seul le son du plus haut palier franchi est attendu.
+
+### Passage B : capture native et clic de validation
 
 1. Ouvrir les Options et cliquer dans le champ **Mode test**. Ces clics peuvent modifier le total courant, mais la saisie suivante le remplacera.
 2. Saisir **N − 1**, où N est le seuil de la ligne à tester.
@@ -64,7 +73,7 @@ Dans la version préparée, **la capture reste active partout**. Les clics sur l
 4. Sans fermer les Options et sans aucun autre clic, cliquer **exactement une fois** dans la zone d’affichage basse du compteur principal.
 5. Vérifier que le total affiché est **N**, que le badge attendu apparaît avec son animation et que le son de sa rareté joue une fois. Avant ce clic, contrôler que le total est bien **N − 1** ; sinon, ne pas cocher la ligne et consigner l’écart de comptage.
 
-| Rang | Total à saisir | Clic de validation | Badge et son attendus |
+| Rang | Total à saisir pour le clic | Clic de validation / total admin direct N | Badge et son attendus |
 |---|---:|---:|---|
 | 01 | 499 | 500 | Pince de désamorçage, Classique |
 | 02 | 999 | 1 000 | Mitaines, Classique |
@@ -86,9 +95,11 @@ Dans la version préparée, **la capture reste active partout**. Les clics sur l
 | 18 | 999 999 | 1 000 000 | Nyarace, Ultra Collector |
 | 19 | 1 999 999 | 2 000 000 | iWD Transcendance, Ultime |
 
-- [ ] Chaque ligne est exécutée sans clic parasite entre le message de succès et le clic de validation.
+- [ ] Le passage A est exécuté pour chaque ligne et produit exactement un son admin direct, sans dépendre d’un clic natif.
+- [ ] Le passage B est exécuté sans clic parasite entre le message de succès et le clic de validation. Si le total ne bouge pas, ne pas cocher la ligne : relever le diagnostic evdev Linux ou le journal du hook Windows avant de conclure à un problème audio.
+- [ ] Une saisie admin qui saute plusieurs paliers ne joue que le son du plus haut ; une diminution ou un total identique ne joue aucun son.
+- [ ] Après une diminution admin, le prochain clic natif qui franchit un palier peut à nouveau jouer son son.
 - [ ] Le badge précédent est visible avant le seuil et le nouveau reste affiché après, sans cycle ni retour au premier.
-- [ ] Appliquer directement **N** affiche le badge et son animation, mais ne joue pas le son de franchissement : ce son est déclenché par le clic natif qui fait passer le total de **N − 1 à N**.
 - [ ] Les sons sont `homm3-levelup.wav` pour Classique, `win-battle.mp3` pour Ultra Collector et `win-scenario.mp3` pour Ultime.
 - [ ] Les noms de fichiers historiques des rangs 18 et 19 sont conservés, sans utiliser leurs anciens nombres comme seuils logiques.
 - [ ] Après avoir noté le total effectivement affiché, fermer avec **Alt+F4** pour éviter un clic de souris, puis relancer avec le même `TEST_DIR` : le total et le badge persistent.
@@ -97,7 +108,7 @@ Dans la version préparée, **la capture reste active partout**. Les clics sur l
 
 ## D. Correctifs IHM et comptage à tester
 
-- [ ] Pendant la confirmation du Reset, le tiroir mécanique commence sous les **614 px** des Paramètres d’origine. `open here` reste entièrement visible et cliquable.
+- [ ] Pendant la confirmation du Reset, le tiroir mécanique commence à **y = 512 px**, soit **102 px plus haut**. Le grand vide est réduit et `open here` reste entièrement visible et cliquable.
 - [ ] La croix des Paramètres ferme le panneau pendant la confirmation.
 - [ ] La roue dentée principale ferme aussi les Paramètres pendant la confirmation.
 - [ ] `open here` annule toujours la confirmation et referme le couvercle.
@@ -107,20 +118,17 @@ Dans la version préparée, **la capture reste active partout**. Les clics sur l
 - [ ] En Normal, avec et sans badge, presque toute la bande haute est prenable pour déplacer la fenêtre. Seules la roue et sa petite marge sont exclues.
 - [ ] Une ligne discrète sépare cette bande de la zone basse. La zone basse ne lance aucun glissement et ne contient aucune commande de clic.
 - [ ] Le Compact conserve sa zone de **250 × 80 px** et son comportement antérieur.
-- [ ] Les dimensions à l’échelle 1 sont : Paramètres **360 × 614 px**, confirmation **360 × 854 px**, viewport Normal avec confirmation **488 × 1184 px**, viewport Compact avec confirmation **488 × 1062 px**.
+- [ ] Les dimensions à l’échelle 1 sont : Paramètres **360 × 614 px**, confirmation **360 × 752 px**, viewport Normal avec confirmation **488 × 1082 px**, viewport Compact avec confirmation **488 × 960 px**.
 - [ ] Les contrôles sont refaits à la mise à l’échelle DPI réellement configurée, sans recouvrement ni zone invisible.
 
-## E. Nouvelle alarme du couvercle
+## E. Alarme du couvercle, en attente du nouveau fichier
 
-- [ ] Le son entendu est bien le nouveau `reset-cover-alarm.mp3`, pas `softer-danger-alarm.mp3`.
-- [ ] Son empreinte attendue est `71c1a1a023da949bfdd24c27450ba14409e5c72ea1dd9e8cd30560b846574621`.
-- [ ] L’ouverture du couvercle lance **trois lectures séquentielles maximum**, sans chevauchement.
-- [ ] Après la troisième lecture, l’alarme s’arrête même si le Reset n’est pas terminé.
-- [ ] Refermer le couvercle interrompt immédiatement la lecture en cours et les boucles restantes.
-- [ ] Fermer les Paramètres interrompt aussi l’alarme.
-- [ ] Après un Reset réussi, la lecture en cours et les boucles restantes s’interrompent immédiatement.
-- [ ] Le toggle **« Activer les sons de passage de palier »** ne coupe pas cette alarme et reste indépendant, valable pour la session.
-- [ ] Le test est fait à l’oreille sur Linux et Windows. Le décodage MP3 et les tests unitaires ne suffisent pas à cocher ces cases.
+Cette tête ne contient volontairement **aucune alarme** : les deux anciens fichiers, leurs enveloppes Base64 et leurs boucles ont été supprimés.
+
+- [ ] L’ouverture et la fermeture du couvercle restent silencieuses sur Linux et Windows, tandis que les trois sons de badges restent audibles selon le toggle.
+- [ ] L’absence des deux anciens assets est confirmée dans le paquet et dans le dépôt de `release/V1`.
+
+À réception du fichier unique, un protocole séparé vérifiera une **seule lecture** à l’ouverture par `open here`, sans boucle, avec interruption **uniquement** lorsque `open here` ferme le couvercle. Ni la fermeture des Paramètres ni un Reset réussi ne devront l’interrompre. Ces cases futures ne sont pas cochables sur la présente tête.
 
 ## F. Affichage des badges et Reset
 

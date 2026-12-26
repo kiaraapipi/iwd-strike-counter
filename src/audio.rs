@@ -5,14 +5,11 @@ use std::io::Cursor;
 const CLASSIC_SOUND: &[u8] = include_bytes!("../assets/sounds/homm3-levelup.wav");
 const ULTRA_COLLECTOR_SOUND: &[u8] = include_bytes!("../assets/sounds/win-battle.mp3");
 const ULTIMATE_SOUND: &[u8] = include_bytes!("../assets/sounds/win-scenario.mp3");
-const ALARM_SOUND: &[u8] = include_bytes!("../assets/sounds/reset-cover-alarm.mp3");
-const ALARM_LOOP_COUNT: usize = 3;
 
 pub struct SoundBoard {
     handle: Option<OutputStreamHandle>,
     tier_enabled: bool,
     tier_sinks: Vec<Sink>,
-    alarm: Option<Sink>,
     // Garder le flux après les sinks : ceux-ci sont ainsi arrêtés avant lui.
     _stream: Option<OutputStream>,
 }
@@ -24,7 +21,6 @@ impl SoundBoard {
                 handle: Some(handle),
                 tier_enabled: true,
                 tier_sinks: Vec::new(),
-                alarm: None,
                 _stream: Some(stream),
             },
             Err(error) => {
@@ -39,7 +35,6 @@ impl SoundBoard {
             handle: None,
             tier_enabled: true,
             tier_sinks: Vec::new(),
-            alarm: None,
             _stream: None,
         }
     }
@@ -61,20 +56,8 @@ impl SoundBoard {
         }
         self.tier_sinks.retain(|sink| !sink.empty());
         let (label, bytes) = tier_sound(rarity);
-        if let Some(sink) = self.play(bytes, label, 1) {
+        if let Some(sink) = self.play(bytes, label) {
             self.tier_sinks.push(sink);
-        }
-    }
-
-    pub fn start_alarm(&mut self) {
-        self.stop_alarm();
-        let sink = self.play(ALARM_SOUND, "alarme du Reset", ALARM_LOOP_COUNT);
-        self.alarm = sink;
-    }
-
-    pub fn stop_alarm(&mut self) {
-        if let Some(sink) = self.alarm.take() {
-            sink.stop();
         }
     }
 
@@ -84,7 +67,7 @@ impl SoundBoard {
         }
     }
 
-    fn play(&self, bytes: &'static [u8], label: &str, repetitions: usize) -> Option<Sink> {
+    fn play(&self, bytes: &'static [u8], label: &str) -> Option<Sink> {
         let handle = self.handle.as_ref()?;
         let sink = match Sink::try_new(handle) {
             Ok(sink) => sink,
@@ -93,18 +76,15 @@ impl SoundBoard {
                 return None;
             }
         };
-        // Chaque décodage est ajouté à la file du même Sink : les répétitions
-        // sont séquentielles, sans chevauchement ni nouveau départ après Reset.
-        for _ in 0..repetitions {
-            match Decoder::new(Cursor::new(bytes)) {
-                Ok(decoder) => sink.append(decoder),
-                Err(error) => {
-                    eprintln!("Impossible de décoder {label} : {error}");
-                    sink.stop();
-                    return None;
-                }
+        let decoder = match Decoder::new(Cursor::new(bytes)) {
+            Ok(decoder) => decoder,
+            Err(error) => {
+                eprintln!("Impossible de décoder {label} : {error}");
+                sink.stop();
+                return None;
             }
-        }
+        };
+        sink.append(decoder);
         Some(sink)
     }
 }
@@ -143,15 +123,9 @@ mod tests {
 
     #[test]
     fn embedded_mp3s_have_a_valid_header() {
-        for bytes in [ULTRA_COLLECTOR_SOUND, ULTIMATE_SOUND, ALARM_SOUND] {
+        for bytes in [ULTRA_COLLECTOR_SOUND, ULTIMATE_SOUND] {
             assert!(looks_like_mp3(bytes));
         }
-    }
-
-    #[test]
-    fn alarm_is_limited_to_three_plays() {
-        assert_eq!(ALARM_LOOP_COUNT, 3);
-        assert!(looks_like_mp3(ALARM_SOUND));
     }
 
     #[test]
@@ -160,7 +134,6 @@ mod tests {
             ("Classique", CLASSIC_SOUND),
             ("Ultra Collector", ULTRA_COLLECTOR_SOUND),
             ("Ultime", ULTIMATE_SOUND),
-            ("alarme du Reset", ALARM_SOUND),
         ] {
             let decoder = Decoder::new(Cursor::new(bytes))
                 .unwrap_or_else(|error| panic!("Décodage impossible pour {label} : {error}"));
@@ -190,16 +163,11 @@ mod tests {
         let mut board = SoundBoard::silent();
         assert!(board.tier_enabled());
         board.play_tier(BadgeRarity::Classic);
-        board.start_alarm();
-        board.stop_alarm();
-        board.start_alarm();
-        board.stop_alarm();
         board.set_tier_enabled(false);
         assert!(!board.tier_enabled());
         board.set_tier_enabled(true);
         board.play_tier(BadgeRarity::Ultimate);
         assert!(board.tier_sinks.is_empty());
-        assert!(board.alarm.is_none());
         assert!(board.handle.is_none());
         assert!(board._stream.is_none());
     }

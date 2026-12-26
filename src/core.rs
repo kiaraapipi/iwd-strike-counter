@@ -259,6 +259,13 @@ pub fn unlocked_badge_for_total(total: u64) -> Option<usize> {
     None
 }
 
+pub fn highest_badge_crossed(previous_total: u64, total: u64) -> Option<usize> {
+    if total <= previous_total {
+        return None;
+    }
+    badge_index_for_total(total).filter(|index| BADGES[*index].threshold > previous_total)
+}
+
 #[derive(Debug, Clone)]
 pub struct SharedState {
     pub counter: Counter,
@@ -372,6 +379,18 @@ mod tests {
         assert_eq!(badge_index_for_total(2_000_000), Some(18));
         assert_eq!(badge_index_for_total(u64::MAX), Some(18));
         assert_eq!(badge_for_total(u64::MAX).unwrap().name, "iWD Transcendance");
+    }
+
+    #[test]
+    fn direct_total_jump_selects_only_the_highest_crossed_badge() {
+        assert_eq!(highest_badge_crossed(0, 499), None);
+        assert_eq!(highest_badge_crossed(499, 500), Some(0));
+        assert_eq!(highest_badge_crossed(500, 501), None);
+        assert_eq!(highest_badge_crossed(0, 1_000), Some(1));
+        assert_eq!(highest_badge_crossed(0, 50_000), Some(11));
+        assert_eq!(highest_badge_crossed(0, u64::MAX), Some(18));
+        assert_eq!(highest_badge_crossed(1_000, 1_000), None);
+        assert_eq!(highest_badge_crossed(1_000, 500), None);
     }
 
     #[test]

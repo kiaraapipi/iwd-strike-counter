@@ -1,6 +1,6 @@
 # Acceptation Windows de iWD Strike Counter v0.3 et candidate V1
 
-**Candidate `release/V1` :** [ACCEPTATION-V1-BADGES.md](ACCEPTATION-V1-BADGES.md) prévaut pour les badges, le mode admin, le comptage continu, le Reset, la nouvelle alarme, les dimensions étendues et le déplacement Normal. Les anciens cycles de dix visuels conservés plus bas décrivent uniquement la base historique v0.3.
+**Candidate `release/V1` :** [ACCEPTATION-V1-BADGES.md](ACCEPTATION-V1-BADGES.md) prévaut pour les badges, le mode admin, le comptage continu, le Reset, l’absence temporaire d’alarme, les dimensions étendues et le déplacement Normal. Les anciens cycles de dix visuels conservés plus bas décrivent uniquement la base historique v0.3.
 
 **Statut :** protocole à exécuter plus tard sur une session Windows interactive. Aucune case n’est cochée dans l’environnement de rédaction.  
 **Limite :** les tests unitaires et la compilation CI ne valident ni la souris physique, ni le hook réel, ni le GPU, ni le trousseau interactif, ni le rendu.
@@ -52,7 +52,7 @@ L’outil d’injection, le compte de test et le protocole seront approuvés sé
 - [ ] Compact fermé : zone utile **250 × 80 px**, viewport native **378 × 208 px** à l’échelle 1.
 - [ ] Paramètres : zone utile **360 × 614 px**, dans la même viewport native et au-dessus du compteur.
 - [ ] Une marge transparente de **64 px par côté** entoure les zones utiles. Normal ouvert : zone utile **360 × 816 px**, viewport **488 × 944 px**. Compact ouvert : zone utile **360 × 694 px**, viewport **488 × 822 px**.
-- [ ] Pendant la confirmation, les Paramètres atteignent **360 × 854 px**, avec viewports **488 × 1184 px** en Normal et **488 × 1062 px** en Compact.
+- [ ] Pendant la confirmation, les Paramètres atteignent **360 × 752 px**, avec viewports **488 × 1082 px** en Normal et **488 × 960 px** en Compact.
 - [ ] En Compact ouvert, le compteur reste ancré et le panneau déborde de **55 px** de chaque côté dans la zone utile, hors marges transparentes.
 - [ ] Les ombres externes ne sont pas clippées par la viewport et les marges restent transparentes, sans rectangle noir ou blanc résiduel.
 - [ ] La conversion avec la mise à l’échelle Windows réelle est consignée.
@@ -76,7 +76,7 @@ L’outil d’injection, le compte de test et le protocole seront approuvés sé
 - [ ] Les paliers logiques **1 000/10 000** sont conservés et l’absence de son avec `DisabledAudio` est consignée.
 - [ ] Le panneau et le mode animés en **180 ms**, l’interrupteur en **160 ms**, le graphisme en **360 ms** et le couvercle en **700 ms** sont observés.
 - [ ] Ces animations jouent également lorsque le réglage Windows de réduction des animations est activé, puis le réglage initial est restauré.
-- [ ] Le couvercle fermé bloque Reset. Les deux charnières et le bouton **open here** de **104 × 32 px** sont visibles. Pendant la confirmation, `open here` reste entièrement visible au-dessus du tiroir qui commence à **y = 614 px**.
+- [ ] Le couvercle fermé bloque Reset. Les deux charnières et le bouton **open here** de **104 × 32 px** sont visibles. Pendant la confirmation, `open here` reste entièrement visible au-dessus du tiroir qui commence à **y = 512 px**.
 - [ ] La rotation de **0 à 105°**, la perspective **900**, l’épaisseur, la courbe et le flou de **3 px** sont comparés à la maquette.
 - [ ] Le couvercle et la confirmation restent dans le panneau opaque. Le flou est comparé à la maquette en vérifiant que le callback copie le framebuffer de l’application après le contenu sous-jacent et avant le verre ou le formulaire. Toute nécessité de capturer le bureau doit être démontrée par un écart, sans ajout aveugle de capture desktop.
 - [ ] L’ouverture illumine Reset et déclenche le gyrophare de **1,15 s**.
@@ -84,7 +84,7 @@ L’outil d’injection, le compte de test et le protocole seront approuvés sé
 - [ ] Une valeur vide ou incorrecte ne change rien. Seule la valeur courante exacte permet le Reset.
 - [ ] Annuler conserve le total sans interrompre la capture. La croix et la roue ferment les Paramètres pendant la confirmation, hors écriture effective en cours.
 - [ ] Confirmer remet le total à zéro, revient au premier badge et ferme les Options.
-- [ ] La nouvelle alarme joue au maximum trois lectures séquentielles, s’arrête après la troisième et est interrompue si le couvercle ou les Paramètres se ferment.
+- [ ] Aucune ancienne alarme n’est embarquée : le couvercle reste silencieux sur cette tête en attendant le nouveau fichier unique, qui fera l’objet d’un protocole séparé.
 - [ ] Après Reset, la capture reste active et la nouvelle époque empêche le rechargement de l’ancienne sauvegarde.
 
 ## F. Cycle de vie et persistance
