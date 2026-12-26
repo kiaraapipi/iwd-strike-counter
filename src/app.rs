@@ -521,8 +521,7 @@ impl ClickerApp {
         } else if total < self.total {
             // Une diminution admin réarme les paliers au niveau réellement visible.
             self.sound_floor = badge_floor_for_total(total);
-        } else if let Some(index) =
-            badge_sound_for_transition(self.total, total, self.sound_floor)
+        } else if let Some(index) = badge_sound_for_transition(self.total, total, self.sound_floor)
         {
             // Une seule transition sonore par rafraîchissement : si plusieurs
             // paliers sont sautés, seul le plus haut est joué.
@@ -572,10 +571,17 @@ impl ClickerApp {
 
     fn handle_event(&mut self, event: AppEvent) {
         match event {
-            AppEvent::ClickRecorded { .. } => {
-                // L'événement réveille l'IHM ; la transition sonore est calculée
-                // depuis l'état partagé pour éviter les courses avec le saver.
-                self.sync_total_from_shared();
+            AppEvent::ClickRecorded { epoch, outcome } => {
+                // Ignorer les notifications d'une ancienne époque ou d'un total
+                // déjà remplacé. La mise à jour périodique rattrape ces notifications ;
+                // la transition sonore relit toujours l'état partagé vivant.
+                let is_current = {
+                    let state = lock_shared(&self.shared);
+                    epoch == state.epoch && outcome.total <= state.counter.total()
+                };
+                if is_current {
+                    self.sync_total_from_shared();
+                }
             }
             AppEvent::CounterFailed(error) => self.status = Some(error),
             AppEvent::CaptureStopped(error) => self.capture_error = Some(error),
@@ -4038,7 +4044,10 @@ mod tests {
             layout.viewport.min.y,
             SETTINGS_CONFIRM_SIZE.y - RESET_TRAY_HEIGHT
         );
-        assert_eq!(layout.tray.top(), SETTINGS_CONFIRM_SIZE.y - RESET_TRAY_HEIGHT);
+        assert_eq!(
+            layout.tray.top(),
+            SETTINGS_CONFIRM_SIZE.y - RESET_TRAY_HEIGHT
+        );
         assert_eq!(layout.viewport.min, Pos2::new(0.0, 512.0));
         assert_eq!(layout.viewport.size(), Vec2::new(360.0, 240.0));
         assert_eq!(layout.tray.min, Pos2::new(19.0, 512.0));
