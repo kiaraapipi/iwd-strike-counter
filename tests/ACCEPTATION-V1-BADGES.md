@@ -118,7 +118,7 @@ Dans la version préparée, **la capture reste active partout**. Les clics sur l
 - [ ] Après la troisième lecture, l’alarme s’arrête même si le Reset n’est pas terminé.
 - [ ] Refermer le couvercle interrompt immédiatement la lecture en cours et les boucles restantes.
 - [ ] Fermer les Paramètres interrompt aussi l’alarme.
-- [ ] Après un Reset réussi, seules les boucles déjà restantes se terminent, sans nouvelle relance.
+- [ ] Après un Reset réussi, la lecture en cours et les boucles restantes s’interrompent immédiatement.
 - [ ] Le toggle **« Activer les sons de passage de palier »** ne coupe pas cette alarme et reste indépendant, valable pour la session.
 - [ ] Le test est fait à l’oreille sur Linux et Windows. Le décodage MP3 et les tests unitaires ne suffisent pas à cocher ces cases.
 

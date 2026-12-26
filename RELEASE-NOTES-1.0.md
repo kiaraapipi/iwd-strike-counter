@@ -16,19 +16,19 @@ Ces éléments décrivent le code intégré. Ils ne sont pas déclarés validés
 - **Badges :** les 19 badges V1, leurs seuils et leurs déclinaisons 64/128 px, avec collection remise à zéro par le Reset.
 - **Reset :** le nouveau processus mécanique avec couvercle, confirmation et conservation des protections contre les remises à zéro accidentelles.
 - **Sons de palier :** `homm3-levelup.wav` pour Classique, `win-battle.mp3` pour Ultra Collector et `win-scenario.mp3` pour Ultime, avec le toggle « Activer les sons de passage de palier » actif par défaut pour la session.
-- **Alarme du Reset :** le nouveau `reset-cover-alarm.mp3` joue trois lectures séquentielles au maximum. Refermer le couvercle ou les Paramètres l’interrompt ; après trois lectures, il s’arrête même si le Reset continue. Après un Reset réussi, seules les boucles restantes se terminent, sans relance.
+- **Alarme du Reset :** le nouveau `reset-cover-alarm.mp3` joue trois lectures séquentielles au maximum. Refermer le couvercle ou les Paramètres l’interrompt ; après trois lectures, il s’arrête même si le Reset continue. Un Reset réussi l’interrompt également immédiatement.
 - **Mode admin de test :** la capabilité `--allow-total-edit` est compilée sur `develop`, `feature/*` et `release/*`, mais pas sur `main`, `master` ou une source non éligible. Son activation exige toujours un `--data-dir` explicite vers un dossier jetable. Un build précédent de `release/V1` ne peut pas l’activer.
 - **Référence visuelle :** les acquis de la version 0.3 restent la référence, sous réserve des arbitrages V1 déjà consignés dans la roadmap et les protocoles d’acceptation.
 
-## Correctifs préparés après le premier test
+## Correctifs après le premier test
 
-Ces sept points décrivent la candidate locale à reviewer. Ils ne sont ni poussés ni déclarés validés à ce stade :
+Ces sept points décrivent les correctifs de release intégrés à la candidate. Ils ne sont pas déclarés validés avant les essais interactifs :
 
 1. le tiroir du clavier mécanique commence sous les 614 px des Paramètres d’origine, afin de laisser `open here` entièrement visible et cliquable ;
 2. la capture native reste active partout et devient l’unique source d’incrémentation, sans suspension ni ajout manuel par l’IHM, pour compter chaque clic exactement une fois ;
 3. la croix et la roue ferment les Paramètres pendant la confirmation du Reset, hors écriture effective en cours ;
 4. le mode admin est compilé sur les branches `develop`, `feature/*` et `release/*`, mais reste absent de `main` et `master` ;
-5. la nouvelle alarme fournie est embarquée et limitée à trois lectures séquentielles, avec interruption à la fermeture du couvercle ou des Paramètres ;
+5. la nouvelle alarme fournie est embarquée et limitée à trois lectures séquentielles, avec interruption à la fermeture du couvercle ou des Paramètres, ainsi qu’après un Reset réussi ;
 6. le protocole de test des 19 seuils et badges documente le lancement admin et les contrôles encore impossibles sur l’ancien build ;
 7. en Normal, une bande haute largement prenable et un séparateur discret délimitent le déplacement, tandis que la zone basse reste affichage seul.
 

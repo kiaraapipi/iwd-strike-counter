@@ -78,12 +78,6 @@ impl SoundBoard {
         }
     }
 
-    pub fn let_alarm_finish(&mut self) {
-        if let Some(sink) = self.alarm.take() {
-            sink.detach();
-        }
-    }
-
     fn stop_tier_sounds(&mut self) {
         for sink in self.tier_sinks.drain(..) {
             sink.stop();
@@ -199,7 +193,7 @@ mod tests {
         board.start_alarm();
         board.stop_alarm();
         board.start_alarm();
-        board.let_alarm_finish();
+        board.stop_alarm();
         board.set_tier_enabled(false);
         assert!(!board.tier_enabled());
         board.set_tier_enabled(true);

@@ -11,7 +11,7 @@ Quatre fichiers sont embarqués dans l’application :
 
 L’interrupteur **« Activer les sons de passage de palier »**, placé sous le sélecteur Compact/Normal, est activé par défaut et ne vaut que pour la session. Il ne coupe pas l’alarme du Reset.
 
-À l’ouverture du couvercle, `reset-cover-alarm.mp3` est décodé trois fois et les trois lectures sont ajoutées séquentiellement à la file du même `Sink`. L’alarme effectue donc **trois boucles maximum**, sans chevauchement. Refermer le couvercle ou les Paramètres l’arrête immédiatement. Si un Reset réussit pendant la lecture, le `Sink` est détaché : seules les boucles restantes se terminent, sans en relancer. Les anciens paliers logiques de **1 000** et **10 000 clics** sont conservés sans leur ajouter de son.
+À l’ouverture du couvercle, `reset-cover-alarm.mp3` est décodé trois fois et les trois lectures sont ajoutées séquentiellement à la file du même `Sink`. L’alarme effectue donc **trois boucles maximum**, sans chevauchement. Refermer le couvercle ou les Paramètres l’arrête immédiatement. Un Reset réussi interrompt également la lecture en cours et les boucles restantes. Les anciens paliers logiques de **1 000** et **10 000 clics** sont conservés sans leur ajouter de son.
 
 ## Enveloppes ASCII temporaires
 
