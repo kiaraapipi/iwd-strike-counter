@@ -1,10 +1,11 @@
 //! Mise en réseau local (V2) : découverte mDNS/DNS-SD, état HTTP, présence et classement.
 //!
-//! Lots 3 et 4 : le runtime V2 et les composants natifs restent isolés en attendant
-//! le câblage vivant du lot 5. L'ancien runtime de protocole 1 est désactivé dans `main.rs`
-//! afin de ne jamais annoncer de faux champs V2 depuis le compteur V1.
-//! Aucune nouvelle dépendance : std, serde, serde_json et rand sont déjà présents,
-//! donc Cargo.toml et Cargo.lock restent inchangés.
+//! Lot 5 : le runtime V2 est alimenté par le domaine partagé et annoncé seulement
+//! après l'initialisation OpenGL. L'ancien runtime de protocole 1 n'est pas déclaré
+//! dans `main.rs` : aucun faux champ V2 n'est construit depuis le compteur V1.
+//! Ce module conserve sa pile std, serde, serde_json et rand. La dépendance Linux
+//! `nix`, ajoutée pour l'arrêt non bloquant de la capture evdev, est documentée
+//! séparément dans `tests/LOT5-INTEGRATION.md`.
 
 use rand::Rng;
 use serde::{Deserialize, Serialize};
@@ -447,6 +448,7 @@ pub struct ServiceInfo {
     pub pseudo: String,
     pub protocol_version: u16,
     pub instance_name: String,
+    #[allow(dead_code)] // Nom DNS conservé pour le diagnostic des recettes LAN.
     pub host_name: String,
     pub addr: Ipv4Addr,
     pub port: u16,
@@ -868,7 +870,9 @@ pub struct StateResponse {
 }
 
 /// Instantané local explicitement fourni par le domaine V2. Aucune valeur V1
-/// n'est convertie en métadonnées V2 : le câblage vivant reste au lot 5.
+/// n'est convertie en métadonnées V2. Le domaine garantit que chaque delta et
+/// chaque somme de suffixe restent dans `[-u64::MAX, u64::MAX]` ; la conversion
+/// gardée ici refuse défensivement toute charge artificielle hors invariant.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct LocalState {
     pub generation: u64,
@@ -879,6 +883,7 @@ pub struct LocalState {
 }
 
 impl LocalState {
+    #[cfg(test)]
     pub fn new(
         generation: u64,
         epoch: String,
@@ -915,6 +920,22 @@ impl LocalState {
 pub struct LocalIdentity {
     pub instance_id: String,
     pub pseudo: String,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PseudoPersistence {
+    NotPersisted,
+    Persisted,
+    Unknown,
+}
+
+#[derive(Debug, thiserror::Error)]
+#[error("{source}")]
+pub struct PseudoUpdateError {
+    #[source]
+    pub source: NetError,
+    pub identity: LocalIdentity,
+    pub persistence: PseudoPersistence,
 }
 
 impl StateResponse {
@@ -1115,6 +1136,48 @@ fn write_http_response(
     stream.write_all(response.as_bytes())
 }
 
+const MAX_CONSECUTIVE_DISCOVERY_ERRORS: u32 = 3;
+
+/// Santé du runtime local, distincte de la présence des pairs. Les échecs de
+/// polling d'un pair ne doivent jamais faire passer toute l'application hors
+/// ligne. À l'inverse, une panne de découverte ou du serveur HTTP local bascule
+/// le Classement sur la projection locale sans interrompre le comptage.
+#[derive(Debug)]
+struct RuntimeHealth {
+    discovery_available: AtomicBool,
+    server_available: AtomicBool,
+}
+
+impl RuntimeHealth {
+    fn new() -> Self {
+        Self {
+            discovery_available: AtomicBool::new(true),
+            server_available: AtomicBool::new(true),
+        }
+    }
+
+    fn available(&self) -> bool {
+        self.discovery_available.load(Ordering::Acquire)
+            && self.server_available.load(Ordering::Acquire)
+    }
+
+    fn record_discovery_result(&self, succeeded: bool, consecutive_errors: &mut u32) {
+        if succeeded {
+            *consecutive_errors = 0;
+            self.discovery_available.store(true, Ordering::Release);
+            return;
+        }
+        *consecutive_errors = (*consecutive_errors).saturating_add(1);
+        if *consecutive_errors >= MAX_CONSECUTIVE_DISCOVERY_ERRORS {
+            self.discovery_available.store(false, Ordering::Release);
+        }
+    }
+
+    fn server_stopped(&self) {
+        self.server_available.store(false, Ordering::Release);
+    }
+}
+
 pub struct StateServer {
     port: u16,
     shutdown: Arc<AtomicBool>,
@@ -1123,9 +1186,10 @@ pub struct StateServer {
 
 impl StateServer {
     /// Sert un instantané V2 explicite sur un port éphémère annoncé dans SRV.
-    pub fn spawn(
+    fn spawn(
         identity: Arc<Mutex<LocalIdentity>>,
         local: Arc<Mutex<LocalState>>,
+        health: Arc<RuntimeHealth>,
     ) -> std::io::Result<Self> {
         let listener = TcpListener::bind((Ipv4Addr::UNSPECIFIED, 0))?;
         let port = listener.local_addr()?.port();
@@ -1207,7 +1271,14 @@ impl StateServer {
                 Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => {
                     thread::sleep(Duration::from_millis(50));
                 }
-                Err(_) => break,
+                Err(error) if error.kind() == std::io::ErrorKind::Interrupted => {
+                    continue;
+                }
+                Err(error) => {
+                    eprintln!("iWD Strike Counter : serveur HTTP local arrêté : {error}");
+                    health.server_stopped();
+                    break;
+                }
             }
         });
         Ok(Self {
@@ -1395,6 +1466,7 @@ fn compare_states(current: Option<&StateResponse>, candidate: &StateResponse) ->
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[allow(dead_code)] // Résultat détaillé vérifié par les tests du protocole de polling.
 pub enum PollOutcome {
     Accepted {
         arrived: bool,
@@ -1450,6 +1522,7 @@ pub struct RegistrySnapshot {
 pub struct PeerRegistry {
     peers: HashMap<String, Peer>, // clé : instance_id
     retired: BTreeMap<String, StateResponse>,
+    #[allow(dead_code)] // Compteur de diagnostic lu par les tests de découverte.
     duplicate_discoveries: u64,
 }
 
@@ -1627,16 +1700,19 @@ impl PeerRegistry {
         }
     }
 
+    #[cfg(test)]
     pub fn missed_polls(&self, instance_id: &str) -> u32 {
         self.peers
             .get(instance_id)
             .map_or(0, |peer| peer.missed_polls)
     }
 
+    #[cfg(test)]
     pub fn peer(&self, instance_id: &str) -> Option<&Peer> {
         self.peers.get(instance_id)
     }
 
+    #[cfg(test)]
     pub fn duplicate_discoveries(&self) -> u64 {
         self.duplicate_discoveries
     }
@@ -1661,10 +1737,12 @@ impl PeerRegistry {
         removed
     }
 
+    #[cfg(test)]
     pub fn len(&self) -> usize {
         self.peers.len()
     }
 
+    #[cfg(test)]
     pub fn is_empty(&self) -> bool {
         self.peers.is_empty()
     }
@@ -1901,27 +1979,139 @@ pub fn load_or_create_config(
     Ok(config)
 }
 
+/// Identité strictement temporaire lorsque même `network.json` est indisponible.
+/// L'IHM doit signaler que ses modifications ne seront pas persistées.
+pub fn temporary_identity() -> LocalIdentity {
+    let mut rng = rand::thread_rng();
+    LocalIdentity {
+        instance_id: generate_instance_id(&mut rng),
+        pseudo: pick_first_launch_pseudo(&HashSet::new(), &mut rng),
+    }
+}
+
+pub fn validate_identity(identity: &LocalIdentity, pseudo: &str) -> Result<(), NetError> {
+    validate_local_identity(&identity.instance_id, pseudo)
+}
+
+/// Écrit un pseudo déjà validé sans remplacer l'identifiant d'instance ni
+/// écraser une configuration appartenant à une autre identité.
+fn write_validated_pseudo(
+    data_dir: &Path,
+    identity: &LocalIdentity,
+    pseudo: &str,
+) -> Result<LocalIdentity, NetError> {
+    let mut config = load_config(data_dir)?.unwrap_or_else(|| LocalConfig {
+        instance_id: identity.instance_id.clone(),
+        pseudo: identity.pseudo.clone(),
+    });
+    if config.instance_id != identity.instance_id {
+        return Err(NetError::InvalidConfig(
+            "network.json appartient à une autre instance".to_string(),
+        ));
+    }
+    config.pseudo = pseudo.to_string();
+    save_config(data_dir, &config)?;
+    Ok(LocalIdentity {
+        instance_id: config.instance_id,
+        pseudo: config.pseudo,
+    })
+}
+
+/// Après une erreur d'écriture, seul le contenu relu du fichier permet de
+/// distinguer un échec certain, une écriture malgré tout persistée et un état
+/// incertain. Une configuration absente, illisible ou appartenant à une autre
+/// instance ne permet pas de conclure.
+fn classify_pseudo_failure(
+    data_dir: &Path,
+    current: &LocalIdentity,
+    requested_pseudo: &str,
+    source: NetError,
+) -> PseudoUpdateError {
+    match load_config(data_dir) {
+        Ok(Some(config)) if config.instance_id == current.instance_id => {
+            let persistence = if config.pseudo == requested_pseudo {
+                PseudoPersistence::Persisted
+            } else {
+                PseudoPersistence::NotPersisted
+            };
+            PseudoUpdateError {
+                source,
+                identity: LocalIdentity {
+                    instance_id: config.instance_id,
+                    pseudo: config.pseudo,
+                },
+                persistence,
+            }
+        }
+        Ok(Some(_)) | Ok(None) | Err(_) => PseudoUpdateError {
+            source,
+            identity: current.clone(),
+            persistence: PseudoPersistence::Unknown,
+        },
+    }
+}
+
+fn validate_pseudo_update(
+    identity: &LocalIdentity,
+    pseudo: &str,
+) -> Result<(), PseudoUpdateError> {
+    validate_local_identity(&identity.instance_id, pseudo).map_err(|source| {
+        PseudoUpdateError {
+            source,
+            identity: identity.clone(),
+            persistence: PseudoPersistence::NotPersisted,
+        }
+    })
+}
+
+/// Persiste un pseudo hors ligne. L'écriture et sa relecture de contrôle sont
+/// synchrones ; cette limite du thread IHM devra être mesurée au lot 6.
+pub fn persist_offline_pseudo(
+    data_dir: &Path,
+    identity: &LocalIdentity,
+    pseudo: &str,
+) -> Result<LocalIdentity, PseudoUpdateError> {
+    validate_pseudo_update(identity, pseudo)?;
+    match write_validated_pseudo(data_dir, identity, pseudo) {
+        Ok(identity) => Ok(identity),
+        Err(source) => Err(classify_pseudo_failure(
+            data_dir,
+            identity,
+            pseudo,
+            source,
+        )),
+    }
+}
+
 fn persist_pseudo(
     data_dir: &Path,
     identity: &Arc<Mutex<LocalIdentity>>,
     service: &Arc<Mutex<LocalService>>,
     pseudo: &str,
-) -> Result<LocalConfig, NetError> {
+) -> Result<LocalIdentity, PseudoUpdateError> {
     let current = lock_unpoison(identity).clone();
-    let config = LocalConfig {
-        instance_id: current.instance_id.clone(),
-        pseudo: pseudo.to_string(),
-    };
-    validate_local_identity(&config.instance_id, &config.pseudo)?;
-    if current.pseudo == config.pseudo {
-        return Ok(config);
+    validate_pseudo_update(&current, pseudo)?;
+    match write_validated_pseudo(data_dir, &current, pseudo) {
+        Ok(updated) => {
+            // Le fichier est durable avant toute modification de l'identité
+            // annoncée. Même un pseudo inchangé est réécrit afin qu'une nouvelle
+            // tentative puisse vérifier le fichier et réparer une annonce précédente.
+            lock_unpoison(identity).pseudo = updated.pseudo.clone();
+            lock_unpoison(service).pseudo = updated.pseudo.clone();
+            Ok(updated)
+        }
+        Err(source) => {
+            let error = classify_pseudo_failure(data_dir, &current, pseudo, source);
+            if error.persistence != PseudoPersistence::Unknown {
+                // La relecture a identifié une configuration de la même instance.
+                // Aligner la mémoire sur le fichier, notamment si le pseudo demandé
+                // est malgré tout persisté après une erreur de renommage/synchronisation.
+                lock_unpoison(identity).pseudo = error.identity.pseudo.clone();
+                lock_unpoison(service).pseudo = error.identity.pseudo.clone();
+            }
+            Err(error)
+        }
     }
-
-    // Le fichier est durable avant toute modification de l'identité annoncée.
-    save_config(data_dir, &config)?;
-    lock_unpoison(identity).pseudo = config.pseudo.clone();
-    lock_unpoison(service).pseudo = config.pseudo.clone();
-    Ok(config)
 }
 
 // ---------------------------------------------------------------------------
@@ -2021,6 +2211,7 @@ pub struct NetworkHandle {
     data_dir: PathBuf,
     shutdown: Arc<AtomicBool>,
     panel_open: Arc<AtomicBool>,
+    health: Arc<RuntimeHealth>,
     discovery: Option<JoinHandle<()>>,
     polling: Option<JoinHandle<()>>,
     socket: Option<DiscoverySocket>,
@@ -2053,7 +2244,12 @@ impl NetworkHandle {
             instance_id: config.instance_id.clone(),
             pseudo: config.pseudo.clone(),
         }));
-        let server = StateServer::spawn(Arc::clone(&identity), Arc::clone(&local))?;
+        let health = Arc::new(RuntimeHealth::new());
+        let server = StateServer::spawn(
+            Arc::clone(&identity),
+            Arc::clone(&local),
+            Arc::clone(&health),
+        )?;
         let service = Arc::new(Mutex::new(local_service(
             &config,
             local_ipv4(),
@@ -2069,6 +2265,7 @@ impl NetworkHandle {
             config.instance_id.clone(),
             Arc::clone(&registry),
             Arc::clone(&shutdown),
+            Arc::clone(&health),
         )?;
         let polling = match spawn_polling(
             Arc::clone(&registry),
@@ -2088,6 +2285,7 @@ impl NetworkHandle {
             data_dir: data_dir.to_path_buf(),
             shutdown,
             panel_open,
+            health,
             discovery: Some(discovery),
             polling: Some(polling),
             socket: Some(socket),
@@ -2099,7 +2297,15 @@ impl NetworkHandle {
         })
     }
 
-    /// Instantané prêt pour la future IHM, joueur local inclus.
+    /// Indique si la découverte et le serveur HTTP local sont encore sains.
+    /// La découverte peut se rétablir après une erreur transitoire. En revanche,
+    /// une erreur fatale de `accept` arrête le serveur HTTP : le mode local prend
+    /// alors le relais, sans tentative de recréation du socket dans ce runtime.
+    pub fn is_available(&self) -> bool {
+        !self.shutdown.load(Ordering::Acquire) && self.health.available()
+    }
+
+    /// Instantané pour l'IHM, joueur local inclus.
     pub fn registry_snapshot(&self) -> Result<RegistrySnapshot, NetError> {
         let self_state = {
             let identity = lock_unpoison(&self.identity).clone();
@@ -2109,33 +2315,41 @@ impl NetworkHandle {
         lock_unpoison(&self.registry).snapshot(&self_state)
     }
 
-    pub fn ranking(&self) -> Result<Vec<RankedPeer>, NetError> {
-        Ok(self.registry_snapshot()?.rows)
-    }
-
     pub fn identity(&self) -> LocalIdentity {
         lock_unpoison(&self.identity).clone()
     }
 
     /// Persiste d'abord le pseudo, puis met à jour l'identité et envoie une
-    /// nouvelle annonce. Si l'annonce échoue, l'erreur est retournée mais le
-    /// pseudo reste persisté et les annonces périodiques prendront le relais.
-    pub fn set_pseudo(&mut self, pseudo: &str) -> Result<(), NetError> {
-        if self.identity().pseudo == pseudo {
-            return Ok(());
-        }
+    /// nouvelle annonce. Toute erreur postérieure à l'écriture est explicitement
+    /// marquée `Persisted` ; les annonces périodiques pourront alors prendre le relais.
+    pub fn set_pseudo(
+        &mut self,
+        pseudo: &str,
+    ) -> Result<LocalIdentity, PseudoUpdateError> {
+        // Même si le pseudo est déjà persisté, une nouvelle tentative doit
+        // pouvoir vérifier le fichier et renvoyer l'annonce après un échec réseau.
+        let identity = persist_pseudo(&self.data_dir, &self.identity, &self.service, pseudo)?;
         let Some(socket) = self.socket.as_ref() else {
-            return Err(NetError::InvalidConfig("runtime réseau arrêté".to_string()));
+            return Err(PseudoUpdateError {
+                source: NetError::InvalidConfig("runtime réseau arrêté".to_string()),
+                identity,
+                persistence: PseudoPersistence::Persisted,
+            });
         };
-        persist_pseudo(&self.data_dir, &self.identity, &self.service, pseudo)?;
-        announce_shared(socket, &self.service, ANNOUNCE_TTL)?;
+        if let Err(source) = announce_shared(socket, &self.service, ANNOUNCE_TTL) {
+            return Err(PseudoUpdateError {
+                source: NetError::Io(source),
+                identity,
+                persistence: PseudoPersistence::Persisted,
+            });
+        }
         if let Some(handle) = self.discovery.as_ref() {
             handle.thread().unpark();
         }
-        Ok(())
+        Ok(identity)
     }
 
-    /// À appeler par la future IHM lorsque le panneau Classement change de visibilité.
+    /// À appeler par l'IHM lorsque le panneau Classement change de visibilité.
     pub fn set_panel_open(&self, open: bool) {
         self.panel_open.store(open, Ordering::Release);
         if let Some(handle) = self.polling.as_ref() {
@@ -2175,17 +2389,28 @@ fn spawn_discovery(
     self_id: String,
     registry: Arc<Mutex<PeerRegistry>>,
     shutdown: Arc<AtomicBool>,
+    health: Arc<RuntimeHealth>,
 ) -> std::io::Result<JoinHandle<()>> {
     thread::Builder::new()
         .name("iwd-mdns".into())
         .spawn(move || {
             let mut cache = DiscoveryCache::default();
-            if let Err(error) = announce_shared(&socket, &service, ANNOUNCE_TTL) {
+            let mut consecutive_errors = 0;
+            let mut record_success = |succeeded: bool| {
+                health.record_discovery_result(succeeded, &mut consecutive_errors);
+            };
+
+            let result = announce_shared(&socket, &service, ANNOUNCE_TTL);
+            if let Err(error) = &result {
                 eprintln!("iWD Strike Counter : annonce mDNS impossible : {error}");
             }
-            if let Err(error) = socket.query() {
+            record_success(result.is_ok());
+            let result = socket.query();
+            if let Err(error) = &result {
                 eprintln!("iWD Strike Counter : requête mDNS impossible : {error}");
             }
+            record_success(result.is_ok());
+
             let mut last_announce = Instant::now();
             let mut last_query = last_announce;
             let query_interval = if socket.multicast {
@@ -2197,20 +2422,25 @@ fn spawn_discovery(
             while !shutdown.load(Ordering::Acquire) {
                 let now = Instant::now();
                 if now.duration_since(last_announce) >= ANNOUNCE_INTERVAL {
-                    if let Err(error) = announce_shared(&socket, &service, ANNOUNCE_TTL) {
+                    let result = announce_shared(&socket, &service, ANNOUNCE_TTL);
+                    if let Err(error) = &result {
                         eprintln!("iWD Strike Counter : annonce mDNS impossible : {error}");
                     }
+                    record_success(result.is_ok());
                     last_announce = now;
                 }
                 if now.duration_since(last_query) >= query_interval {
-                    if let Err(error) = socket.query() {
+                    let result = socket.query();
+                    if let Err(error) = &result {
                         eprintln!("iWD Strike Counter : requête mDNS impossible : {error}");
                     }
+                    record_success(result.is_ok());
                     last_query = now;
                 }
 
                 match socket.receive_packet() {
                     Ok(Some(packet)) => {
+                        record_success(true);
                         if let Ok(Some(response)) = service_query_response(&packet.bytes) {
                             let unicast = response == QueryResponse::Unicast
                                 || packet.source.port() != MDNS_PORT;
@@ -2219,9 +2449,10 @@ fn spawn_discovery(
                             } else {
                                 announce_shared(&socket, &service, ANNOUNCE_TTL)
                             };
-                            if let Err(error) = result {
+                            if let Err(error) = &result {
                                 eprintln!("iWD Strike Counter : réponse mDNS impossible : {error}");
                             }
+                            record_success(result.is_ok());
                         }
                         if let Ok(records) = parse_packet(&packet.bytes) {
                             let update = cache.apply_records(&records, Instant::now());
@@ -2234,6 +2465,7 @@ fn spawn_discovery(
                     }
                     Err(error) => {
                         eprintln!("iWD Strike Counter : réception mDNS impossible : {error}");
+                        record_success(false);
                         thread::sleep(Duration::from_millis(250));
                     }
                 }
@@ -2424,6 +2656,29 @@ mod tests {
             .unwrap()
             .as_nanos();
         std::env::temp_dir().join(format!("iwd-net-test-{tag}-{}-{nanos}", std::process::id()))
+    }
+
+    #[test]
+    fn runtime_health_degrades_after_three_discovery_errors_and_recovers() {
+        let health = RuntimeHealth::new();
+        let mut errors = 0;
+        assert!(health.available());
+
+        health.record_discovery_result(false, &mut errors);
+        health.record_discovery_result(false, &mut errors);
+        assert_eq!(errors, 2);
+        assert!(health.available());
+
+        health.record_discovery_result(false, &mut errors);
+        assert_eq!(errors, MAX_CONSECUTIVE_DISCOVERY_ERRORS);
+        assert!(!health.available());
+
+        health.record_discovery_result(true, &mut errors);
+        assert_eq!(errors, 0);
+        assert!(health.available());
+
+        health.server_stopped();
+        assert!(!health.available());
     }
 
     #[test]
@@ -2939,6 +3194,70 @@ mod tests {
     }
 
     #[test]
+    fn temporary_identity_is_valid_without_creating_a_config_file() {
+        let dir = temp_dir("temporary-identity");
+        let identity = temporary_identity();
+        assert!(validate_identity(&identity, &identity.pseudo).is_ok());
+        assert!(!config_path(&dir).exists());
+        assert!(validate_identity(&identity, "").is_err());
+        assert!(validate_identity(&identity, "pseudo ").is_err());
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn offline_pseudo_persists_without_changing_the_instance() {
+        let dir = temp_dir("offline-pseudo");
+        let identity = LocalIdentity {
+            instance_id: "self".to_string(),
+            pseudo: "Avant".to_string(),
+        };
+        save_config(
+            &dir,
+            &LocalConfig {
+                instance_id: identity.instance_id.clone(),
+                pseudo: identity.pseudo.clone(),
+            },
+        )
+        .unwrap();
+
+        let updated = persist_offline_pseudo(&dir, &identity, "Après").unwrap();
+        assert_eq!(updated.instance_id, identity.instance_id);
+        assert_eq!(updated.pseudo, "Après");
+        assert_eq!(load_config(&dir).unwrap().unwrap().pseudo, "Après");
+        assert!(persist_offline_pseudo(&dir, &identity, " faux").is_err());
+        assert_eq!(load_config(&dir).unwrap().unwrap().pseudo, "Après");
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn offline_pseudo_refuses_to_overwrite_another_instances_config() {
+        let dir = temp_dir("offline-pseudo-owner");
+        let owner = LocalIdentity {
+            instance_id: "owner".to_string(),
+            pseudo: "Propriétaire".to_string(),
+        };
+        save_config(
+            &dir,
+            &LocalConfig {
+                instance_id: owner.instance_id.clone(),
+                pseudo: owner.pseudo.clone(),
+            },
+        )
+        .unwrap();
+        let other = LocalIdentity {
+            instance_id: "other".to_string(),
+            pseudo: "Autre".to_string(),
+        };
+
+        let error = persist_offline_pseudo(&dir, &other, "Remplacement").unwrap_err();
+        assert_eq!(error.persistence, PseudoPersistence::Unknown);
+        let preserved = load_config(&dir).unwrap().unwrap();
+        assert_eq!(preserved.instance_id, "owner");
+        assert_eq!(preserved.pseudo, "Propriétaire");
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
     fn pseudo_update_persists_and_updates_next_announcement() {
         let dir = temp_dir("pseudo-update");
         let config = LocalConfig {
@@ -2957,6 +3276,9 @@ mod tests {
         )));
 
         persist_pseudo(&dir, &identity, &service, "Après").unwrap();
+        // Une nouvelle tentative avec le même pseudo ne court-circuite plus la
+        // vérification du fichier et la future annonce.
+        persist_pseudo(&dir, &identity, &service, "Après").unwrap();
         assert_eq!(load_config(&dir).unwrap().unwrap().pseudo, "Après");
         assert_eq!(lock_unpoison(&identity).pseudo, "Après");
         let announcement = lock_unpoison(&service).clone();
@@ -2967,6 +3289,55 @@ mod tests {
 
         assert!(persist_pseudo(&dir, &identity, &service, " invalide ").is_err());
         assert_eq!(load_config(&dir).unwrap().unwrap().pseudo, "Après");
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn pseudo_failure_classification_uses_the_file_readback() {
+        let dir = temp_dir("pseudo-failure-classification");
+        let identity = LocalIdentity {
+            instance_id: "self".to_string(),
+            pseudo: "Avant".to_string(),
+        };
+        save_config(
+            &dir,
+            &LocalConfig {
+                instance_id: identity.instance_id.clone(),
+                pseudo: "Après".to_string(),
+            },
+        )
+        .unwrap();
+
+        let persisted = classify_pseudo_failure(
+            &dir,
+            &identity,
+            "Après",
+            NetError::InvalidConfig("écriture simulée".to_string()),
+        );
+        assert_eq!(persisted.persistence, PseudoPersistence::Persisted);
+        assert_eq!(persisted.identity.pseudo, "Après");
+
+        let not_persisted = classify_pseudo_failure(
+            &dir,
+            &identity,
+            "Autre",
+            NetError::InvalidConfig("écriture simulée".to_string()),
+        );
+        assert_eq!(
+            not_persisted.persistence,
+            PseudoPersistence::NotPersisted
+        );
+        assert_eq!(not_persisted.identity.pseudo, "Après");
+
+        std::fs::write(dir.join(CONFIG_FILE_NAME), b"{ illisible").unwrap();
+        let unknown = classify_pseudo_failure(
+            &dir,
+            &identity,
+            "Après",
+            NetError::InvalidConfig("écriture simulée".to_string()),
+        );
+        assert_eq!(unknown.persistence, PseudoPersistence::Unknown);
+        assert_eq!(unknown.identity, identity);
         std::fs::remove_dir_all(&dir).ok();
     }
 
@@ -3016,7 +3387,12 @@ mod tests {
             pseudo: "Moi".to_string(),
         }));
         let local = Arc::new(Mutex::new(LocalState::new(1, epoch(1), 1, 42, 7)));
-        let server = StateServer::spawn(Arc::clone(&identity), Arc::clone(&local)).unwrap();
+        let server = StateServer::spawn(
+            Arc::clone(&identity),
+            Arc::clone(&local),
+            Arc::new(RuntimeHealth::new()),
+        )
+        .unwrap();
         let response = compatible(
             fetch_state(Ipv4Addr::LOCALHOST, server.port(), Duration::from_secs(2)).unwrap(),
         );
@@ -3033,7 +3409,7 @@ mod tests {
             pseudo: pseudo.to_string(),
         }));
         let local = Arc::new(Mutex::new(LocalState::new(1, epoch(1), 1, total, 7)));
-        StateServer::spawn(identity, local).unwrap()
+        StateServer::spawn(identity, local, Arc::new(RuntimeHealth::new())).unwrap()
     }
 
     fn raw_http(port: u16, request: &[u8]) -> Vec<u8> {

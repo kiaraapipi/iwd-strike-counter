@@ -140,6 +140,7 @@ pub const fn grid_row_width(item_count_in_row: usize) -> f32 {
 }
 
 /// Offset dans une rangée complète de quatre colonnes.
+#[allow(dead_code)] // Aide géométrique conservée pour les recettes de la grille.
 pub const fn grid_cell_offset(item_index: usize) -> Vec2 {
     let column = item_index % GRID_COLUMNS;
     let row = item_index / GRID_COLUMNS;

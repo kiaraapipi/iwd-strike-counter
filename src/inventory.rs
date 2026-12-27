@@ -251,10 +251,12 @@ impl Inventory {
         Ok(())
     }
 
+    #[cfg(test)]
     pub fn items(&self) -> &[ItemInstance] {
         &self.items
     }
 
+    #[cfg(test)]
     pub fn definitions(&self) -> &[ItemDefinition] {
         &self.definitions
     }
@@ -275,14 +277,17 @@ impl Inventory {
         self.get(instance_id).is_some()
     }
 
+    #[cfg(test)]
     pub fn len(&self) -> usize {
         self.items.len()
     }
 
+    #[cfg(test)]
     pub fn is_empty(&self) -> bool {
         self.items.is_empty()
     }
 
+    #[cfg(test)]
     pub fn next_acquisition_sequence(&self) -> u64 {
         self.next_acquisition_sequence
     }

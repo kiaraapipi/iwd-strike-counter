@@ -3,14 +3,14 @@
 #![allow(unsafe_code)]
 
 use super::{notify_click, CaptureHandle, CaptureStatus};
-use crate::{core::SharedState, message::AppEvent};
+use crate::{message::AppEvent, runtime::SharedV2};
 use egui::Context;
 use std::{
     ptr,
     sync::{
         atomic::{AtomicBool, Ordering},
         mpsc::{self, Sender},
-        Arc, Mutex, RwLock,
+        Arc, RwLock,
     },
     thread::{self, JoinHandle},
 };
@@ -28,7 +28,7 @@ use windows_sys::Win32::{
 struct HookContext {
     events: Sender<AppEvent>,
     ctx: Context,
-    shared: Arc<Mutex<SharedState>>,
+    shared: SharedV2,
     ignore_clicks: Arc<AtomicBool>,
 }
 
@@ -38,13 +38,13 @@ const HC_ACTION_CODE: i32 = HC_ACTION as i32;
 pub fn spawn_capture(
     ctx: Context,
     events: Sender<AppEvent>,
-    shared: Arc<Mutex<SharedState>>,
+    shared: SharedV2,
     ignore_clicks: Arc<AtomicBool>,
 ) -> CaptureHandle {
     let (startup_tx, startup_rx) = mpsc::channel();
     let thread_events = events.clone();
     let thread_ctx = ctx.clone();
-    let thread_shared = Arc::clone(&shared);
+    let thread_shared = shared.clone();
     let thread_ignore_clicks = Arc::clone(&ignore_clicks);
     let spawned = thread::Builder::new()
         .name("capture-windows".into())
@@ -96,7 +96,7 @@ pub fn spawn_capture(
 fn run_hook(
     events: Sender<AppEvent>,
     ctx: Context,
-    shared: Arc<Mutex<SharedState>>,
+    shared: SharedV2,
     ignore_clicks: Arc<AtomicBool>,
     startup: Sender<Result<u32, String>>,
 ) {
@@ -183,11 +183,20 @@ fn stop_hook_thread(thread_id: u32, thread: JoinHandle<()>) {
     // de pointeur. La file a été créée avant l'annonce du démarrage.
     let posted = unsafe { PostThreadMessageW(thread_id, WM_QUIT, 0, 0) };
     if posted == 0 {
+        // La file est créée avant l'annonce du démarrage. Si le thread est déjà
+        // terminé, sa jointure est immédiate. S'il est encore actif, une jointure
+        // sans signal pourrait bloque indéfiniment la fermeture : on conserve le
+        // verrou logique anti-clic et on journalise ce cas résiduel à recetter.
         eprintln!(
             "{}",
             windows_error("Capture Windows : PostThreadMessageW a échoué")
         );
-        return;
+        if !thread.is_finished() {
+            eprintln!(
+                "Capture Windows : thread encore actif après échec du signal, jointure non tentée"
+            );
+            return;
+        }
     }
 
     if thread.join().is_err() {
@@ -198,7 +207,7 @@ fn stop_hook_thread(thread_id: u32, thread: JoinHandle<()>) {
 fn install_context(
     events: Sender<AppEvent>,
     ctx: Context,
-    shared: Arc<Mutex<SharedState>>,
+    shared: SharedV2,
     ignore_clicks: Arc<AtomicBool>,
 ) -> Result<(), String> {
     let mut slot = HOOK_CONTEXT

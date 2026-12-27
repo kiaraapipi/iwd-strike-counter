@@ -1,7 +1,7 @@
 //! Éléments partagés par les panneaux V2 natifs.
 //!
-//! Ce module est isolé en attendant le lot 5. Il ne lit ni ne modifie le
-//! compteur V1 et ne crée aucune fenêtre de système d'exploitation supplémentaire.
+//! Ce module ne lit ni ne modifie le compteur V1 et ne crée aucune fenêtre de
+//! système d'exploitation supplémentaire. `V2UiState` coordonne ses transitions.
 
 use eframe::egui::{self, Color32, Rounding, Stroke, Vec2};
 use std::time::Duration;
@@ -32,6 +32,7 @@ pub enum PanelKind {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[allow(dead_code)] // Charge détaillée vérifiée par les tests de transition.
 pub enum PanelCommand {
     Open(PanelKind),
     Close,
@@ -66,10 +67,12 @@ impl PanelState {
         self.open.or(self.closing)
     }
 
+    #[cfg(test)]
     pub fn pending(&self) -> Option<PanelKind> {
         self.pending
     }
 
+    #[cfg(test)]
     pub fn closing(&self) -> Option<PanelKind> {
         self.closing
     }
@@ -80,6 +83,17 @@ impl PanelState {
 
     pub fn is_transitioning(&self) -> bool {
         self.closing.is_some()
+    }
+
+    fn begin_close(&mut self) -> bool {
+        self.badge_detail = None;
+        self.pending = None;
+        if let Some(current) = self.open.take() {
+            self.closing = Some(current);
+            true
+        } else {
+            false
+        }
     }
 
     pub fn request(&mut self, requested: PanelKind) -> PanelCommand {
@@ -95,7 +109,7 @@ impl PanelState {
 
         match self.open {
             Some(current) if current == requested => {
-                self.open = None;
+                self.begin_close();
                 PanelCommand::Close
             }
             Some(current) => {
@@ -145,7 +159,10 @@ impl PanelState {
         if self.badge_detail.take().is_some() {
             return true;
         }
-        self.close()
+        if self.is_transitioning() {
+            return self.close();
+        }
+        self.begin_close()
     }
 
     /// Le passage en Compact ferme Classement et Inventaire, mais conserve
@@ -190,6 +207,7 @@ pub fn panel_frame(detail_open: bool) -> egui::Frame {
 
 /// Taille de viewport native de départ, marges transparentes de 64 px incluses.
 /// Le panneau est attaché au-dessus du widget sans déplacer sa largeur.
+#[allow(dead_code)] // Référence géométrique conservée pour les recettes natives.
 pub fn native_viewport_size(widget_size: Vec2, panel_height: Option<f32>) -> Vec2 {
     let panel_height = panel_height.unwrap_or(0.0).clamp(0.0, MAX_PANEL_HEIGHT);
     let content_width = if panel_height > 0.0 {
@@ -249,6 +267,11 @@ mod tests {
         assert_eq!(state.request(PanelKind::Inventory), PanelCommand::Close);
         assert_eq!(state.open(), None);
         assert_eq!(state.pending(), None);
+        assert_eq!(state.displayed(), Some(PanelKind::Inventory));
+        assert!(state.is_transitioning());
+        assert_eq!(state.finish_close(), None);
+        assert_eq!(state.displayed(), None);
+        assert!(!state.is_transitioning());
     }
 
     #[test]
@@ -261,6 +284,9 @@ mod tests {
         assert_eq!(state.badge_detail(), None);
         assert!(state.escape());
         assert_eq!(state.open(), None);
+        assert_eq!(state.displayed(), Some(PanelKind::Inventory));
+        assert_eq!(state.finish_close(), None);
+        assert_eq!(state.displayed(), None);
     }
 
     #[test]

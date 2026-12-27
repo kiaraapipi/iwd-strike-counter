@@ -1,4 +1,4 @@
-//! Panneau Classement V2 natif, isolé du câblage vivant prévu au lot 5.
+//! Panneau Classement V2 natif, alimenté par l'instantané du registry fourni par l'IHM.
 
 use crate::{
     net::{RankedPeer, RegistrySnapshot},

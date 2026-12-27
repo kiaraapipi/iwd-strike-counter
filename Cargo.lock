@@ -1631,6 +1631,7 @@ dependencies = [
  "hex",
  "image",
  "keyring",
+ "nix 0.23.2",
  "rand",
  "rodio",
  "serde",

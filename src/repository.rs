@@ -1,8 +1,9 @@
-//! Repository V2 isolé de la production V1.
+//! Repository V2 chiffré, sans lecture ni migration de la production V1.
 //!
 //! `state.v2` contient un JSON strict dans une enveloppe AES-256-GCM. Les
 //! métadonnées de l'en-tête authentifié sont recoupées avec la charge. Le
-//! câblage de ce repository au saver, à la capture et à l'IHM reste au lot 5.
+//! saver sérialise les écritures hors du callback de capture et hors du verrou
+//! du domaine ; l'IHM ne lit jamais directement les fichiers chiffrés.
 
 use crate::{
     core::v2::{
@@ -95,7 +96,9 @@ pub const fn size_status(ciphertext_len: usize) -> SizeStatus {
 #[derive(Debug)]
 pub struct LoadOutcome {
     pub state: DomainState,
+    #[allow(dead_code)] // Mesure conservée pour les recettes de persistance LOT6.
     pub ciphertext_len: usize,
+    #[allow(dead_code)] // État de taille vérifié par les tests du repository.
     pub size: SizeStatus,
     pub warnings: Vec<String>,
 }
@@ -113,7 +116,7 @@ pub struct ResetOutcome {
     pub warnings: Vec<String>,
 }
 
-/// Abstraction attendue par le futur saver V2. Les tickets du domaine restent
+/// Abstraction utilisée par le saver V2. Les tickets du domaine restent
 /// hors du repository : celui-ci ne fait que valider et persister leurs
 /// snapshots, puis le domaine confirme ou restaure sa transition.
 pub trait StateRepository: Send + 'static {

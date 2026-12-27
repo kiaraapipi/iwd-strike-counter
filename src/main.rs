@@ -7,39 +7,32 @@ mod build_mode;
 mod capture;
 mod core;
 mod fonts;
-#[allow(dead_code)] // Socle d'inventaire V2 isolé en attendant le lot 5.
 mod inventory;
-#[allow(dead_code)] // Composants Inventaire V2 isolés en attendant le lot 5.
 mod inventory_view;
 mod keystore;
 mod message;
-#[allow(dead_code)] // Runtime V2 isolé ; aucun faux état V2 n'est créé depuis la V1.
 mod net;
-#[allow(dead_code)] // Géométrie et transitions partagées par les panneaux V2.
 mod panel;
-#[allow(dead_code)] // Classement natif V2 isolé en attendant le lot 5.
 mod ranking_view;
-#[allow(dead_code)] // Historique du taux V2 isolé en attendant le lot 5.
 mod rate;
 mod rendering;
-#[allow(dead_code)] // Repository V2 isolé ; son câblage au saver reste au lot 5.
 mod repository;
+mod runtime;
 mod saver;
-mod storage;
-#[allow(dead_code)] // Coordination des vues V2 en attendant le câblage du lot 5.
 mod v2_ui;
-#[allow(dead_code)] // Contrôles et total adaptatif V2 en attendant le lot 5.
+#[allow(dead_code)] // Composants widget autonomes conservés pour les recettes visuelles.
 mod widget_view;
 
 use app::{
-    default_window_level, with_shadow_margins, ClickerApp, COMPACT_SIZE, NORMAL_SIZE,
-    SETTINGS_CONFIRM_SIZE,
+    default_window_level, with_shadow_margins, ClickerApp, NetworkSession, COMPACT_SIZE,
+    NORMAL_SIZE, SETTINGS_CONFIRM_SIZE,
 };
 use capture::spawn_capture;
-use core::SharedState;
 use eframe::egui::Vec2;
 use keystore::SystemKeyStore;
 use rendering::{GlassRenderer, GraphicsErrorApp};
+use repository::{FileStateRepository, StateRepository};
+use runtime::{MonotonicClock, SharedV2};
 use saver::spawn_saver;
 use std::{
     env,
@@ -49,7 +42,6 @@ use std::{
     sync::{atomic::AtomicBool, mpsc::channel, Arc, Mutex},
     time::Duration,
 };
-use storage::Storage;
 
 fn total_edit_compiled() -> bool {
     matches!(option_env!("IWD_TOTAL_EDIT"), Some("1"))
@@ -273,6 +265,18 @@ fn main() {
     }
 }
 
+fn offline_identity(data_dir: &Path) -> Result<net::LocalIdentity, net::NetError> {
+    let config = net::load_or_create_config(
+        data_dir,
+        &std::collections::HashSet::new(),
+        &mut rand::thread_rng(),
+    )?;
+    Ok(net::LocalIdentity {
+        instance_id: config.instance_id,
+        pseudo: config.pseudo,
+    })
+}
+
 fn run() -> Result<(), Box<dyn Error>> {
     let Some(config) = Config::parse(env::args().skip(1))? else {
         print_help();
@@ -290,10 +294,7 @@ fn run() -> Result<(), Box<dyn Error>> {
     }
 
     let allow_total_edit = config.allow_total_edit && total_edit_compiled();
-    let storage = Storage::new(config.data_dir, SystemKeyStore);
-    let loaded = storage.load_or_create()?;
-    let startup_warning = loaded.warning;
-    let shared = Arc::new(Mutex::new(SharedState::new(loaded.snapshot)));
+    let data_dir = config.data_dir.clone();
     let (event_tx, event_rx) = channel();
     let (command_tx, command_rx) = channel();
     let save_interval = config.save_interval;
@@ -359,12 +360,57 @@ fn run() -> Result<(), Box<dyn Error>> {
                 }
             };
 
-            // Lots 3 et 4 : les modules V2 sont compilés et testés isolément.
-            // Aucun runtime réseau n'est démarré depuis le compteur V1 ; le
-            // câblage domaine/repository/réseau/IHM est explicitement au lot 5.
+            // Lot 5 : le domaine V2 et le réseau ne démarrent qu'après OpenGL.
+            // Aucun fichier counter.v1 n'est lu, migré ou supprimé.
+            let clock = MonotonicClock::new();
+            let repository = FileStateRepository::new(data_dir.clone(), SystemKeyStore);
+            let loaded = match repository.load_or_create(clock.now()) {
+                Ok(loaded) => loaded,
+                Err(error) => {
+                    eprintln!("iWD Strike Counter : chargement V2 impossible : {error}");
+                    return Box::new(GraphicsErrorApp::new(format!(
+                        "Chargement de state.v2 impossible : {error}"
+                    ))) as Box<dyn eframe::App>;
+                }
+            };
+            let shared = match SharedV2::new(loaded.state, clock) {
+                Ok(shared) => shared,
+                Err(error) => {
+                    return Box::new(GraphicsErrorApp::new(format!(
+                        "Projection V2 initiale impossible : {error}"
+                    ))) as Box<dyn eframe::App>;
+                }
+            };
+            let mut startup_warnings = loaded.warnings;
+            let (network, identity, identity_persistent) =
+                match net::NetworkHandle::spawn(&data_dir, shared.local()) {
+                    Ok(handle) => {
+                        let identity = handle.identity();
+                        (Some(handle), identity, true)
+                    }
+                    Err(error) => {
+                        startup_warnings.push(format!(
+                            "Réseau indisponible : {error}. Mode local actif, le comptage continue."
+                        ));
+                        match offline_identity(&data_dir) {
+                            Ok(identity) => (None, identity, true),
+                            Err(identity_error) => {
+                                startup_warnings.push(format!(
+                                    "network.json indisponible : {identity_error}. Identité temporaire non persistée."
+                                ));
+                                (None, net::temporary_identity(), false)
+                            }
+                        }
+                    }
+                };
+            let startup_warning = if startup_warnings.is_empty() {
+                None
+            } else {
+                Some(startup_warnings.join(" ; "))
+            };
             let saver = spawn_saver(
-                storage,
-                Arc::clone(&shared),
+                repository,
+                shared.clone(),
                 command_tx,
                 command_rx,
                 event_tx.clone(),
@@ -375,7 +421,7 @@ fn run() -> Result<(), Box<dyn Error>> {
                 Some(spawn_capture(
                     ctx,
                     event_tx,
-                    Arc::clone(&shared),
+                    shared.clone(),
                     Arc::clone(&capture_ignore),
                 ))
             } else {
@@ -391,6 +437,12 @@ fn run() -> Result<(), Box<dyn Error>> {
                 renderer,
                 badge_textures,
                 allow_total_edit,
+                NetworkSession {
+                    data_dir,
+                    handle: network,
+                    identity,
+                    persistent: identity_persistent,
+                },
             )) as Box<dyn eframe::App>
         }),
     );

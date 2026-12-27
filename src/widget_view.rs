@@ -210,6 +210,33 @@ fn icon_button(
     clicked
 }
 
+/// Bouton absolu pour l'intégration dans la bande validée existante. La vue
+/// reste native et ne crée aucune fenêtre supplémentaire.
+pub fn show_absolute_control(
+    ui: &mut egui::Ui,
+    rect: Rect,
+    kind: PanelKind,
+    active: bool,
+    tooltip: &str,
+) -> bool {
+    let response = ui
+        .interact(rect, egui::Id::new(("iwd-v2-control", kind)), Sense::click())
+        .on_hover_text(tooltip);
+    if active || response.hovered() {
+        ui.painter().rect_filled(
+            rect,
+            Rounding::same(8.0),
+            if active { EYES } else { STITCH },
+        );
+    }
+    match kind {
+        PanelKind::Settings => paint_gear(ui, rect, PINK),
+        PanelKind::Ranking => paint_trophy(ui, rect, PINK),
+        PanelKind::Inventory => paint_bag(ui, rect, PINK),
+    }
+    response.clicked()
+}
+
 /// Bande de contrôles seule. En Normal : logo, sac conditionnel, espace,
 /// rang, coupe, roue. En Compact : rang et roue uniquement.
 pub fn show_controls(ui: &mut egui::Ui, controls: &WidgetControls) -> Option<PanelKind> {
@@ -266,7 +293,7 @@ pub fn show_controls(ui: &mut egui::Ui, controls: &WidgetControls) -> Option<Pan
 pub struct TotalView<'a> {
     pub mode: WidgetMode,
     pub formatted_total: &'a str,
-    /// Index dans `BADGES`, fourni par le domaine V2 lors du lot 5.
+    /// Index dans `BADGES`, fourni par la projection du domaine V2.
     pub current_badge: Option<usize>,
 }
 

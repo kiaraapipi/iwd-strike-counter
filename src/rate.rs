@@ -28,8 +28,12 @@ impl RateTime {
 }
 
 /// Représentation compacte `[unix_seconds, delta_virtuel_signé]` du CDC.
+///
+/// Le delta reste un nombre JSON, y compris au-delà de `i64`, afin de couvrir
+/// tout ajustement admin entre `0` et `u64::MAX`. serde_json 1.0.107 sérialise
+/// et analyse directement les entiers `i128`, sans feature supplémentaire.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-pub struct RateBucket(pub i64, pub i64);
+pub struct RateBucket(pub i64, pub i128);
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -64,7 +68,7 @@ pub struct RateInspection {
 struct Bucket {
     monotonic_seconds: u64,
     unix_seconds: i64,
-    delta: i64,
+    delta: i128,
     occupied: bool,
 }
 
@@ -81,7 +85,8 @@ impl Bucket {
 struct RecordPreparation {
     expired_buckets: usize,
     aggregate_into_latest: bool,
-    aggregated_delta: i64,
+    aggregated_delta: i128,
+    signed_sum: i128,
 }
 
 /// Buffer circulaire à allocation fixe. Les cases vides ne sont pas sérialisées.
@@ -140,8 +145,8 @@ impl Rate {
         }
 
         let mut pending = Vec::with_capacity(snapshot.buckets.len());
-        let mut expired_buckets = 0_usize;
-        for RateBucket(unix_seconds, delta) in snapshot.buckets {
+        let mut retained_start = 0_usize;
+        for (index, RateBucket(unix_seconds, delta)) in snapshot.buckets.into_iter().enumerate() {
             let age = i128::from(now.unix_seconds) - i128::from(unix_seconds);
             if age < 0 {
                 return Err(RateError::InvalidSnapshot(
@@ -149,12 +154,26 @@ impl Rate {
                 ));
             }
             if age >= i128::from(WINDOW_SECONDS) {
-                expired_buckets += 1;
-                continue;
+                retained_start = index + 1;
             }
-            let desired_monotonic = now.monotonic_seconds.saturating_sub(age as u64);
-            pending.push((desired_monotonic, unix_seconds, delta));
+            pending.push((unix_seconds, delta, age));
         }
+
+        // Les deltas d'un état de domaine se télescopent dans l'ordre
+        // chronologique. Après une inversion de l'horloge Unix, filtrer chaque
+        // case indépendamment pourrait conserver deux gains et expirer seulement
+        // la perte intermédiaire, puis gonfler artificiellement le taux. On
+        // conserve donc toujours un suffixe : tout ce qui précède la dernière
+        // case expirée est élagué par prudence, même si son âge Unix est recent.
+        let expired_buckets = retained_start;
+        pending.drain(..retained_start);
+        let mut pending: Vec<(u64, i64, i128)> = pending
+            .into_iter()
+            .map(|(unix_seconds, delta, age)| {
+                let desired_monotonic = now.monotonic_seconds.saturating_sub(age as u64);
+                (desired_monotonic, unix_seconds, delta)
+            })
+            .collect();
 
         // En cas d'inversion due à l'horloge Unix, on recule les cases
         // anciennes au lieu d'avancer les plus récentes dans la seconde
@@ -169,7 +188,7 @@ impl Rate {
         for (monotonic_seconds, unix_seconds, delta) in pending {
             let signed_sum = restored
                 .signed_sum
-                .checked_add(i128::from(delta))
+                .checked_add(delta)
                 .ok_or(RateError::RateOverflow)?;
             let index = restored.len;
             restored.buckets[index] = Bucket {
@@ -199,16 +218,17 @@ impl Rate {
 
     /// Fait vieillir l'historique sans ajouter de delta.
     pub fn advance(&mut self, time: RateTime) -> Result<RateChange, RateError> {
-        let inspection = self.inspect(time)?;
-        self.commit_expiration(time.monotonic_seconds, inspection.expired_buckets);
+        let preparation = self.prepare_record(time, 0)?;
+        self.commit_expiration(time.monotonic_seconds, preparation.expired_buckets);
+        self.signed_sum = preparation.signed_sum;
         Ok(RateChange {
-            expired_buckets: inspection.expired_buckets,
+            expired_buckets: preparation.expired_buckets,
         })
     }
 
     /// Ajoute un delta signé, en agrégeant les événements de la même seconde
     /// monotone. Toute erreur est détectée avant la mutation du buffer.
-    pub fn record(&mut self, time: RateTime, delta: i64) -> Result<RateChange, RateError> {
+    pub fn record(&mut self, time: RateTime, delta: i128) -> Result<RateChange, RateError> {
         let preparation = self.prepare_record(time, delta)?;
         self.commit_expiration(time.monotonic_seconds, preparation.expired_buckets);
 
@@ -232,8 +252,8 @@ impl Rate {
                 self.next_index = (index + 1) % BUCKET_COUNT;
                 self.len += 1;
             }
-            self.signed_sum += i128::from(delta);
         }
+        self.signed_sum = preparation.signed_sum;
 
         Ok(RateChange {
             expired_buckets: preparation.expired_buckets,
@@ -267,12 +287,13 @@ impl Rate {
         }
     }
 
+    #[cfg(test)]
     pub fn signed_sum(&self) -> i128 {
         self.signed_sum
     }
 
-    /// `max(0, somme)` sans division ni arrondi. `u128` conserve exactement
-    /// toutes les sommes possibles de 3 600 deltas `i64`.
+    /// `max(0, somme)` sans division ni arrondi. La somme est additionnée avec
+    /// des contrôles `i128`, puis convertie sans perte vers `u128` si positive.
     pub fn clicks_per_hour(&self) -> u128 {
         if self.signed_sum <= 0 {
             0
@@ -286,14 +307,17 @@ impl Rate {
         u64::try_from(self.clicks_per_hour()).map_err(|_| RateError::RateOverflow)
     }
 
+    #[cfg(test)]
     pub fn len(&self) -> usize {
         self.len
     }
 
+    #[cfg(test)]
     pub fn is_empty(&self) -> bool {
         self.len == 0
     }
 
+    #[cfg(test)]
     pub fn last_monotonic_seconds(&self) -> Option<u64> {
         self.last_monotonic_seconds
     }
@@ -348,16 +372,14 @@ impl Rate {
             let index = self
                 .oldest_index()
                 .expect("une case à expirer possède un index");
-            let bucket = self.buckets[index];
-            debug_assert!(bucket.occupied);
-            self.signed_sum -= i128::from(bucket.delta);
+            debug_assert!(self.buckets[index].occupied);
             self.buckets[index] = Bucket::EMPTY;
             self.len -= 1;
         }
         self.last_monotonic_seconds = Some(monotonic_seconds);
     }
 
-    fn prepare_record(&self, time: RateTime, delta: i64) -> Result<RecordPreparation, RateError> {
+    fn prepare_record(&self, time: RateTime, delta: i128) -> Result<RecordPreparation, RateError> {
         self.check_clock(time.monotonic_seconds)?;
         let mut expired_buckets = self.count_expired(time.monotonic_seconds);
         let remaining = self.len - expired_buckets;
@@ -376,6 +398,22 @@ impl Rate {
         if delta != 0 && !aggregate_into_latest && remaining == BUCKET_COUNT {
             expired_buckets += 1;
         }
+
+        // Prévalide la somme après les expirations puis après le nouveau delta.
+        // Aucune case n'est retirée si l'une de ces additions contrôlées échoue.
+        let mut signed_sum = self.signed_sum;
+        let mut index = self.oldest_index();
+        for _ in 0..expired_buckets {
+            let current = index.expect("une case à expirer possède un index");
+            signed_sum = signed_sum
+                .checked_sub(self.buckets[current].delta)
+                .ok_or(RateError::RateOverflow)?;
+            index = (current + 1) % BUCKET_COUNT;
+        }
+        signed_sum = signed_sum
+            .checked_add(delta)
+            .ok_or(RateError::RateOverflow)?;
+
         let aggregated_delta = if aggregate_into_latest {
             let latest = self
                 .latest_index()
@@ -387,13 +425,11 @@ impl Rate {
         } else {
             delta
         };
-        self.signed_sum
-            .checked_add(i128::from(delta))
-            .ok_or(RateError::RateOverflow)?;
         Ok(RecordPreparation {
             expired_buckets,
             aggregate_into_latest,
             aggregated_delta,
+            signed_sum,
         })
     }
 }
@@ -502,19 +538,36 @@ mod tests {
     #[test]
     fn bucket_delta_overflow_is_atomic() {
         let mut rate = Rate::new();
-        rate.record(at(0, 0), i64::MAX).unwrap();
+        rate.record(at(0, 0), -i128::MAX).unwrap();
+        rate.record(at(1, 1), i128::MAX).unwrap();
         let before = rate.snapshot();
 
-        assert_eq!(rate.record(at(0, 0), 1), Err(RateError::DeltaOverflow));
+        // La somme globale resterait valide (1), mais la case de la seconde 1
+        // déborderait en passant de i128::MAX à i128::MAX + 1.
+        assert_eq!(rate.record(at(1, 1), 1), Err(RateError::DeltaOverflow));
         assert_eq!(rate.snapshot(), before);
-        assert_eq!(rate.signed_sum(), i128::from(i64::MAX));
+        assert_eq!(rate.signed_sum(), 0);
+    }
+
+    #[test]
+    fn signed_sum_overflow_is_atomic() {
+        let mut rate = Rate::new();
+        rate.record(at(0, 0), i128::MAX).unwrap();
+        let before = rate.snapshot();
+
+        assert_eq!(rate.record(at(0, 0), 1), Err(RateError::RateOverflow));
+        assert_eq!(rate.snapshot(), before);
+        assert_eq!(rate.signed_sum(), i128::MAX);
     }
 
     #[test]
     fn network_conversion_rejects_a_rate_above_u64() {
+        // Ce conteneur public accepte des états artificiels que `DomainState`
+        // refuse à la restauration ; le test borne donc aussi la conversion.
         let mut rate = Rate::new();
         for second in 0..3 {
-            rate.record(at(second, second as i64), i64::MAX).unwrap();
+            rate.record(at(second, second as i64), i128::from(i64::MAX))
+                .unwrap();
         }
         assert_eq!(rate.clicks_per_hour(), (3 * i128::from(i64::MAX)) as u128);
         assert_eq!(rate.try_clicks_per_hour_u64(), Err(RateError::RateOverflow));
@@ -579,11 +632,36 @@ mod tests {
     }
 
     #[test]
+    fn unix_reversal_restore_keeps_a_chronological_suffix() {
+        let maximum = i128::from(u64::MAX);
+        let snapshot = RateSnapshot {
+            bucket_seconds: BUCKET_SECONDS,
+            buckets: vec![
+                RateBucket(1_000, maximum),
+                RateBucket(0, -maximum),
+                RateBucket(1_000, maximum),
+            ],
+        };
+        let restored = Rate::from_snapshot(snapshot, at(4_000, 4_000)).unwrap();
+
+        // La case intermédiaire est expirée. La première, plus ancienne dans
+        // l'ordre chronologique, est aussi élaguée pour ne pas additionner deux
+        // gains sans la perte qui les sépare.
+        assert_eq!(restored.expired_buckets, 2);
+        assert_eq!(restored.rate.signed_sum(), maximum);
+        assert_eq!(
+            restored.rate.snapshot().buckets,
+            vec![RateBucket(1_000, maximum)]
+        );
+        assert_eq!(restored.rate.try_clicks_per_hour_u64(), Ok(u64::MAX));
+    }
+
+    #[test]
     fn full_restored_buffer_drops_the_oldest_bucket_before_overwriting() {
         let snapshot = RateSnapshot {
             bucket_seconds: BUCKET_SECONDS,
             buckets: (0..BUCKET_COUNT)
-                .map(|value| RateBucket(1_000, value as i64))
+                .map(|value| RateBucket(1_000, value as i128))
                 .collect(),
         };
         let mut restored = Rate::from_snapshot(snapshot, at(10_000, 1_000)).unwrap();
@@ -630,6 +708,40 @@ mod tests {
             Rate::from_snapshot(too_many, at(0, 0)),
             Err(RateError::InvalidSnapshot(_))
         ));
+    }
+
+    #[test]
+    fn delta_json_preserves_legacy_numbers_and_roundtrips_extended_values() {
+        let legacy = RateBucket(1_000, 4);
+        let encoded = serde_json::to_string(&legacy).unwrap();
+        assert_eq!(encoded, "[1000,4]");
+        assert_eq!(serde_json::from_str::<RateBucket>(&encoded).unwrap(), legacy);
+
+        for delta in [
+            i128::from(u64::MAX),
+            -i128::from(u64::MAX),
+            i128::from(u64::MAX) * 2,
+        ] {
+            let bucket = RateBucket(1_000, delta);
+            let encoded = serde_json::to_string(&bucket).unwrap();
+            assert_eq!(encoded, format!("[1000,{delta}]"));
+            assert_eq!(serde_json::from_str::<RateBucket>(&encoded).unwrap(), bucket);
+        }
+    }
+
+    #[test]
+    fn delta_json_rejects_strings_noncanonical_numbers_and_i128_overflow() {
+        for encoded in [
+            "[1000,\"4\"]",
+            "[1000,+1]",
+            "[1000,01]",
+            "[1000, 1.0]",
+        ] {
+            assert!(serde_json::from_str::<RateBucket>(encoded).is_err());
+        }
+
+        let overflow = format!("[1000,{}0]", i128::MAX);
+        assert!(serde_json::from_str::<RateBucket>(&overflow).is_err());
     }
 
     #[test]

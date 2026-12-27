@@ -2,23 +2,32 @@ use crate::{
     audio::SoundBoard,
     badges::BadgeTextures,
     capture::CaptureHandle,
-    core::{
-        badge_for_total, badge_index_for_total, highest_badge_crossed, Badge, BadgeRarity,
-        SharedState, BADGES,
-    },
+    core::{Badge, BadgeRarity, BADGES},
+    core::v2::DomainEvent,
     fonts::font,
+    inventory_view::{self, OwnedBadge},
     message::{AppEvent, SaveCommand},
+    net::{
+        LocalIdentity, NetworkHandle, PseudoPersistence, PseudoUpdateError, RegistrySnapshot,
+    },
+    panel::{PanelKind, EYES},
+    ranking_view,
     rendering::{self, GlassRenderer},
+    runtime::SharedV2,
     saver::SaverHandle,
+    v2_ui::{V2Frame, V2UiState},
+    widget_view::{self, WidgetMode},
 };
 use eframe::egui::viewport::WindowLevel;
 use eframe::egui::{
     self, Color32, CursorIcon, Id, Pos2, Rect, Rounding, Sense, Stroke, Vec2, ViewportCommand,
 };
 use eframe::egui_glow::{self, glow};
+use std::collections::HashSet;
+use std::path::PathBuf;
 use std::sync::{
     mpsc::{Receiver, Sender, TryRecvError},
-    Arc, Mutex, MutexGuard,
+    Arc, Mutex,
 };
 use std::time::Duration;
 
@@ -68,6 +77,9 @@ const HINGE_SCREW_OFFSETS: [f32; 2] = [9.5, 32.5];
 const HINGE_SCREW_CENTER_Y: f32 = 8.5;
 
 const PANEL_ANIMATION_SECONDS: f32 = 0.18;
+const DOMAIN_SYNC_INTERVAL: Duration = Duration::from_millis(250);
+const REGISTRY_SYNC_OPEN: Duration = Duration::from_millis(250);
+const REGISTRY_SYNC_CLOSED: Duration = Duration::from_secs(1);
 const RESET_TRAY_ANIMATION_SECONDS: f32 = 0.44;
 const RESET_TRAY_HEIGHT: f32 = 240.0;
 const RESET_MAX_DIGITS: usize = 20;
@@ -80,18 +92,10 @@ const COMPACT_PADDING_RIGHT: f32 = 12.0;
 const COMPACT_CONTENT_GAP: f32 = 10.0;
 const COMPACT_BADGE_PADDING: f32 = 8.0;
 const COMPACT_BADGE_GAP: f32 = 6.0;
-const COMPACT_TEXT_WIDTH: f32 = COMPACT_SIZE.x
-    - 2.0
-    - COMPACT_PADDING_LEFT
-    - COMPACT_PADDING_RIGHT
-    - COMPACT_CONTENT_GAP
-    - GEAR_SIZE;
-const COMPACT_BADGE_TEXT_WIDTH: f32 = COMPACT_SIZE.x
-    - 2.0
-    - 2.0 * COMPACT_BADGE_PADDING
-    - COMPACT_BADGE_SIZE
-    - GEAR_SIZE
-    - 2.0 * COMPACT_BADGE_GAP;
+const COMPACT_RANK_WIDTH: f32 = 38.0;
+const COMPACT_RANK_HEIGHT: f32 = 22.0;
+const COMPACT_RANK_GEAR_GAP: f32 = 4.0;
+const COMPACT_RANK_TEXT_GAP: f32 = 4.0;
 
 const INK: Color32 = Color32::from_rgb(8, 15, 34);
 const NAVY: Color32 = Color32::from_rgb(17, 28, 56);
@@ -146,17 +150,29 @@ impl Layout {
     }
 
     fn compute_with_reset(mode_animation: f32, panel_present: bool, reset_animation: f32) -> Self {
+        let panel_height = lerp(
+            SETTINGS_SIZE.y,
+            SETTINGS_CONFIRM_SIZE.y,
+            reset_animation.clamp(0.0, 1.0),
+        );
+        Self::compute_with_panel_height(mode_animation, panel_present, panel_height)
+    }
+
+    fn compute_with_panel_height(
+        mode_animation: f32,
+        panel_present: bool,
+        requested_panel_height: f32,
+    ) -> Self {
         let mode_animation = mode_animation.clamp(0.0, 1.0);
-        let reset_animation = reset_animation.clamp(0.0, 1.0);
         let main_size = Vec2::new(
             lerp(COMPACT_SIZE.x, NORMAL_SIZE.x, mode_animation),
             lerp(COMPACT_SIZE.y, NORMAL_SIZE.y, mode_animation),
         );
-        let panel_size = Vec2::new(
-            SETTINGS_SIZE.x,
-            lerp(SETTINGS_SIZE.y, SETTINGS_CONFIRM_SIZE.y, reset_animation),
-        );
-        let panel_height = if panel_present { panel_size.y } else { 0.0 };
+        let panel_height = if panel_present {
+            requested_panel_height.clamp(0.0, SETTINGS_CONFIRM_SIZE.y)
+        } else {
+            0.0
+        };
         let content_size = Vec2::new(
             if panel_present {
                 SETTINGS_SIZE.x.max(main_size.x)
@@ -179,7 +195,7 @@ impl Layout {
             main_size,
             main_offset,
             panel_offset,
-            panel_size: Vec2::new(panel_size.x, panel_height),
+            panel_size: Vec2::new(SETTINGS_SIZE.x, panel_height),
             panel_present,
         }
     }
@@ -200,6 +216,11 @@ struct InterfaceActions {
     reset_backspace: bool,
     confirm_reset: bool,
     apply_total: bool,
+    toggle_ranking: bool,
+    toggle_inventory: bool,
+    edit_pseudo: bool,
+    apply_pseudo: bool,
+    cancel_pseudo: bool,
 }
 
 impl InterfaceActions {
@@ -225,25 +246,22 @@ impl InterfaceActions {
         self.reset_backspace |= other.reset_backspace;
         self.confirm_reset |= other.confirm_reset;
         self.apply_total |= other.apply_total;
+        self.toggle_ranking |= other.toggle_ranking;
+        self.toggle_inventory |= other.toggle_inventory;
+        self.edit_pseudo |= other.edit_pseudo;
+        self.apply_pseudo |= other.apply_pseudo;
+        self.cancel_pseudo |= other.cancel_pseudo;
     }
 }
 
-fn badge_animation_key(total: u64) -> usize {
-    badge_index_for_total(total).map_or(0, |index| index + 1)
-}
-
-fn badge_floor_for_total(total: u64) -> u64 {
-    badge_index_for_total(total).map_or(0, |index| BADGES[index].threshold)
-}
-
-fn badge_sound_for_transition(previous_total: u64, total: u64, sound_floor: u64) -> Option<usize> {
-    highest_badge_crossed(previous_total, total)
-        .filter(|index| BADGES[*index].threshold > sound_floor)
+fn badge_animation_key_for_index(index: Option<usize>) -> usize {
+    index.map_or(0, |index| index + 1)
 }
 
 #[derive(Clone, Copy)]
 struct MainView<'a> {
     total: u64,
+    current_badge: Option<usize>,
     status: Option<&'a str>,
     badge_textures: &'a BadgeTextures,
     compact: bool,
@@ -252,6 +270,10 @@ struct MainView<'a> {
     badge_animation: f32,
     now: f64,
     native_wayland: bool,
+    inventory_non_empty: bool,
+    rank: Option<(usize, usize)>,
+    ranking_open: bool,
+    inventory_open: bool,
 }
 
 #[derive(Clone, Copy)]
@@ -294,6 +316,13 @@ fn options_are_locked(
     reset_in_flight || total_edit_in_flight || (!confirming && reset_tray_animation > 0.001)
 }
 
+fn interval_elapsed(last: Option<f64>, now: f64, interval: Duration) -> bool {
+    match last {
+        Some(previous) => now - previous >= interval.as_secs_f64(),
+        None => true,
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum CoverAlarmTransition {
     Play,
@@ -315,20 +344,73 @@ struct TotalEditView<'a> {
     in_flight: bool,
 }
 
+pub struct NetworkSession {
+    pub data_dir: PathBuf,
+    pub handle: Option<NetworkHandle>,
+    pub identity: LocalIdentity,
+    pub persistent: bool,
+}
+
+impl NetworkSession {
+    fn network_available(&self) -> bool {
+        self.handle.as_ref().is_some_and(NetworkHandle::is_available)
+    }
+}
+
+fn registry_with_local_fallback(
+    shared: &SharedV2,
+    network: &NetworkSession,
+) -> Result<(RegistrySnapshot, Option<String>), String> {
+    let network_error = match network.handle.as_ref() {
+        Some(handle) if handle.is_available() => match handle.registry_snapshot() {
+            Ok(registry) => return Ok((registry, None)),
+            Err(error) => error,
+        },
+        _ => {
+            return shared
+                .local_registry(&network.identity)
+                .map(|registry| (registry, None));
+        }
+    };
+    match shared.local_registry(&network.identity) {
+        Ok(local) => Ok((
+            local,
+            Some(format!(
+                "Classement réseau indisponible : {network_error}. Mode local actif."
+            )),
+        )),
+        Err(local_error) => Err(format!(
+            "Classement indisponible : {network_error} ; repli local impossible : {local_error}"
+        )),
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+struct SoundKey {
+    epoch: u128,
+    generation: u64,
+    revision: u64,
+    badge_index: usize,
+}
+
 pub struct ClickerApp {
-    shared: Arc<Mutex<SharedState>>,
+    shared: SharedV2,
     events: Receiver<AppEvent>,
     command_tx: Sender<SaveCommand>,
-    _saver: SaverHandle,
+    saver: SaverHandle,
     capture: Option<CaptureHandle>,
+    network: NetworkSession,
+    registry: RegistrySnapshot,
+    v2_ui: V2UiState,
+    owned_badges: Vec<OwnedBadge>,
     total: u64,
+    current_badge: Option<usize>,
     badge_key: usize,
     rendered_badge_key: usize,
     badge_started_at: Option<f64>,
     badge_textures: BadgeTextures,
     audio: SoundBoard,
-    sound_floor: u64,
-    sound_epoch: u128,
+    played_sounds: HashSet<SoundKey>,
     capture_error: Option<String>,
     confirming: bool,
     reset_in_flight: bool,
@@ -338,7 +420,6 @@ pub struct ClickerApp {
     positioned: bool,
     viewport_configured: bool,
     native_wayland: bool,
-    show_options: bool,
     mode: DisplayMode,
     always_on_top: bool,
     applied_layout: Option<Layout>,
@@ -354,27 +435,54 @@ pub struct ClickerApp {
     total_edit_error: Option<String>,
     total_edit_notice: Option<String>,
     total_edit_in_flight: bool,
+    pseudo_editing: bool,
+    pseudo_edit_value: String,
+    pseudo_edit_error: Option<String>,
+    pseudo_edit_notice: Option<String>,
+    last_update_time: Option<f64>,
+    last_domain_sync: Option<f64>,
+    last_registry_sync: Option<f64>,
 }
 
 impl ClickerApp {
     #[allow(clippy::too_many_arguments)]
     pub fn new(
-        shared: Arc<Mutex<SharedState>>,
+        shared: SharedV2,
         events: Receiver<AppEvent>,
         saver: SaverHandle,
         capture: Option<CaptureHandle>,
-        startup_warning: Option<String>,
+        mut startup_warning: Option<String>,
         native_wayland: bool,
         renderer: Arc<Mutex<GlassRenderer>>,
         badge_textures: BadgeTextures,
         allow_total_edit: bool,
+        network: NetworkSession,
     ) -> Self {
         let command_tx = saver.sender();
-        let (total, epoch) = {
-            let state = lock_shared(&shared);
-            (state.counter.total(), state.epoch)
+        let view = shared.view();
+        let total = view.virtual_clicks;
+        let current_badge = view.current_badge;
+        let active_badge = badge_animation_key_for_index(current_badge);
+        let owned_badges = inventory_view::owned_badges(&view.inventory);
+        let (registry, registry_warning) = match registry_with_local_fallback(&shared, &network) {
+            Ok((registry, warning)) => (registry, warning),
+            Err(error) => (
+                RegistrySnapshot {
+                    rows: Vec::new(),
+                    pending: 0,
+                    incompatible: Vec::new(),
+                },
+                Some(error),
+            ),
         };
-        let active_badge = badge_animation_key(total);
+        if let Some(error) = registry_warning {
+            let previous = startup_warning.take();
+            startup_warning = Some(match previous {
+                Some(previous) if !previous.is_empty() => format!("{error} {previous}"),
+                _ => error,
+            });
+        }
+        let pseudo_edit_value = network.identity.pseudo.clone();
         let capture_error = capture.as_ref().and_then(|capture| {
             let status = capture.status();
             if status.errors.is_empty() {
@@ -391,16 +499,20 @@ impl ClickerApp {
             shared,
             events,
             command_tx,
-            _saver: saver,
+            saver,
             capture,
+            network,
+            registry,
+            v2_ui: V2UiState::new(),
+            owned_badges,
             total,
+            current_badge,
             badge_key: active_badge,
             rendered_badge_key: usize::MAX,
             badge_started_at: None,
             badge_textures,
             audio: SoundBoard::new(),
-            sound_floor: badge_floor_for_total(total),
-            sound_epoch: epoch,
+            played_sounds: HashSet::new(),
             capture_error,
             confirming: false,
             reset_in_flight: false,
@@ -410,7 +522,6 @@ impl ClickerApp {
             positioned: false,
             viewport_configured: false,
             native_wayland,
-            show_options: false,
             mode: DisplayMode::Normal,
             always_on_top: DEFAULT_ALWAYS_ON_TOP,
             applied_layout: None,
@@ -426,7 +537,22 @@ impl ClickerApp {
             total_edit_error: None,
             total_edit_notice: None,
             total_edit_in_flight: false,
+            pseudo_editing: false,
+            pseudo_edit_value,
+            pseudo_edit_error: None,
+            pseudo_edit_notice: None,
+            last_update_time: None,
+            last_domain_sync: None,
+            last_registry_sync: None,
         }
+    }
+
+    fn show_options(&self) -> bool {
+        self.v2_ui.panel_state().open() == Some(PanelKind::Settings)
+    }
+
+    fn settings_displayed(&self) -> bool {
+        self.v2_ui.panel_state().displayed() == Some(PanelKind::Settings)
     }
 
     fn set_cover_open(&mut self, open: bool) {
@@ -440,18 +566,31 @@ impl ClickerApp {
     }
 
     fn clear_reset_flow(&mut self) {
+        // Une écriture effective verrouille aussi les fermetures indirectes
+        // (Échap, changement de panneau ou de mode), pas seulement les boutons.
+        if self.reset_in_flight || self.total_edit_in_flight {
+            return;
+        }
         // Toute fermeture du flux coupe l'alarme, même si le couvercle était déjà fermé.
         self.set_cover_open(false);
         self.confirming = false;
-        self.reset_in_flight = false;
         // Conserver la saisie pendant la rentrée du tiroir évite un clignotement.
         // enter_confirmation la réinitialise avant chaque nouvelle tentative.
     }
 
     fn close_options(&mut self) {
+        if self.reset_in_flight || self.total_edit_in_flight {
+            return;
+        }
         // Fermer Options referme tout le Reset et arrête donc aussi l'alarme.
+        // PanelState conserve l'ancien panneau pendant les 180 ms de fermeture.
+        if self.show_options() {
+            let _ = self.v2_ui.request_panel(PanelKind::Settings);
+        }
         self.clear_reset_flow();
-        self.show_options = false;
+        self.pseudo_editing = false;
+        self.pseudo_edit_error = None;
+        self.pseudo_edit_notice = None;
         if self.allow_total_edit {
             self.total_edit_error = None;
             self.total_edit_notice = None;
@@ -480,8 +619,9 @@ impl ClickerApp {
 
     fn apply_total_edit(&mut self) {
         if !self.allow_total_edit
-            || !self.show_options
+            || !self.show_options()
             || self.confirming
+            || self.reset_in_flight
             || self.total_edit_in_flight
         {
             return;
@@ -503,6 +643,88 @@ impl ClickerApp {
         }
     }
 
+    fn start_pseudo_edit(&mut self) {
+        if self.reset_in_flight || self.total_edit_in_flight || self.confirming {
+            return;
+        }
+        self.clear_reset_flow();
+        self.pseudo_editing = true;
+        self.pseudo_edit_value = self.network.identity.pseudo.clone();
+        self.pseudo_edit_error = None;
+        self.pseudo_edit_notice = None;
+    }
+
+    fn apply_pseudo(&mut self) {
+        if !self.pseudo_editing {
+            return;
+        }
+        let pseudo = self.pseudo_edit_value.trim().to_string();
+        let current_identity = self.network.identity.clone();
+        let result = match self.network.handle.as_mut() {
+            Some(handle) => handle.set_pseudo(&pseudo),
+            None if self.network.persistent => crate::net::persist_offline_pseudo(
+                &self.network.data_dir,
+                &current_identity,
+                &pseudo,
+            ),
+            None => crate::net::validate_identity(&current_identity, &pseudo)
+                .map(|()| LocalIdentity {
+                    instance_id: current_identity.instance_id.clone(),
+                    pseudo: pseudo.clone(),
+                })
+                .map_err(|source| PseudoUpdateError {
+                    source,
+                    identity: current_identity.clone(),
+                    persistence: PseudoPersistence::NotPersisted,
+                }),
+        };
+        match result {
+            Ok(identity) => {
+                self.network.identity = identity;
+                self.pseudo_edit_value = self.network.identity.pseudo.clone();
+                self.pseudo_editing = false;
+                self.pseudo_edit_error = None;
+                self.pseudo_edit_notice = Some(if self.network.persistent {
+                    "Pseudo enregistré dans network.json.".into()
+                } else {
+                    "Pseudo temporaire appliqué, mais non persisté.".into()
+                });
+                self.refresh_registry();
+            }
+            Err(error) => {
+                let PseudoUpdateError {
+                    source,
+                    identity,
+                    persistence,
+                } = error;
+                self.network.identity = identity;
+                let has_network = self.network.handle.is_some();
+                let message = match persistence {
+                    PseudoPersistence::NotPersisted => format!(
+                        "Pseudo non appliqué : {source}. Le pseudo demandé n'est pas persisté."
+                    ),
+                    PseudoPersistence::Persisted if has_network => format!(
+                        "Pseudo persisté dans network.json, mais l'annonce immédiate a échoué : {source}. Les annonces périodiques pourront prendre le relais."
+                    ),
+                    PseudoPersistence::Persisted => format!(
+                        "Pseudo confirmé dans network.json malgré l'erreur d'écriture : {source}."
+                    ),
+                    PseudoPersistence::Unknown => format!(
+                        "État du pseudo incertain : {source}. Vérifie network.json avant de réessayer."
+                    ),
+                };
+                if persistence != PseudoPersistence::Unknown {
+                    if persistence == PseudoPersistence::Persisted {
+                        self.pseudo_edit_value = self.network.identity.pseudo.clone();
+                    }
+                    self.refresh_registry();
+                }
+                self.pseudo_edit_error = Some(message);
+                self.pseudo_edit_notice = None;
+            }
+        }
+    }
+
     fn enter_confirmation(&mut self) {
         if !self.cover_open || self.confirming || self.total_edit_in_flight {
             return;
@@ -520,7 +742,7 @@ impl ClickerApp {
         // La capture native reste active et compte ce clic comme tous les autres.
         // L'IHM ne l'ajoute jamais une seconde fois : elle compare la saisie au
         // total partagé vivant au moment où CONFIRMER est traité.
-        let current_total = lock_shared(&self.shared).counter.total();
+        let current_total = self.shared.view().virtual_clicks;
         if !confirmation_matches(&self.confirmation_value, current_total) {
             self.confirmation_error =
                 Some("Valeur incorrecte. Utilise BACKSPACE ou referme le couvercle.".into());
@@ -528,43 +750,102 @@ impl ClickerApp {
         }
         self.reset_in_flight = true;
         self.confirmation_error = None;
-        if let Err(error) = self.command_tx.send(SaveCommand::Reset) {
+        if let Err(error) = self
+            .command_tx
+            .send(SaveCommand::Reset {
+                expected_virtual: current_total,
+            }) {
             self.reset_in_flight = false;
             self.confirmation_error = Some(format!("Reset impossible : {error}"));
         }
     }
 
     fn sync_total_from_shared(&mut self) {
-        let (total, epoch) = {
-            let state = lock_shared(&self.shared);
-            (state.counter.total(), state.epoch)
-        };
-        if epoch != self.sound_epoch {
-            // Un Reset change d'époque : ne jamais rejouer les badges de
-            // l'ancienne époque, même si un ancien événement arrive en retard.
-            self.sound_epoch = epoch;
-            self.sound_floor = badge_floor_for_total(total);
-        } else if total < self.total {
-            // Une diminution admin réarme les paliers au niveau réellement visible.
-            self.sound_floor = badge_floor_for_total(total);
-        } else if let Some(index) = badge_sound_for_transition(self.total, total, self.sound_floor)
-        {
-            // Une seule transition sonore par rafraîchissement : si plusieurs
-            // paliers sont sautés, seul le plus haut est joué.
-            let badge = &BADGES[index];
-            self.audio.play_tier(badge.rarity);
-            self.sound_floor = badge.threshold;
-        }
-        self.total = total;
-        self.badge_key = badge_animation_key(total);
+        let view = self.shared.view();
+        // Les clés contiennent déjà l'époque, la génération et la révision.
+        // Les conserver pendant un rollback évite de rejouer un ancien son si
+        // l'ancienne époque redevient valide.
+        self.total = view.virtual_clicks;
+        self.current_badge = view.current_badge;
+        self.badge_key = badge_animation_key_for_index(view.current_badge);
+        self.owned_badges = inventory_view::owned_badges(&view.inventory);
     }
 
-    fn handle_reset_finished(&mut self, result: Result<Option<String>, String>) {
+    fn advance_domain_time(&mut self) {
+        match self.shared.advance_time() {
+            Ok(published) => {
+                if let Some(error) = published.projection_error {
+                    self.warning = Some(format!("Projection réseau non actualisée : {error}"));
+                }
+                self.handle_domain_events(published.value.events);
+            }
+            Err(error) => self.status = Some(format!("Horloge du taux impossible : {error}")),
+        }
+    }
+
+    fn refresh_registry(&mut self) {
+        match registry_with_local_fallback(&self.shared, &self.network) {
+            Ok((registry, warning)) => {
+                self.registry = registry;
+                if let Some(warning) = warning {
+                    self.warning = Some(warning);
+                }
+            }
+            Err(error) => self.warning = Some(error),
+        }
+    }
+
+    fn handle_domain_events(&mut self, envelopes: Vec<crate::core::v2::EventEnvelope>) {
+        for envelope in envelopes {
+            if !self.shared.validate_event(&envelope) {
+                continue;
+            }
+            let crate::core::v2::EventEnvelope {
+                epoch,
+                generation,
+                revision,
+                event,
+                ..
+            } = envelope;
+            match event {
+                DomainEvent::BadgeSound {
+                    badge_index,
+                    rarity,
+                    ..
+                } => {
+                    let key = SoundKey {
+                        epoch,
+                        generation,
+                        revision,
+                        badge_index,
+                    };
+                    if self.played_sounds.insert(key) {
+                        self.audio.play_tier(rarity);
+                    }
+                }
+                DomainEvent::Reset { .. } => {
+                    // Cet événement n'est publié qu'après une persistance réussie.
+                    // Un rollback ne publie donc pas de Reset et conserve les clés
+                    // de l'ancienne époque. Après un Reset réel, seules les clés de
+                    // la nouvelle époque peuvent encore dédupliquer ses événements.
+                    self.played_sounds
+                        .retain(|key| key.epoch == epoch && key.generation == generation);
+                }
+                _ => {}
+            }
+        }
+    }
+
+    fn handle_reset_finished(&mut self, result: Result<Vec<String>, String>) {
         self.reset_in_flight = false;
         match result {
-            Ok(warning) => {
+            Ok(warnings) => {
                 self.sync_total_from_shared();
-                self.warning = warning;
+                self.warning = if warnings.is_empty() {
+                    None
+                } else {
+                    Some(warnings.join(" ; "))
+                };
                 self.status = None;
                 // Le Reset réussi ferme Options, ce qui arrête également l'alarme.
                 self.close_options();
@@ -586,7 +867,7 @@ impl ClickerApp {
                 self.total_edit_value = self.total.to_string();
                 self.total_edit_error = None;
                 self.total_edit_notice =
-                    Some("Total appliqué et sauvegardé dans le dossier de test.".into());
+                    Some("Total virtuel appliqué dans le domaine V2 et sauvegardé.".into());
                 self.status = None;
             }
             Err(error) => {
@@ -598,30 +879,27 @@ impl ClickerApp {
 
     fn handle_event(&mut self, event: AppEvent) {
         match event {
-            AppEvent::ClickRecorded { epoch, outcome } => {
-                // Ignorer les notifications d'une ancienne époque ou d'un total
-                // déjà remplacé. La mise à jour périodique rattrape ces notifications ;
-                // la transition sonore relit toujours l'état partagé vivant.
-                let is_current = {
-                    let state = lock_shared(&self.shared);
-                    epoch == state.epoch && outcome.total <= state.counter.total()
-                };
-                if is_current {
-                    self.sync_total_from_shared();
-                }
-            }
+            AppEvent::DomainEvents(envelopes) => self.handle_domain_events(envelopes),
             AppEvent::CounterFailed(error) => self.status = Some(error),
             AppEvent::CaptureStopped(error) => self.capture_error = Some(error),
             AppEvent::SaveFailed(error) => self.status = Some(error),
+            AppEvent::SaveCompleted => {}
+            AppEvent::SaveWarning(error) | AppEvent::NetworkWarning(error) => {
+                self.warning = Some(error);
+            }
             AppEvent::ResetFinished(result) => self.handle_reset_finished(result),
             AppEvent::TotalSetFinished(result) => self.handle_total_set_finished(result),
         }
     }
 
-    fn drain_events(&mut self) {
+    fn drain_events(&mut self) -> bool {
+        let mut received = false;
         loop {
             match self.events.try_recv() {
-                Ok(event) => self.handle_event(event),
+                Ok(event) => {
+                    received = true;
+                    self.handle_event(event);
+                }
                 Err(TryRecvError::Empty) => break,
                 Err(TryRecvError::Disconnected) => {
                     self.status = Some("Le canal d’événements est fermé.".into());
@@ -629,6 +907,11 @@ impl ClickerApp {
                 }
             }
         }
+        if received {
+            // Une seule projection et une seule copie d'inventaire après le drain.
+            self.sync_total_from_shared();
+        }
+        received
     }
 
     fn configure_viewport_once(&mut self, ctx: &egui::Context) {
@@ -696,44 +979,88 @@ impl ClickerApp {
         self.applied_layout = Some(layout);
     }
 
+    fn toggle_v2_panel(&mut self, kind: PanelKind) {
+        if self.total_edit_in_flight || self.reset_in_flight {
+            return;
+        }
+        // Pendant la confirmation, seule la roue peut refermer les Paramètres.
+        if self.confirming && (kind != PanelKind::Settings || !self.show_options()) {
+            return;
+        }
+        let mode = match self.mode {
+            DisplayMode::Compact => WidgetMode::Compact,
+            DisplayMode::Normal => WidgetMode::Normal,
+        };
+        if self.v2_ui.mode() != mode {
+            self.v2_ui.set_mode(mode);
+        }
+        if kind == PanelKind::Settings && self.show_options() {
+            self.close_options();
+            return;
+        }
+        if self.settings_displayed() {
+            self.close_options();
+        }
+        if kind == PanelKind::Settings && self.allow_total_edit {
+            // Instantané du total vivant à l'ouverture. La capture native reste
+            // active, y compris dans le mode admin et pendant Reset.
+            self.sync_total_from_shared();
+            self.total_edit_value = self.total.to_string();
+            self.total_edit_error = None;
+            self.total_edit_notice = None;
+        }
+        let _ = self.v2_ui.request_panel(kind);
+    }
+
     fn apply_actions(&mut self, ctx: &egui::Context, actions: InterfaceActions) {
         if actions.start_drag && !self.native_wayland {
             ctx.send_viewport_cmd(ViewportCommand::StartDrag);
         }
-        if actions.toggle_options && !self.total_edit_in_flight && !self.reset_in_flight {
-            if self.show_options {
-                // La roue ferme aussi les Paramètres pendant la confirmation.
-                self.close_options();
-            } else if !self.confirming {
-                self.clear_reset_flow();
-                self.show_options = true;
-                if self.allow_total_edit {
-                    // Instantané du total vivant à l'ouverture. La capture native
-                    // reste active, y compris dans le mode admin et pendant Reset.
-                    self.sync_total_from_shared();
-                    self.total_edit_value = self.total.to_string();
-                    self.total_edit_error = None;
-                    self.total_edit_notice = None;
-                }
-            }
+        if actions.edit_pseudo {
+            self.start_pseudo_edit();
         }
-        if actions.close_options && !self.total_edit_in_flight && !self.reset_in_flight {
+        if actions.apply_pseudo {
+            self.apply_pseudo();
+        }
+        if actions.cancel_pseudo {
+            self.pseudo_editing = false;
+            self.pseudo_edit_error = None;
+        }
+        if actions.toggle_ranking {
+            self.toggle_v2_panel(PanelKind::Ranking);
+        }
+        if actions.toggle_inventory {
+            self.toggle_v2_panel(PanelKind::Inventory);
+        }
+        if actions.toggle_options {
+            // La roue ferme aussi les Paramètres pendant la confirmation.
+            self.toggle_v2_panel(PanelKind::Settings);
+        }
+        if actions.close_options {
             self.close_options();
         }
         if let Some(mode) = actions.mode {
-            if mode != self.mode && !self.total_edit_in_flight && !self.confirming {
+            if mode != self.mode
+                && !self.total_edit_in_flight
+                && !self.reset_in_flight
+                && !self.confirming
+            {
                 self.clear_reset_flow();
                 self.mode = mode;
+                self.v2_ui.set_mode(match mode {
+                    DisplayMode::Compact => WidgetMode::Compact,
+                    DisplayMode::Normal => WidgetMode::Normal,
+                });
             }
         }
         if let Some(always_on_top) = actions.always_on_top {
-            if !self.total_edit_in_flight && !self.confirming {
+            if !self.total_edit_in_flight && !self.reset_in_flight && !self.confirming {
                 self.always_on_top = always_on_top;
                 ctx.send_viewport_cmd(ViewportCommand::WindowLevel(window_level(always_on_top)));
             }
         }
         if let Some(enabled) = actions.tier_sounds {
-            if !self.total_edit_in_flight {
+            if !self.total_edit_in_flight && !self.reset_in_flight && !self.confirming {
                 self.audio.set_tier_enabled(enabled);
             }
         }
@@ -777,6 +1104,7 @@ impl ClickerApp {
         tier_sounds_animation: f32,
         badge_animation: f32,
         now: f64,
+        elapsed: Duration,
     ) {
         let origin = Pos2::ZERO;
         let main_rect = main_rect_at(origin, layout);
@@ -786,8 +1114,17 @@ impl ClickerApp {
             .clone()
             .or_else(|| self.warning.clone())
             .or_else(|| self.capture_error.clone());
+        let visible_rows = ranking_view::visible_rows(
+            &self.registry,
+            self.network.network_available(),
+        );
+        let rank = visible_rows
+            .iter()
+            .find(|row| row.is_self)
+            .map(|row| (row.rank, visible_rows.len()));
         let main_view = MainView {
             total: self.total,
+            current_badge: self.current_badge,
             status: status.as_deref(),
             badge_textures: &self.badge_textures,
             compact: self.mode == DisplayMode::Compact,
@@ -801,6 +1138,10 @@ impl ClickerApp {
             badge_animation,
             now,
             native_wayland: self.native_wayland,
+            inventory_non_empty: !self.owned_badges.is_empty(),
+            rank,
+            ranking_open: self.v2_ui.panel_state().open() == Some(PanelKind::Ranking),
+            inventory_open: self.v2_ui.panel_state().open() == Some(PanelKind::Inventory),
         };
         let pulse = ((now * std::f32::consts::TAU as f64 / 1.15).sin() as f32 + 1.0) * 0.5;
         let settings_view = SettingsView {
@@ -824,45 +1165,84 @@ impl ClickerApp {
         let total_edit_error = self.total_edit_error.clone();
         let total_edit_notice = self.total_edit_notice.clone();
         let mut actions = InterfaceActions::default();
+        let displayed_panel = self.v2_ui.panel_state().displayed();
+        let mut pseudo_edit_value = self.pseudo_edit_value.clone();
+        let pseudo_edit_error = self.pseudo_edit_error.clone();
+        let pseudo_edit_notice = self.pseudo_edit_notice.clone();
 
         egui::CentralPanel::default()
             .frame(egui::Frame::none())
             .show(ctx, |ui| {
                 ui.set_clip_rect(Rect::from_min_size(origin, layout.viewport_size));
                 if layout.panel_present {
-                    let settings_actions = ui
-                        .scope(|ui| {
-                            ui.set_opacity(options_animation.clamp(0.0, 1.0));
-                            show_settings_ui(ui, panel_rect, settings_view, &self.renderer)
-                        })
-                        .inner;
-                    actions.merge(settings_actions);
-                    if settings_view.allow_total_edit
-                        && !self.confirming
-                        && !self.cover_open
-                        && reset_tray_animation <= 0.001
-                    {
-                        let total_edit_actions = ui
+                    if displayed_panel == Some(PanelKind::Settings) && self.pseudo_editing {
+                        let pseudo_actions = ui
                             .scope(|ui| {
                                 ui.set_opacity(options_animation.clamp(0.0, 1.0));
-                                show_total_edit_ui(
+                                show_pseudo_editor_ui(
                                     ui,
                                     panel_rect,
-                                    TotalEditView {
-                                        value: &mut total_edit_value,
-                                        error: total_edit_error.as_deref(),
-                                        notice: total_edit_notice.as_deref(),
-                                        in_flight: self.total_edit_in_flight,
-                                    },
+                                    &mut pseudo_edit_value,
+                                    pseudo_edit_error.as_deref(),
+                                    pseudo_edit_notice.as_deref(),
+                                    self.native_wayland,
                                 )
                             })
                             .inner;
-                        actions.merge(total_edit_actions);
+                        actions.merge(pseudo_actions);
+                    } else if matches!(
+                        displayed_panel,
+                        Some(PanelKind::Ranking) | Some(PanelKind::Inventory)
+                    ) {
+                        let frame = V2Frame {
+                            snapshot: &self.registry,
+                            owned_badges: &self.owned_badges,
+                            textures: &self.badge_textures,
+                            network_available: self.network.network_available(),
+                            elapsed,
+                        };
+                        let v2_ui = &mut self.v2_ui;
+                        ui.scope(|ui| {
+                            ui.set_opacity(options_animation.clamp(0.0, 1.0));
+                            ui.allocate_ui_at_rect(panel_rect, |ui| {
+                                v2_ui.show(ui, &frame);
+                            });
+                        });
+                    } else if displayed_panel == Some(PanelKind::Settings) {
+                        let settings_actions = ui
+                            .scope(|ui| {
+                                ui.set_opacity(options_animation.clamp(0.0, 1.0));
+                                show_settings_ui(ui, panel_rect, settings_view, &self.renderer)
+                            })
+                            .inner;
+                        actions.merge(settings_actions);
+                        if settings_view.allow_total_edit
+                            && !self.confirming
+                            && !self.cover_open
+                            && reset_tray_animation <= 0.001
+                        {
+                            let total_edit_actions = ui
+                                .scope(|ui| {
+                                    ui.set_opacity(options_animation.clamp(0.0, 1.0));
+                                    show_total_edit_ui(
+                                        ui,
+                                        panel_rect,
+                                        TotalEditView {
+                                            value: &mut total_edit_value,
+                                            error: total_edit_error.as_deref(),
+                                            notice: total_edit_notice.as_deref(),
+                                            in_flight: self.total_edit_in_flight,
+                                        },
+                                    )
+                                })
+                                .inner;
+                            actions.merge(total_edit_actions);
+                        }
                     }
                 }
                 let main_actions = show_main_ui(ui, main_rect, main_view);
                 actions.merge(main_actions);
-                if reset_tray_animation > 0.0 {
+                if reset_tray_animation > 0.0 && self.settings_displayed() {
                     let confirmation_actions = ui
                         .scope(|ui| {
                             let clip_rect = ui.clip_rect().intersect(panel_rect);
@@ -888,6 +1268,11 @@ impl ClickerApp {
             self.total_edit_notice = None;
         }
         self.total_edit_value = total_edit_value;
+        if pseudo_edit_value != self.pseudo_edit_value {
+            self.pseudo_edit_error = None;
+            self.pseudo_edit_notice = None;
+        }
+        self.pseudo_edit_value = pseudo_edit_value;
         let filtered_value = sanitize_confirmation_value(&confirmation_value);
         if filtered_value != self.confirmation_value {
             self.confirmation_error = None;
@@ -903,12 +1288,45 @@ impl eframe::App for ClickerApp {
     }
 
     fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
-        self.drain_events();
-        self.sync_total_from_shared();
+        let frame_now = ctx.input(|input| input.time);
+        let elapsed = self.last_update_time.map_or(Duration::ZERO, |previous| {
+            Duration::from_secs_f64((frame_now - previous).max(0.0))
+        });
+        self.last_update_time = Some(frame_now);
+        let had_events = self.drain_events();
+        self.v2_ui.advance(elapsed);
+
+        if interval_elapsed(self.last_domain_sync, frame_now, DOMAIN_SYNC_INTERVAL) {
+            self.advance_domain_time();
+            self.sync_total_from_shared();
+            self.last_domain_sync = Some(frame_now);
+        }
+        let registry_interval = if self.v2_ui.ranking_polling_open() {
+            REGISTRY_SYNC_OPEN
+        } else {
+            REGISTRY_SYNC_CLOSED
+        };
+        if had_events
+            || interval_elapsed(self.last_registry_sync, frame_now, registry_interval)
+        {
+            self.refresh_registry();
+            self.last_registry_sync = Some(frame_now);
+        }
+
+        if ctx.input(|input| input.key_pressed(egui::Key::Escape))
+            && !self.reset_in_flight
+            && !self.total_edit_in_flight
+        {
+            let settings_was_open = self.show_options();
+            if self.v2_ui.escape() && settings_was_open {
+                self.close_options();
+            }
+        }
         self.configure_viewport_once(ctx);
         self.position_once(ctx);
 
-        let options_target = self.show_options;
+        let displayed_panel = self.v2_ui.panel_state().displayed();
+        let options_target = self.v2_ui.panel_state().open().is_some();
         let reset_target = self.confirming;
         if options_target != self.last_options_target
             || reset_target != self.last_reset_target
@@ -956,12 +1374,37 @@ impl eframe::App for ClickerApp {
             TOGGLE_ANIMATION_SECONDS,
         );
         let tier_sounds_animation = rendering::css_ease(tier_sounds_linear);
-        let panel_present = options_target || options_linear > 0.0;
-        let layout =
-            Layout::compute_with_reset(mode_animation, panel_present, reset_tray_animation);
+        let panel_present = displayed_panel.is_some() && (options_target || options_linear > 0.0);
+        let layout = match displayed_panel {
+            Some(PanelKind::Ranking) => {
+                let rows = ranking_view::visible_rows(
+                    &self.registry,
+                    self.network.network_available(),
+                );
+                Layout::compute_with_panel_height(
+                    mode_animation,
+                    panel_present,
+                    ranking_view::ranking_panel_height(rows.len()),
+                )
+            }
+            Some(PanelKind::Inventory) => Layout::compute_with_panel_height(
+                mode_animation,
+                panel_present,
+                inventory_view::inventory_panel_height(
+                    self.owned_badges.len(),
+                    self.v2_ui.panel_state().badge_detail().is_some(),
+                ),
+            ),
+            Some(PanelKind::Settings) => Layout::compute_with_reset(
+                mode_animation,
+                panel_present,
+                reset_tray_animation,
+            ),
+            None => Layout::compute_with_panel_height(mode_animation, false, 0.0),
+        };
         self.sync_viewport(ctx, layout);
 
-        let now = ctx.input(|input| input.time);
+        let now = frame_now;
         if self.rendered_badge_key != self.badge_key {
             self.rendered_badge_key = self.badge_key;
             self.badge_started_at = Some(now);
@@ -983,6 +1426,7 @@ impl eframe::App for ClickerApp {
             tier_sounds_animation,
             badge_animation,
             now,
+            elapsed,
         );
 
         let options_settled = options_linear == if options_target { 1.0 } else { 0.0 };
@@ -1004,14 +1448,27 @@ impl eframe::App for ClickerApp {
             || (0.0..1.0).contains(&tier_sounds_linear)
             || badge_animating
             || beacon_animating;
-        let halo_animating =
-            badge_for_total(self.total).is_some_and(|badge| badge.rarity != BadgeRarity::Classic);
+        let halo_animating = self.current_badge.is_some_and(|index| {
+            BADGES[index].rarity != BadgeRarity::Classic
+        });
+        if let Some(handle) = self.network.handle.as_ref() {
+            handle.set_panel_open(self.v2_ui.ranking_polling_open());
+        }
         if fast_animation {
             ctx.request_repaint_after(Duration::from_millis(16));
         } else if halo_animating {
             // Environ 30 images/s pour une lumière vivante, sans solliciter
             // le GPU en continu pour les badges Classiques.
             ctx.request_repaint_after(Duration::from_millis(33));
+        } else {
+            // Le réseau et l'expiration du taux ne passent pas par un événement
+            // egui : un réveil borné est nécessaire même sans clic utilisateur.
+            let delay = if self.v2_ui.ranking_polling_open() {
+                Duration::from_millis(250)
+            } else {
+                Duration::from_secs(1)
+            };
+            ctx.request_repaint_after(delay);
         }
     }
 
@@ -1026,6 +1483,10 @@ impl Drop for ClickerApp {
     fn drop(&mut self) {
         if let Some(capture) = self.capture.as_mut() {
             capture.shutdown();
+        }
+        self.saver.shutdown();
+        if let Some(network) = self.network.handle.as_mut() {
+            network.shutdown();
         }
     }
 }
@@ -1078,28 +1539,38 @@ fn show_main_ui(ui: &mut egui::Ui, main_rect: Rect, view: MainView<'_>) -> Inter
         Stroke::new(1.0_f32, border),
     );
 
-    let drag_rect = if compact {
-        Rect::from_min_size(
+    let drag_rects = if compact {
+        vec![Rect::from_min_size(
             main_rect.min,
             Vec2::new(
                 (main_rect.width() - GEAR_SIZE - 12.0).max(0.0),
                 main_rect.height(),
             ),
-        )
+        )]
     } else {
-        normal_drag_rect(main_rect, badge_for_total(view.total).is_some())
+        normal_drag_rects(
+            main_rect,
+            view.current_badge.is_some(),
+            view.inventory_non_empty,
+        )
     };
     let drag_sense = if view.native_wayland {
         Sense::hover()
     } else {
         Sense::drag()
     };
-    let drag_response = ui.interact(drag_rect, Id::new("v03_main_drag"), drag_sense);
-    if drag_response.hovered() && !view.native_wayland {
-        ui.ctx()
-            .output_mut(|output| output.cursor_icon = CursorIcon::Grab);
+    for (index, drag_rect) in drag_rects.into_iter().enumerate() {
+        let drag_response = ui.interact(
+            drag_rect,
+            Id::new(("v03_main_drag", index)),
+            drag_sense,
+        );
+        if drag_response.hovered() && !view.native_wayland {
+            ui.ctx()
+                .output_mut(|output| output.cursor_icon = CursorIcon::Grab);
+        }
+        actions.start_drag |= drag_response.drag_started() && !view.native_wayland;
     }
-    actions.start_drag = drag_response.drag_started() && !view.native_wayland;
 
     if compact {
         show_compact_counter(ui, main_rect, rounding, view, &mut actions);
@@ -1109,6 +1580,65 @@ fn show_main_ui(ui: &mut egui::Ui, main_rect: Rect, view: MainView<'_>) -> Inter
     actions
 }
 
+struct CompactLayout {
+    badge_rect: Option<Rect>,
+    gear_rect: Rect,
+    rank_rect: Rect,
+    text_rect: Rect,
+}
+
+fn compact_layout(main_rect: Rect, has_badge: bool) -> CompactLayout {
+    let badge_rect = if has_badge {
+        Some(Rect::from_center_size(
+            Pos2::new(
+                main_rect.left() + 1.0 + COMPACT_BADGE_PADDING + COMPACT_BADGE_SIZE * 0.5,
+                main_rect.center().y,
+            ),
+            Vec2::splat(COMPACT_BADGE_SIZE),
+        ))
+    } else {
+        None
+    };
+    let gear_padding = if has_badge {
+        COMPACT_BADGE_PADDING
+    } else {
+        COMPACT_PADDING_RIGHT
+    };
+    let gear_rect = Rect::from_center_size(
+        Pos2::new(
+            main_rect.right() - 1.0 - gear_padding - GEAR_SIZE * 0.5,
+            main_rect.center().y,
+        ),
+        Vec2::splat(GEAR_SIZE),
+    );
+    let rank_rect = Rect::from_center_size(
+        Pos2::new(
+            gear_rect.left() - COMPACT_RANK_GEAR_GAP - COMPACT_RANK_WIDTH * 0.5,
+            gear_rect.center().y,
+        ),
+        Vec2::new(COMPACT_RANK_WIDTH, COMPACT_RANK_HEIGHT),
+    );
+    let content_gap = if has_badge {
+        COMPACT_BADGE_GAP
+    } else {
+        COMPACT_CONTENT_GAP
+    };
+    let text_right = rank_rect.left() - COMPACT_RANK_TEXT_GAP;
+    let text_left = badge_rect.map_or(main_rect.left() + 1.0 + COMPACT_PADDING_LEFT, |rect| {
+        rect.right() + content_gap
+    });
+    let text_rect = Rect::from_min_max(
+        Pos2::new(text_left, main_rect.top()),
+        Pos2::new(text_right, main_rect.bottom()),
+    );
+    CompactLayout {
+        badge_rect,
+        gear_rect,
+        rank_rect,
+        text_rect,
+    }
+}
+
 fn show_compact_counter(
     ui: &mut egui::Ui,
     main_rect: Rect,
@@ -1116,17 +1646,10 @@ fn show_compact_counter(
     view: MainView<'_>,
     actions: &mut InterfaceActions,
 ) {
-    let badge_index = badge_index_for_total(view.total);
-    let badge = badge_for_total(view.total);
-    let badge_rect = badge.map(|_| {
-        Rect::from_center_size(
-            Pos2::new(
-                main_rect.left() + 1.0 + COMPACT_BADGE_PADDING + COMPACT_BADGE_SIZE * 0.5,
-                main_rect.center().y,
-            ),
-            Vec2::splat(COMPACT_BADGE_SIZE),
-        )
-    });
+    let badge_index = view.current_badge;
+    let badge = badge_index.map(|index| &BADGES[index]);
+    let layout = compact_layout(main_rect, badge.is_some());
+    let badge_rect = layout.badge_rect;
     if let (Some(badge), Some(rect)) = (badge, badge_rect) {
         paint_badge_halo(
             ui,
@@ -1139,37 +1662,8 @@ fn show_compact_counter(
         );
     }
 
-    let gear_padding = if badge.is_some() {
-        COMPACT_BADGE_PADDING
-    } else {
-        COMPACT_PADDING_RIGHT
-    };
-    let gear_rect = Rect::from_center_size(
-        Pos2::new(
-            main_rect.right() - 1.0 - gear_padding - GEAR_SIZE * 0.5,
-            main_rect.center().y,
-        ),
-        Vec2::splat(GEAR_SIZE),
-    );
-    let content_gap = if badge.is_some() {
-        COMPACT_BADGE_GAP
-    } else {
-        COMPACT_CONTENT_GAP
-    };
-    let text_right = gear_rect.left() - content_gap;
-    let text_left = badge_rect.map_or(main_rect.left() + 1.0 + COMPACT_PADDING_LEFT, |rect| {
-        rect.right() + content_gap
-    });
-    let text_rect = Rect::from_min_max(
-        Pos2::new(text_left, main_rect.top()),
-        Pos2::new(text_right, main_rect.bottom()),
-    );
     let formatted = format_total(view.total);
-    let available_width = if badge.is_some() {
-        COMPACT_BADGE_TEXT_WIDTH
-    } else {
-        COMPACT_TEXT_WIDTH
-    };
+    let available_width = layout.text_rect.width().max(0.0);
     let font_size = fitted_font_size(ui, &formatted, available_width, 44.0);
 
     if let (Some(index), Some(rect)) = (badge_index, badge_rect) {
@@ -1180,17 +1674,32 @@ fn show_compact_counter(
             view.badge_animation,
         );
     }
-    paint_fitted_total(ui, text_rect, &formatted, font_size);
+    paint_fitted_total(ui, layout.text_rect, &formatted, font_size);
     if let Some(message) = view.status {
-        ui.interact(text_rect, Id::new("v03_compact_status"), Sense::hover())
-            .on_hover_text(message);
+        ui.interact(
+            layout.text_rect,
+            Id::new("v03_compact_status"),
+            Sense::hover(),
+        )
+        .on_hover_text(message);
     }
     show_gear(
         ui,
-        gear_rect,
+        layout.gear_rect,
         view.options_animation,
         view.options_locked,
         &mut actions.toggle_options,
+    );
+    let rank = view.rank.map_or_else(|| "-".into(), |(rank, count)| format!("{rank}/{count}"));
+    paint_text(
+        ui,
+        layout.rank_rect.center(),
+        egui::Align2::CENTER_CENTER,
+        &rank,
+        9.0,
+        700,
+        HAIR,
+        0.0,
     );
 }
 
@@ -1215,18 +1724,72 @@ fn normal_gear_rect(main_rect: Rect, has_badge: bool) -> Rect {
     )
 }
 
-fn normal_drag_rect(main_rect: Rect, has_badge: bool) -> Rect {
-    let header_rect = normal_header_rect(main_rect, has_badge);
-    let gear_rect = normal_gear_rect(main_rect, has_badge);
-    // Toute la bande haute est prenable, sauf la roue et sa petite marge.
-    // La zone d'affichage sous le seuil ne lance jamais de glissement.
-    Rect::from_min_max(
-        header_rect.min,
-        Pos2::new(
-            (gear_rect.left() - 8.0).max(header_rect.left()),
-            header_rect.bottom(),
-        ),
+fn normal_trophy_rect(main_rect: Rect, has_badge: bool) -> Rect {
+    let gear = normal_gear_rect(main_rect, has_badge);
+    Rect::from_center_size(
+        Pos2::new(gear.left() - 8.0 - 17.0, gear.center().y),
+        Vec2::splat(34.0),
     )
+}
+
+fn normal_logo_rect(main_rect: Rect, has_badge: bool) -> Rect {
+    let header = normal_header_rect(main_rect, has_badge);
+    Rect::from_center_size(
+        Pos2::new(header.left() + 12.0 + 26.0, header.center().y),
+        Vec2::new(52.0, 34.0),
+    )
+}
+
+fn normal_bag_rect(main_rect: Rect, has_badge: bool) -> Rect {
+    let header = normal_header_rect(main_rect, has_badge);
+    let logo = normal_logo_rect(main_rect, has_badge);
+    Rect::from_center_size(
+        Pos2::new(logo.right() + 8.0 + 17.0, header.center().y),
+        Vec2::splat(34.0),
+    )
+}
+
+fn normal_rank_rect(main_rect: Rect, has_badge: bool) -> Rect {
+    let header = normal_header_rect(main_rect, has_badge);
+    let trophy = normal_trophy_rect(main_rect, has_badge);
+    Rect::from_min_size(
+        Pos2::new(
+            (trophy.left() - 8.0 - 58.0).max(header.left()),
+            header.center().y - 12.0,
+        ),
+        Vec2::new(58.0, 24.0),
+    )
+}
+
+fn normal_drag_rects(
+    main_rect: Rect,
+    has_badge: bool,
+    inventory_non_empty: bool,
+) -> Vec<Rect> {
+    let header = normal_header_rect(main_rect, has_badge);
+    let rank = normal_rank_rect(main_rect, has_badge);
+    let right = (rank.left() - 8.0).max(header.left());
+    if !inventory_non_empty {
+        // Logo et espace flexible restent prenables lorsqu'il n'y a pas de sac.
+        return vec![Rect::from_min_max(
+            header.min,
+            Pos2::new(right, header.bottom()),
+        )];
+    }
+
+    // Le sac est à gauche, juste après le logo. Deux zones de glissement
+    // contiguës évitent tout chevauchement avec le sac et les commandes à droite.
+    let bag = normal_bag_rect(main_rect, has_badge);
+    vec![
+        Rect::from_min_max(
+            header.min,
+            Pos2::new((bag.left() - 8.0).max(header.left()), header.bottom()),
+        ),
+        Rect::from_min_max(
+            Pos2::new(bag.right() + 8.0, header.top()),
+            Pos2::new(right, header.bottom()),
+        ),
+    ]
 }
 
 fn show_normal_counter(
@@ -1236,8 +1799,8 @@ fn show_normal_counter(
     view: MainView<'_>,
     actions: &mut InterfaceActions,
 ) {
-    let badge_index = badge_index_for_total(view.total);
-    let badge = badge_for_total(view.total);
+    let badge_index = view.current_badge;
+    let badge = badge_index.map(|index| &BADGES[index]);
     let has_badge = badge.is_some();
     let badge_rect = badge.map(|_| normal_badge_rect(main_rect));
     if let (Some(badge), Some(rect)) = (badge, badge_rect) {
@@ -1277,6 +1840,40 @@ fn show_normal_counter(
         view.options_animation,
         view.options_locked,
         &mut actions.toggle_options,
+    );
+    let trophy_rect = normal_trophy_rect(main_rect, has_badge);
+    if widget_view::show_absolute_control(
+        ui,
+        trophy_rect,
+        PanelKind::Ranking,
+        view.ranking_open,
+        "Classement LAN",
+    ) {
+        actions.toggle_ranking = true;
+    }
+    if view.inventory_non_empty {
+        let bag_rect = normal_bag_rect(main_rect, has_badge);
+        if widget_view::show_absolute_control(
+            ui,
+            bag_rect,
+            PanelKind::Inventory,
+            view.inventory_open,
+            "Inventaire des badges",
+        ) {
+            actions.toggle_inventory = true;
+        }
+    }
+    let rank_rect = normal_rank_rect(main_rect, has_badge);
+    let rank = view.rank.map_or_else(|| "-".into(), |(rank, count)| format!("{rank}/{count}"));
+    paint_text(
+        ui,
+        rank_rect.center(),
+        egui::Align2::CENTER_CENTER,
+        &rank,
+        10.0,
+        700,
+        HAIR,
+        0.0,
     );
 
     let formatted = format_total(view.total);
@@ -1633,9 +2230,44 @@ fn show_settings_ui(
     paint_close_icon(ui, close_rect, MUTED);
     paint_focus(ui, close_rect, &close_response, Rounding::same(8.0));
 
+    let pseudo_rect = Rect::from_center_size(
+        Pos2::new(close_rect.left() - 8.0 - 33.0, header_rect.center().y),
+        Vec2::new(66.0, 28.0),
+    );
+    let pseudo_sense = if view.interaction_locked() {
+        Sense::hover()
+    } else {
+        Sense::click()
+    };
+    let pseudo_response = ui
+        .interact(pseudo_rect, Id::new("v03_edit_pseudo"), pseudo_sense)
+        .on_hover_text("Modifier le pseudo réseau");
+    if pseudo_response.clicked() && !view.interaction_locked() {
+        actions.edit_pseudo = true;
+    }
+    paint_solid_round_rect(
+        ui,
+        pseudo_rect,
+        Rounding::same(8.0),
+        0.0,
+        alpha(Color32::from_rgb(34, 48, 77), 0xcc),
+        Stroke::new(1.0_f32, alpha(HAIR, 0x55)),
+    );
+    paint_text(
+        ui,
+        pseudo_rect.center(),
+        egui::Align2::CENTER_CENTER,
+        "Pseudo",
+        11.0,
+        750,
+        HAIR,
+        0.0,
+    );
+    paint_focus(ui, pseudo_rect, &pseudo_response, Rounding::same(8.0));
+
     let drag_rect = Rect::from_min_max(
         header_rect.min,
-        Pos2::new(close_rect.left() - 8.0, header_rect.bottom()),
+        Pos2::new(pseudo_rect.left() - 8.0, header_rect.bottom()),
     );
     let drag_sense = if view.native_wayland || view.interaction_locked() {
         Sense::hover()
@@ -1807,6 +2439,170 @@ fn show_settings_ui(
         renderer,
         &mut actions,
     );
+    actions
+}
+
+fn show_pseudo_editor_ui(
+    ui: &mut egui::Ui,
+    panel_rect: Rect,
+    value: &mut String,
+    error: Option<&str>,
+    notice: Option<&str>,
+    native_wayland: bool,
+) -> InterfaceActions {
+    let mut actions = InterfaceActions::default();
+    let rounding = Rounding {
+        nw: 20.0,
+        ne: 20.0,
+        sw: 0.0,
+        se: 0.0,
+    };
+    ui.set_clip_rect(panel_rect);
+    paint_gradient_rect(
+        ui,
+        panel_rect,
+        rounding,
+        155.0,
+        &[
+            GradientStop {
+                at: 0.0,
+                color: PANEL_LIGHT,
+            },
+            GradientStop {
+                at: 1.0,
+                color: NAVY,
+            },
+        ],
+        None,
+        Stroke::new(1.0_f32, PINK),
+    );
+    let header_rect = Rect::from_min_size(
+        panel_rect.min + Vec2::new(1.0, 1.0),
+        Vec2::new(panel_rect.width() - 2.0, 44.0),
+    );
+    ui.painter().line_segment(
+        [header_rect.left_bottom(), header_rect.right_bottom()],
+        Stroke::new(1.0_f32, alpha(HAIR, 0x22)),
+    );
+    paint_text(
+        ui,
+        Pos2::new(header_rect.left() + 18.0, header_rect.center().y),
+        egui::Align2::LEFT_CENTER,
+        "Pseudo réseau",
+        17.0,
+        850,
+        WHITE,
+        0.0,
+    );
+    let close_rect = Rect::from_center_size(
+        Pos2::new(header_rect.right() - 30.0, header_rect.center().y),
+        Vec2::splat(32.0),
+    );
+    let close_response = ui
+        .interact(close_rect, Id::new("v05_cancel_pseudo"), Sense::click())
+        .on_hover_text("Revenir aux Paramètres");
+    if close_response.clicked() {
+        actions.cancel_pseudo = true;
+    }
+    paint_close_icon(ui, close_rect, MUTED);
+    paint_focus(ui, close_rect, &close_response, Rounding::same(8.0));
+    let drag_rect = Rect::from_min_max(
+        header_rect.min,
+        Pos2::new(close_rect.left() - 8.0, header_rect.bottom()),
+    );
+    let drag_response = ui.interact(
+        drag_rect,
+        Id::new("v05_pseudo_drag"),
+        if native_wayland { Sense::hover() } else { Sense::drag() },
+    );
+    actions.start_drag = drag_response.drag_started() && !native_wayland;
+
+    let body_x = panel_rect.left() + 19.0;
+    let body_width = panel_rect.width() - 38.0;
+    paint_text(
+        ui,
+        Pos2::new(body_x, header_rect.bottom() + 28.0),
+        egui::Align2::LEFT_TOP,
+        "Pseudo affiché sur le LAN",
+        14.0,
+        750,
+        TEXT,
+        0.0,
+    );
+    let input_rect = Rect::from_min_size(
+        Pos2::new(body_x, header_rect.bottom() + 58.0),
+        Vec2::new(body_width, 42.0),
+    );
+    ui.allocate_ui_at_rect(input_rect, |ui| {
+        ui.add(
+            egui::TextEdit::singleline(value)
+                .desired_width(input_rect.width())
+                .hint_text("Votre pseudo"),
+        );
+    });
+    paint_text(
+        ui,
+        Pos2::new(body_x, input_rect.bottom() + 14.0),
+        egui::Align2::LEFT_TOP,
+        "1 à 64 octets, sans caractère de contrôle. Le pseudo est persisté dans network.json si possible.",
+        11.0,
+        400,
+        MUTED,
+        0.0,
+    );
+
+    let apply_rect = Rect::from_min_size(
+        Pos2::new(body_x, panel_rect.bottom() - 64.0),
+        Vec2::new((body_width - 12.0) * 0.5, 38.0),
+    );
+    let cancel_rect = Rect::from_min_size(
+        Pos2::new(apply_rect.right() + 12.0, apply_rect.top()),
+        apply_rect.size(),
+    );
+    let apply_response = ui.interact(apply_rect, Id::new("v05_apply_pseudo"), Sense::click());
+    let cancel_response = ui.interact(cancel_rect, Id::new("v05_back_pseudo"), Sense::click());
+    if apply_response.clicked() {
+        actions.apply_pseudo = true;
+    }
+    if cancel_response.clicked() {
+        actions.cancel_pseudo = true;
+    }
+    for (rect, response, label) in [
+        (apply_rect, &apply_response, "Appliquer"),
+        (cancel_rect, &cancel_response, "Retour"),
+    ] {
+        paint_solid_round_rect(
+            ui,
+            rect,
+            Rounding::same(9.0),
+            0.0,
+            if response.hovered() { PINK } else { EYES },
+            Stroke::new(1.0_f32, PINK),
+        );
+        paint_text(
+            ui,
+            rect.center(),
+            egui::Align2::CENTER_CENTER,
+            label,
+            13.0,
+            750,
+            WHITE,
+            0.0,
+        );
+        paint_focus(ui, rect, response, Rounding::same(9.0));
+    }
+    if let Some(message) = error.or(notice) {
+        paint_text(
+            ui,
+            Pos2::new(panel_rect.center().x, panel_rect.bottom() - 20.0),
+            egui::Align2::CENTER_CENTER,
+            &shorten(message, 76),
+            10.0,
+            500,
+            if error.is_some() { ERROR } else { HAIR },
+            0.0,
+        );
+    }
     actions
 }
 
@@ -3864,15 +4660,40 @@ fn paint_inner_shadow(
     }
 }
 
-fn lock_shared(shared: &Arc<Mutex<SharedState>>) -> MutexGuard<'_, SharedState> {
-    shared
-        .lock()
-        .unwrap_or_else(|poisoned| poisoned.into_inner())
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn shared_v2(total: u64) -> SharedV2 {
+        let mut state = crate::core::v2::DomainState::new(7);
+        if total > 0 {
+            state
+                .adjust_virtual(i128::from(total), crate::rate::RateTime::new(0, 0))
+                .unwrap();
+        }
+        let preparation = state
+            .begin_save(crate::rate::RateTime::new(1, 1))
+            .unwrap()
+            .unwrap();
+        state.complete_save(&preparation.ticket, true).unwrap();
+        SharedV2::new(state, crate::runtime::MonotonicClock::new()).unwrap()
+    }
+
+    #[test]
+    fn synchronization_intervals_are_due_once_and_not_on_every_frame() {
+        assert!(interval_elapsed(None, 10.0, DOMAIN_SYNC_INTERVAL));
+        assert!(!interval_elapsed(Some(10.0), 10.016, DOMAIN_SYNC_INTERVAL));
+        assert!(!interval_elapsed(Some(10.0), 10.249, DOMAIN_SYNC_INTERVAL));
+        assert!(interval_elapsed(Some(10.0), 10.250, DOMAIN_SYNC_INTERVAL));
+        assert!(interval_elapsed(Some(10.0), 11.0, REGISTRY_SYNC_CLOSED));
+    }
+
+    #[test]
+    fn badge_animation_key_comes_from_the_domain_badge_index() {
+        assert_eq!(badge_animation_key_for_index(None), 0);
+        assert_eq!(badge_animation_key_for_index(Some(0)), 1);
+        assert_eq!(badge_animation_key_for_index(Some(18)), 19);
+    }
 
     #[test]
     fn validated_dimensions_are_exact() {
@@ -3901,8 +4722,9 @@ mod tests {
         assert_eq!(OPEN_HERE_SIZE, Vec2::new(104.0, 32.0));
         assert_eq!(HINGE_SCREW_OFFSETS, [9.5, 32.5]);
         assert_eq!(HINGE_SCREW_CENTER_Y, 8.5);
-        assert_eq!(COMPACT_TEXT_WIDTH, 172.0);
-        assert_eq!(COMPACT_BADGE_TEXT_WIDTH, 118.0);
+        let compact = Rect::from_min_size(Pos2::ZERO, COMPACT_SIZE);
+        assert_eq!(compact_layout(compact, false).text_rect.width(), 136.0);
+        assert_eq!(compact_layout(compact, true).text_rect.width(), 78.0);
         assert_eq!(COMPACT_BADGE_SIZE, 64.0);
         assert_eq!(NORMAL_BADGE_SIZE, 128.0);
     }
@@ -4134,16 +4956,6 @@ mod tests {
     }
 
     #[test]
-    fn confirmation_uses_the_live_total_without_an_extra_ui_click() {
-        let mut counter = crate::core::Counter::new(504);
-        assert!(confirmation_matches("504", counter.total()));
-        let outcome = counter.register_click().unwrap();
-        assert_eq!(outcome.total, 505);
-        assert!(!confirmation_matches("504", outcome.total));
-        assert!(confirmation_matches("505", outcome.total));
-    }
-
-    #[test]
     fn reset_keyboard_has_eleven_non_overlapping_keys_and_a_full_height_confirm() {
         let panel = Rect::from_min_size(Pos2::ZERO, SETTINGS_CONFIRM_SIZE);
         let layout = reset_tray_layout(panel, 1.0);
@@ -4167,73 +4979,66 @@ mod tests {
         assert!(layout.confirm.left() > layout.keypad.right());
     }
 
-    /// Vérifie la précondition logique souhaitée, pas l’ordonnancement natif.
     #[test]
     fn captured_click_updates_the_live_total_used_by_confirmation() {
-        let shared = std::sync::Arc::new(std::sync::Mutex::new(SharedState::new(
-            crate::core::Snapshot {
-                epoch: 7,
-                sequence: 0,
-                total: 504,
-            },
-        )));
+        let shared = shared_v2(504);
         let ignore = std::sync::atomic::AtomicBool::new(false);
-
         let recorded = crate::capture::record_click(&shared, &ignore)
             .unwrap()
             .unwrap();
-        assert_eq!(recorded.epoch, 7);
-        assert_eq!(recorded.outcome.total, 505);
+        assert_eq!(recorded.value.virtual_clicks, 505);
 
-        let current_total = lock_shared(&shared).counter.total();
+        let current_total = shared.view().virtual_clicks;
         assert!(!confirmation_matches("504", current_total));
         assert!(confirmation_matches("505", current_total));
-        assert_eq!(lock_shared(&shared).counter.total(), 505);
+        assert_eq!(shared.view().virtual_clicks, 505);
     }
 
-    /// Caractérisation du comportement actuel, pas un critère de validation.
-    /// Le lot 1 devra fermer la fenêtre entre la lecture du total et le Reset.
     #[test]
-    fn lot0_characterization_capture_can_arrive_after_the_confirmation_read() {
-        let shared = std::sync::Arc::new(std::sync::Mutex::new(SharedState::new(
-            crate::core::Snapshot {
-                epoch: 7,
-                sequence: 0,
-                total: 504,
-            },
-        )));
-
-        let read_total = lock_shared(&shared).counter.total();
-        assert_eq!(read_total, 504);
-        assert!(confirmation_matches("504", read_total));
-
+    fn reset_orders_capture_before_read_between_read_and_begin_and_after_begin() {
         let ignore = std::sync::atomic::AtomicBool::new(false);
-        let recorded = crate::capture::record_click(&shared, &ignore)
+
+        // 1. Le clic capturé avant la lecture est inclus dans le total comparé.
+        let before_read = shared_v2(504);
+        crate::capture::record_click(&before_read, &ignore)
             .unwrap()
             .unwrap();
-        assert_eq!(recorded.outcome.total, 505);
-        assert!(!confirmation_matches(
-            "504",
-            lock_shared(&shared).counter.total()
-        ));
-    }
+        let read_total = before_read.view().virtual_clicks;
+        assert_eq!(read_total, 505);
+        assert!(confirmation_matches("505", read_total));
+        assert!(before_read.begin_reset(read_total, 8).is_ok());
+        assert_eq!(before_read.view().virtual_clicks, 0);
+        assert_eq!(before_read.view().real, 0);
 
-    #[test]
-    fn every_badge_threshold_selects_only_its_own_sound_transition() {
-        for (index, badge) in crate::core::BADGES.iter().enumerate() {
-            assert_eq!(
-                badge_sound_for_transition(badge.threshold - 1, badge.threshold, 0),
-                Some(index)
-            );
-            assert_eq!(
-                badge_sound_for_transition(badge.threshold, badge.threshold, 0),
-                None
-            );
-            assert_eq!(
-                badge_sound_for_transition(badge.threshold, badge.threshold - 1, 0),
-                None
-            );
-        }
+        // 2. Entre la lecture et begin_reset, une non-correspondance refuse
+        // prudemment le Reset au lieu de perdre ou compter deux fois le clic.
+        let between = shared_v2(504);
+        let read_total = between.view().virtual_clicks;
+        assert!(confirmation_matches("504", read_total));
+        crate::capture::record_click(&between, &ignore)
+            .unwrap()
+            .unwrap();
+        let epoch = between.view().metadata.epoch;
+        assert!(between.begin_reset(read_total, 8).is_err());
+        assert_eq!(between.view().metadata.epoch, epoch);
+        assert_eq!(between.view().virtual_clicks, 505);
+        assert_eq!(between.view().real, 1);
+
+        // 3. Après le point de linéarisation begin_reset, le clic appartient à
+        // la nouvelle époque et reste dirty pour la sauvegarde suivante.
+        let after_begin = shared_v2(504);
+        let preparation = after_begin.begin_reset(504, 8).unwrap().value;
+        crate::capture::record_click(&after_begin, &ignore)
+            .unwrap()
+            .unwrap();
+        let completed = after_begin
+            .complete_reset(&preparation.ticket, true)
+            .unwrap();
+        assert_eq!(completed.value, crate::core::v2::ResetCompletion::Persisted);
+        assert_eq!(after_begin.view().metadata.epoch, 8);
+        assert_eq!(after_begin.view().virtual_clicks, 1);
+        assert_eq!(after_begin.view().real, 1);
+        assert!(after_begin.view().dirty);
     }
 
     #[test]
@@ -4288,22 +5093,53 @@ mod tests {
     }
 
     #[test]
-    fn normal_drag_covers_the_available_header_and_stops_at_its_separator() {
+    fn normal_drag_covers_available_header_without_covering_controls() {
         let main = Rect::from_min_size(Pos2::ZERO, NORMAL_SIZE);
         for has_badge in [false, true] {
-            let header = normal_header_rect(main, has_badge);
+            for inventory_non_empty in [false, true] {
+                let header = normal_header_rect(main, has_badge);
+                let rank = normal_rank_rect(main, has_badge);
+                let trophy = normal_trophy_rect(main, has_badge);
+                let gear = normal_gear_rect(main, has_badge);
+                let bag = normal_bag_rect(main, has_badge);
+                let drags = normal_drag_rects(main, has_badge, inventory_non_empty);
+                assert_eq!(drags.len(), if inventory_non_empty { 2 } else { 1 });
+                for drag in &drags {
+                    assert_eq!(drag.bottom(), header.bottom());
+                    assert!(drag.right() <= rank.left() - 8.0 + 0.001);
+                    assert!(!drag.intersect(rank).is_positive());
+                    assert!(!drag.intersect(trophy).is_positive());
+                    assert!(!drag.intersect(gear).is_positive());
+                    if inventory_non_empty {
+                        assert!(!drag.intersect(bag).is_positive());
+                    }
+                    assert!(drag.bottom() < main.bottom());
+                }
+                let display_only = Rect::from_min_size(
+                    Pos2::new(main.left(), header.bottom()),
+                    Vec2::new(main.width(), main.height() - header.height()),
+                );
+                assert!(drags.iter().all(|drag| drag.bottom() <= display_only.top()));
+            }
+        }
+    }
+
+    #[test]
+    fn normal_header_orders_logo_bag_flexible_space_rank_trophy_and_gear() {
+        let main = Rect::from_min_size(Pos2::ZERO, NORMAL_SIZE);
+        for has_badge in [false, true] {
+            let logo = normal_logo_rect(main, has_badge);
+            let bag = normal_bag_rect(main, has_badge);
+            let rank = normal_rank_rect(main, has_badge);
+            let trophy = normal_trophy_rect(main, has_badge);
             let gear = normal_gear_rect(main, has_badge);
-            let drag = normal_drag_rect(main, has_badge);
-            assert_eq!(drag.min, header.min);
-            assert_eq!(drag.bottom(), header.bottom());
-            assert_eq!(drag.right(), gear.left() - 8.0);
-            assert!(drag.width() > 250.0);
-            assert!(drag.bottom() < main.bottom());
-            let display_only = Rect::from_min_size(
-                Pos2::new(main.left(), header.bottom()),
-                Vec2::new(main.width(), main.height() - header.height()),
-            );
-            assert!(drag.bottom() <= display_only.top());
+            let drags = normal_drag_rects(main, has_badge, true);
+            assert!(logo.right() < bag.left());
+            assert!(bag.right() < drags[1].left());
+            assert!(drags[1].right() < rank.left());
+            assert!(rank.right() < trophy.left());
+            assert!(trophy.right() < gear.left());
+            assert!(gear.right() <= main.right());
         }
     }
 
@@ -4328,41 +5164,6 @@ mod tests {
                 assert!((radius - 7.0).abs() < 0.001 || (radius - 10.0).abs() < 0.001);
             }
         }
-    }
-
-    #[test]
-    fn badge_sound_transition_handles_jumps_and_replays() {
-        assert_eq!(badge_sound_for_transition(0, 499, 0), None);
-        assert_eq!(badge_sound_for_transition(0, 500, 0), Some(0));
-        assert_eq!(badge_sound_for_transition(0, 1_000, 0), Some(1));
-        assert_eq!(badge_sound_for_transition(0, 50_000, 0), Some(11));
-        assert_eq!(badge_sound_for_transition(0, 1_000, 1_000), None);
-        assert_eq!(badge_sound_for_transition(1_000, 500, 1_000), None);
-        assert_eq!(badge_sound_for_transition(500, 500, 0), None);
-    }
-
-    #[test]
-    fn badge_sound_floor_tracks_the_highest_available_badge() {
-        assert_eq!(badge_floor_for_total(0), 0);
-        assert_eq!(badge_floor_for_total(499), 0);
-        assert_eq!(badge_floor_for_total(500), 500);
-        assert_eq!(badge_floor_for_total(999), 500);
-        assert_eq!(badge_floor_for_total(1_000), 1_000);
-        assert_eq!(badge_floor_for_total(u64::MAX), 2_000_000);
-    }
-
-    #[test]
-    fn badge_animation_key_tracks_the_highest_unlocked_badge() {
-        assert_eq!(badge_animation_key(0), 0);
-        assert_eq!(badge_animation_key(499), 0);
-        assert_eq!(badge_animation_key(500), 1);
-        assert_eq!(badge_animation_key(999), 1);
-        assert_eq!(badge_animation_key(1_000), 2);
-        assert_eq!(badge_animation_key(999_999), 17);
-        assert_eq!(badge_animation_key(1_000_000), 18);
-        assert_eq!(badge_animation_key(1_999_999), 18);
-        assert_eq!(badge_animation_key(2_000_000), 19);
-        assert_eq!(badge_animation_key(u64::MAX), 19);
     }
 
     #[test]
@@ -4510,12 +5311,13 @@ mod tests {
         let _ = ctx.run(input, |ctx| {
             egui::CentralPanel::default().show(ctx, |ui| {
                 let formatted = format_total(u64::MAX);
+                let compact = Rect::from_min_size(Pos2::ZERO, COMPACT_SIZE);
                 let main = Rect::from_min_size(Pos2::ZERO, NORMAL_SIZE);
                 let badge = normal_badge_rect(main);
                 let normal_counter = normal_badge_counter_rect(main, badge);
                 for (width, preferred) in [
-                    (COMPACT_TEXT_WIDTH, 44.0),
-                    (COMPACT_BADGE_TEXT_WIDTH, 44.0),
+                    (compact_layout(compact, false).text_rect.width(), 44.0),
+                    (compact_layout(compact, true).text_rect.width(), 44.0),
                     (NORMAL_SIZE.x - 50.0, 52.0),
                 ] {
                     let font_size = fitted_font_size(ui, &formatted, width, preferred);

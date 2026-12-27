@@ -1,30 +1,122 @@
 use super::{notify_click, CaptureHandle, CaptureStatus};
-use crate::{core::SharedState, message::AppEvent};
+use crate::{message::AppEvent, runtime::SharedV2};
 use egui::Context;
 use evdev::{AttributeSetRef, Device, EventType, InputEvent, InputEventKind, Key};
+use nix::{
+    errno::Errno,
+    fcntl::{fcntl, FcntlArg, OFlag},
+    poll::{poll, PollFd, PollFlags},
+    unistd::{close, pipe, write},
+};
 use std::{
     collections::HashSet,
     fs, io,
+    os::unix::io::{AsRawFd, RawFd},
     path::{Path, PathBuf},
     sync::{
         atomic::{AtomicBool, Ordering},
         mpsc::Sender,
-        Arc, Mutex,
+        Arc,
     },
-    thread,
+    thread::{self, JoinHandle},
 };
 
 const INPUT_DIRECTORY: &str = "/dev/input";
 
+/// Propriétaire d'un descripteur brut retourné par `nix 0.23`.
+/// `close` n'est jamais réessayé après EINTR : le descripteur pourrait déjà
+/// avoir été réutilisé par un autre thread.
+#[derive(Debug)]
+struct FdGuard(RawFd);
+
+impl FdGuard {
+    fn fd(&self) -> RawFd {
+        self.0
+    }
+}
+
+impl Drop for FdGuard {
+    fn drop(&mut self) {
+        let _ = close(self.0);
+    }
+}
+
+fn set_nonblocking(fd: RawFd, nonblocking: bool) -> io::Result<()> {
+    let current = fcntl(fd, FcntlArg::F_GETFL)?;
+    let mut flags = OFlag::from_bits_truncate(current);
+    flags.set(OFlag::O_NONBLOCK, nonblocking);
+    fcntl(fd, FcntlArg::F_SETFL(flags))?;
+    Ok(())
+}
+
+/// Crée le signal d'arrêt qui réveillera `poll` sans timeout périodique.
+fn stop_pipe() -> io::Result<(FdGuard, FdGuard)> {
+    let (read_fd, write_fd) = pipe()?;
+    let read = FdGuard(read_fd);
+    let write = FdGuard(write_fd);
+    // Une écriture bloquante pourrait figer la fermeture si le tube était plein.
+    // EAGAIN signifiera alors qu'un signal est déjà en file, ce qui suffit.
+    set_nonblocking(write.fd(), true)?;
+    Ok((read, write))
+}
+
+fn signal_stop(writer: &FdGuard) {
+    loop {
+        match write(writer.fd(), &[1]) {
+            Ok(1) => return,
+            Ok(_) => {
+                eprintln!("iWD Strike Counter : signal d'arrêt evdev incomplet");
+                return;
+            }
+            Err(Errno::EINTR) => continue,
+            // Le tube plein contient déjà un signal. EPIPE indique que le
+            // thread est terminé et que sa jointure sera immédiatement possible.
+            Err(Errno::EAGAIN | Errno::EPIPE) => return,
+            Err(error) => {
+                eprintln!("iWD Strike Counter : signal d'arrêt evdev impossible : {error}");
+                return;
+            }
+        }
+    }
+}
+
+fn wait_for_events(
+    device_fd: RawFd,
+    stop_fd: RawFd,
+    timeout: i32,
+) -> io::Result<(PollFlags, PollFlags)> {
+    let mut descriptors = [
+        PollFd::new(device_fd, PollFlags::POLLIN),
+        PollFd::new(stop_fd, PollFlags::POLLIN),
+    ];
+    loop {
+        match poll(&mut descriptors, timeout) {
+            Ok(_) => {
+                let device = descriptors[0].revents().ok_or_else(|| {
+                    io::Error::other("drapeaux poll evdev inconnus")
+                })?;
+                let stop = descriptors[1].revents().ok_or_else(|| {
+                    io::Error::other("drapeaux poll du signal d'arrêt inconnus")
+                })?;
+                return Ok((device, stop));
+            }
+            Err(Errno::EINTR) => continue,
+            Err(error) => return Err(error.into()),
+        }
+    }
+}
+
 pub fn spawn_capture(
     ctx: Context,
     events: Sender<AppEvent>,
-    shared: Arc<Mutex<SharedState>>,
+    shared: SharedV2,
     ignore_clicks: Arc<AtomicBool>,
 ) -> CaptureHandle {
     let mut status = CaptureStatus::default();
     let mut seen = HashSet::new();
     let mut open_errors = Vec::new();
+    let mut threads: Vec<JoinHandle<()>> = Vec::new();
+    let mut stop_writers = Vec::new();
 
     // evdev::enumerate() masque les erreurs d'ouverture. Énumérer nous-mêmes
     // les nœuds permet de distinguer une souris absente d'un accès refusé.
@@ -60,12 +152,28 @@ pub fn spawn_capture(
 
         let device_name = device.name().unwrap_or("Périphérique sans nom").to_string();
         let display_name = format!("{device_name} ({})", path.display());
+        if let Err(error) = set_nonblocking(device.as_raw_fd(), true) {
+            status.errors.push(format!(
+                "{display_name} : mode non bloquant impossible : {error}"
+            ));
+            continue;
+        }
+        let (stop_read, stop_write) = match stop_pipe() {
+            Ok(pipe) => pipe,
+            Err(error) => {
+                status.errors.push(format!(
+                    "{display_name} : signal d'arrêt impossible : {error}"
+                ));
+                continue;
+            }
+        };
+
         let thread_events = events.clone();
         let thread_ctx = ctx.clone();
         let thread_path = path.clone();
-        let thread_shared = Arc::clone(&shared);
+        let thread_shared = shared.clone();
         let thread_ignore_clicks = ignore_clicks.clone();
-        let thread_name = format!("capture-{}", status.devices.len());
+        let thread_name = format!("capture-{}", threads.len());
         let spawned = thread::Builder::new().name(thread_name).spawn(move || {
             run_device(
                 device,
@@ -74,11 +182,14 @@ pub fn spawn_capture(
                 thread_ctx,
                 thread_shared,
                 thread_ignore_clicks,
+                stop_read,
             )
         });
 
         match spawned {
-            Ok(_detached_handle) => {
+            Ok(thread) => {
+                threads.push(thread);
+                stop_writers.push(stop_write);
                 eprintln!("iWD Strike Counter : capture passive active sur {display_name}");
                 status.devices.push(display_name);
             }
@@ -107,9 +218,17 @@ pub fn spawn_capture(
 
     let shutdown_ignore = Arc::clone(&ignore_clicks);
     CaptureHandle::new(status, move || {
-        // Les lectures evdev peuvent rester bloquées dans le noyau. L'arrêt
-        // logique empêche tout nouveau comptage pendant la fermeture.
+        // Bloquer tous les comptages avant de réveiller tous les threads, puis
+        // les joindre seulement après avoir envoyé tous les signaux.
         shutdown_ignore.store(true, Ordering::SeqCst);
+        for writer in &stop_writers {
+            signal_stop(writer);
+        }
+        for thread in threads {
+            if thread.join().is_err() {
+                eprintln!("iWD Strike Counter : un thread de capture evdev a paniqué");
+            }
+        }
     })
 }
 
@@ -144,31 +263,83 @@ fn has_click_button(keys: &AttributeSetRef<Key>) -> bool {
     keys.contains(Key::BTN_LEFT) || keys.contains(Key::BTN_RIGHT)
 }
 
+fn report_stopped(events: &Sender<AppEvent>, ctx: &Context, path: &Path, error: String) {
+    let _ = events.send(AppEvent::CaptureStopped(format!(
+        "{} : {error}",
+        path.display()
+    )));
+    ctx.request_repaint();
+}
+
 fn run_device(
     mut device: Device,
     path: PathBuf,
     events: Sender<AppEvent>,
     ctx: Context,
-    shared: Arc<Mutex<SharedState>>,
+    shared: SharedV2,
     ignore_clicks: Arc<AtomicBool>,
+    stop_read: FdGuard,
 ) {
+    let device_fd = device.as_raw_fd();
+    let stop_fd = stop_read.fd();
     loop {
-        match device.fetch_events() {
-            Ok(stream) => {
-                for event in stream {
-                    if is_click(&event) && !notify_click(&ctx, &events, &shared, &ignore_clicks) {
-                        return;
+        if ignore_clicks.load(Ordering::SeqCst) {
+            return;
+        }
+
+        // Attente bloquante purement événementielle : le descripteur evdev et
+        // le tube d'arrêt réveillent ce thread, sans scrutation périodique.
+        let (device_events, stop_events) =
+            match wait_for_events(device_fd, stop_fd, -1) {
+                Ok(events) => events,
+                Err(error) => {
+                    if !ignore_clicks.load(Ordering::SeqCst) {
+                        report_stopped(&events, &ctx, &path, error.to_string());
+                    }
+                    return;
+                }
+            };
+        if ignore_clicks.load(Ordering::SeqCst) || !stop_events.is_empty() {
+            return;
+        }
+
+        let terminal = device_events.intersects(
+            PollFlags::POLLERR | PollFlags::POLLHUP | PollFlags::POLLNVAL,
+        );
+        if device_events.contains(PollFlags::POLLIN) {
+            match device.fetch_events() {
+                Ok(stream) => {
+                    for event in stream {
+                        if ignore_clicks.load(Ordering::SeqCst) {
+                            return;
+                        }
+                        if is_click(&event)
+                            && !notify_click(&ctx, &events, &shared, &ignore_clicks)
+                        {
+                            return;
+                        }
                     }
                 }
+                Err(error) if error.kind() == io::ErrorKind::WouldBlock => {}
+                Err(error) => {
+                    if !ignore_clicks.load(Ordering::SeqCst) {
+                        report_stopped(&events, &ctx, &path, error.to_string());
+                    }
+                    return;
+                }
             }
-            Err(error) => {
-                let _ = events.send(AppEvent::CaptureStopped(format!(
-                    "{} : {error}",
-                    path.display()
-                )));
-                ctx.request_repaint();
-                return;
+        }
+
+        if terminal {
+            if !ignore_clicks.load(Ordering::SeqCst) {
+                report_stopped(
+                    &events,
+                    &ctx,
+                    &path,
+                    format!("événements poll inattendus : {device_events:?}"),
+                );
             }
+            return;
         }
     }
 }
@@ -194,6 +365,37 @@ mod tests {
 
     fn count_clicks(events: &[InputEvent]) -> usize {
         events.iter().filter(|event| is_click(event)).count()
+    }
+
+    #[test]
+    fn nonblocking_flag_is_reversible_and_preserves_other_flags() {
+        let (read, _write) = stop_pipe().unwrap();
+        let before = fcntl(read.fd(), FcntlArg::F_GETFL).unwrap();
+
+        set_nonblocking(read.fd(), true).unwrap();
+        let enabled = fcntl(read.fd(), FcntlArg::F_GETFL).unwrap();
+        assert!(OFlag::from_bits_truncate(enabled).contains(OFlag::O_NONBLOCK));
+        assert_eq!(
+            enabled & !OFlag::O_NONBLOCK.bits(),
+            before & !OFlag::O_NONBLOCK.bits()
+        );
+
+        set_nonblocking(read.fd(), false).unwrap();
+        assert_eq!(fcntl(read.fd(), FcntlArg::F_GETFL).unwrap(), before);
+    }
+
+    #[test]
+    fn stop_pipe_wakes_event_wait_without_periodic_polling() {
+        let (device_read, _device_write) = stop_pipe().unwrap();
+        let (stop_read, stop_write) = stop_pipe().unwrap();
+        let waiter = thread::spawn(move || {
+            wait_for_events(device_read.fd(), stop_read.fd(), 1_000)
+        });
+
+        signal_stop(&stop_write);
+        let (device_events, stop_events) = waiter.join().unwrap().unwrap();
+        assert!(device_events.is_empty());
+        assert!(stop_events.contains(PollFlags::POLLIN));
     }
 
     #[test]
