@@ -379,7 +379,8 @@ mod tests {
 
     #[test]
     fn grid_has_four_columns_and_twelve_pixel_gaps() {
-        assert_eq!(grid_row_width(4), 300.0);
+        // Quatre cellules de 64 px et trois intervalles de 12 px.
+        assert_eq!(grid_row_width(4), 292.0);
         assert_eq!(grid_cell_offset(0), Vec2::new(0.0, 0.0));
         assert_eq!(grid_cell_offset(1), Vec2::new(76.0, 0.0));
         assert_eq!(grid_cell_offset(2), Vec2::new(152.0, 0.0));
