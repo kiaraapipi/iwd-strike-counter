@@ -72,7 +72,7 @@ packages=(
   gcc python3 glslang pkgconf-pkg-config dbus-devel alsa-lib-devel
   libX11-devel libXcursor-devel libXrandr-devel libXi-devel libXinerama-devel
   wayland-devel libxkbcommon-devel libxkbcommon-x11-devel libxcb-devel
-  curl ca-certificates
+  curl ca-certificates coreutils
 )
 missing_packages=()
 for package in "${packages[@]}"; do
@@ -85,7 +85,7 @@ if [[ ${#missing_packages[@]} -gt 0 ]]; then
 fi
 dnf clean all
 
-for tool in python3 curl glslangValidator pkg-config; do
+for tool in python3 curl glslangValidator pkg-config base64 sha256sum; do
   if ! command -v "$tool" >/dev/null 2>&1; then
     printf 'Outil requis absent après installation : %s\n' "$tool" >&2
     exit 1
@@ -98,6 +98,25 @@ export PATH="$CARGO_HOME/bin:$PATH"
 curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | \
   sh -s -- -y --profile minimal --default-toolchain stable --no-modify-path
 rustup component add clippy rustfmt --toolchain stable
+
+# Prépare les ressources audio et résout le lock dans ce workspace jetable.
+shopt -s nullglob
+encoded_sounds=(assets/sounds/*.b64)
+if [[ ${#encoded_sounds[@]} -ne 4 ]]; then
+  printf 'Quatre sources audio Base64 sont attendues, %s trouvées.\n' \
+    "${#encoded_sounds[@]}" >&2
+  exit 1
+fi
+for f in "${encoded_sounds[@]}"; do
+  base64 -d "$f" > "${f%.b64}"
+done
+sha256sum -c <<'EOF'
+7fbfb0d15bade85ef4c4134a6737a6266ca258d3fde6ca41cdac70c56456b179  assets/sounds/homm3-levelup.wav
+784bd1d8d2c8a1b41293730d6bcab9f6ec3602d2b8f326582220e3be0b0f92d6  assets/sounds/win-battle.mp3
+4002be441d8eeae421d1405f21e528ed1095796889f677e276347647c121ffec  assets/sounds/win-scenario.mp3
+e03a9539dfa40f63d37f71a8cef7820279fde67a61a05ec87731b9de8611c351  assets/sounds/Alarme-3x-atelier.wav
+EOF
+cargo metadata --locked --format-version 1 > /dev/null
 
 cargo fmt --all -- --check
 python3 scripts/check_render_shaders.py
