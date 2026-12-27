@@ -73,7 +73,11 @@ pub struct WidgetControls {
 
 /// Estimation de la maquette validée, bornée pour préserver le total jusqu'à
 /// `u64::MAX`. Le rendu réel reste à comparer interactivement aux DPI cibles.
-pub fn adaptive_total_font_size(formatted_total: &str, mode: WidgetMode, badge_present: bool) -> f32 {
+pub fn adaptive_total_font_size(
+    formatted_total: &str,
+    mode: WidgetMode,
+    badge_present: bool,
+) -> f32 {
     let characters = formatted_total.chars().count().max(1) as f32;
     let (available, minimum, maximum) = match (mode, badge_present) {
         (WidgetMode::Normal, true) => (190.0, 10.0, 52.0),
@@ -81,7 +85,9 @@ pub fn adaptive_total_font_size(formatted_total: &str, mode: WidgetMode, badge_p
         (WidgetMode::Compact, true) => (78.0, 8.0, 28.0),
         (WidgetMode::Compact, false) => (150.0, 8.0, 28.0),
     };
-    (available / (characters * 0.62)).floor().clamp(minimum, maximum)
+    (available / (characters * 0.62))
+        .floor()
+        .clamp(minimum, maximum)
 }
 
 fn paint_polyline(painter: &egui::Painter, points: &[Pos2], stroke: Stroke) {
@@ -92,7 +98,7 @@ fn paint_polyline(painter: &egui::Painter, points: &[Pos2], stroke: Stroke) {
 
 fn paint_bag(ui: &mut egui::Ui, rect: Rect, color: Color32) {
     let painter = ui.painter();
-    let stroke = Stroke::new(2.0, color);
+    let stroke = Stroke::new(2.0_f32, color);
     let body = Rect::from_min_max(
         Pos2::new(rect.left() + 8.0, rect.top() + 12.0),
         Pos2::new(rect.right() - 8.0, rect.bottom() - 6.0),
@@ -114,20 +120,20 @@ fn paint_bag(ui: &mut egui::Ui, rect: Rect, color: Color32) {
             Pos2::new(rect.center().x, rect.top() + 17.0),
             Pos2::new(rect.center().x, rect.bottom() - 11.0),
         ],
-        Stroke::new(1.5, color),
+        Stroke::new(1.5_f32, color),
     );
     painter.line_segment(
         [
             Pos2::new(rect.center().x - 5.0, rect.center().y),
             Pos2::new(rect.center().x + 5.0, rect.center().y),
         ],
-        Stroke::new(1.5, color),
+        Stroke::new(1.5_f32, color),
     );
 }
 
 fn paint_trophy(ui: &mut egui::Ui, rect: Rect, color: Color32) {
     let painter = ui.painter();
-    let stroke = Stroke::new(2.0, color);
+    let stroke = Stroke::new(2.0_f32, color);
     let cup = Rect::from_min_max(
         Pos2::new(rect.left() + 10.0, rect.top() + 5.0),
         Pos2::new(rect.right() - 10.0, rect.top() + 19.0),
@@ -177,10 +183,10 @@ fn paint_gear(ui: &mut egui::Ui, rect: Rect, color: Color32) {
         let direction = Vec2::new(angle.cos(), angle.sin());
         painter.line_segment(
             [center + direction * 9.0, center + direction * 13.0],
-            Stroke::new(4.0, color),
+            Stroke::new(4.0_f32, color),
         );
     }
-    painter.circle_stroke(center, 8.0, Stroke::new(3.0, color));
+    painter.circle_stroke(center, 8.0, Stroke::new(3.0_f32, color));
     painter.circle_filled(center, 2.5, color);
 }
 
@@ -274,7 +280,11 @@ pub fn show_total(ui: &mut egui::Ui, textures: &BadgeTextures, view: &TotalView<
     );
     ui.horizontal(|ui| {
         if let Some(index) = view.current_badge {
-            let size = if view.mode == WidgetMode::Compact { 64.0 } else { 128.0 };
+            let size = if view.mode == WidgetMode::Compact {
+                64.0
+            } else {
+                128.0
+            };
             let texture = if view.mode == WidgetMode::Compact {
                 textures.x64(index)
             } else {
@@ -363,8 +373,14 @@ mod tests {
 
     #[test]
     fn total_font_is_adaptive_and_bounded() {
-        assert_eq!(adaptive_total_font_size("0", WidgetMode::Normal, false), 52.0);
-        assert_eq!(adaptive_total_font_size("0", WidgetMode::Compact, false), 28.0);
+        assert_eq!(
+            adaptive_total_font_size("0", WidgetMode::Normal, false),
+            52.0
+        );
+        assert_eq!(
+            adaptive_total_font_size("0", WidgetMode::Compact, false),
+            28.0
+        );
         let maximum = format_integer(u64::MAX);
         let normal = adaptive_total_font_size(&maximum, WidgetMode::Normal, true);
         let compact = adaptive_total_font_size(&maximum, WidgetMode::Compact, true);

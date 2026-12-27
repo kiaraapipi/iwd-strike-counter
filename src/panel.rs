@@ -180,7 +180,7 @@ pub fn panel_frame(detail_open: bool) -> egui::Frame {
         } else {
             NIGHT
         })
-        .stroke(Stroke::new(1.0, PINK.gamma_multiply(0.55)))
+        .stroke(Stroke::new(1.0_f32, PINK.gamma_multiply(0.55)))
         .rounding(Rounding::same(PANEL_RADIUS))
         .inner_margin(egui::Margin {
             left: PANEL_MARGIN,
@@ -223,7 +223,10 @@ mod tests {
     #[test]
     fn panels_are_exclusive_and_the_new_one_waits_for_the_close() {
         let mut state = PanelState::new();
-        assert_eq!(state.request(PanelKind::Settings), PanelCommand::Open(PanelKind::Settings));
+        assert_eq!(
+            state.request(PanelKind::Settings),
+            PanelCommand::Open(PanelKind::Settings)
+        );
         assert_eq!(
             state.request(PanelKind::Ranking),
             PanelCommand::CloseThenOpen {
@@ -298,6 +301,9 @@ mod tests {
         assert_eq!(format_integer(999), "999");
         assert_eq!(format_integer(1_000), "1\u{202f}000");
         assert_eq!(format_integer(2_000_000), "2\u{202f}000\u{202f}000");
-        assert_eq!(format_integer(u64::MAX), "18\u{202f}446\u{202f}744\u{202f}073\u{202f}709\u{202f}551\u{202f}615");
+        assert_eq!(
+            format_integer(u64::MAX),
+            "18\u{202f}446\u{202f}744\u{202f}073\u{202f}709\u{202f}551\u{202f}615"
+        );
     }
 }

@@ -898,12 +898,9 @@ impl LocalState {
     pub fn from_domain(state: &DomainState) -> Result<Self, NetError> {
         let metadata = state.metadata();
         let counters = state.counters();
-        let clicks_per_hour = state
-            .rate()
-            .try_clicks_per_hour_u64()
-            .map_err(|error| {
-                NetError::InvalidConfig(format!("taux V2 non transportable : {error}"))
-            })?;
+        let clicks_per_hour = state.rate().try_clicks_per_hour_u64().map_err(|error| {
+            NetError::InvalidConfig(format!("taux V2 non transportable : {error}"))
+        })?;
         Ok(Self {
             generation: metadata.generation,
             epoch: format!("{:032x}", metadata.epoch),
@@ -921,10 +918,7 @@ pub struct LocalIdentity {
 }
 
 impl StateResponse {
-    pub fn from_local(
-        identity: &LocalIdentity,
-        state: &LocalState,
-    ) -> Result<Self, NetError> {
+    pub fn from_local(identity: &LocalIdentity, state: &LocalState) -> Result<Self, NetError> {
         let response = Self {
             protocol_version: PROTOCOL_VERSION,
             instance_id: identity.instance_id.clone(),
@@ -1310,11 +1304,7 @@ fn parse_http_response(raw: &[u8]) -> Result<StateReply, NetError> {
 }
 
 /// Interroge le endpoint /state d'un pair en unicast.
-pub fn fetch_state(
-    addr: Ipv4Addr,
-    port: u16,
-    timeout: Duration,
-) -> Result<StateReply, NetError> {
+pub fn fetch_state(addr: Ipv4Addr, port: u16, timeout: Duration) -> Result<StateReply, NetError> {
     let address = SocketAddr::V4(SocketAddrV4::new(addr, port));
     let mut stream = TcpStream::connect_timeout(&address, timeout)?;
     stream.set_read_timeout(Some(timeout))?;
@@ -1498,9 +1488,10 @@ impl PeerRegistry {
             if info.instance_id == self_id {
                 continue;
             }
-            let duplicate = self.peers.get(&info.instance_id).is_some_and(|peer| {
-                peer.info.instance_name != info.instance_name
-            });
+            let duplicate = self
+                .peers
+                .get(&info.instance_id)
+                .is_some_and(|peer| peer.info.instance_name != info.instance_name);
             if duplicate {
                 self.duplicate_discoveries = self.duplicate_discoveries.saturating_add(1);
                 continue;
@@ -1657,8 +1648,7 @@ impl PeerRegistry {
             .peers
             .iter()
             .filter(|(_, peer)| {
-                peer.status != PeerStatus::Incompatible
-                    && peer.missed_polls >= MAX_MISSED_POLLS
+                peer.status != PeerStatus::Incompatible && peer.missed_polls >= MAX_MISSED_POLLS
             })
             .map(|(instance_id, _)| instance_id.clone())
             .collect();
@@ -1706,12 +1696,7 @@ impl PeerRegistry {
             self_state.clicks_per_hour,
             true,
         ));
-        rows.sort_by(|first, second| {
-            second
-                .2
-                .cmp(&first.2)
-                .then_with(|| first.0.cmp(&second.0))
-        });
+        rows.sort_by(|first, second| second.2.cmp(&first.2).then_with(|| first.0.cmp(&second.0)));
         let rows = rows
             .into_iter()
             .enumerate()
@@ -1866,10 +1851,7 @@ pub fn save_config(data_dir: &Path, config: &LocalConfig) -> Result<(), NetError
     let raw = serde_json::to_string_pretty(config)?;
     let mut rng = rand::thread_rng();
     let suffix = generate_instance_id(&mut rng);
-    let temporary = data_dir.join(format!(
-        ".network.{}.{suffix}.json.tmp",
-        std::process::id()
-    ));
+    let temporary = data_dir.join(format!(".network.{}.{suffix}.json.tmp", std::process::id()));
 
     let result = (|| -> Result<(), NetError> {
         let mut options = OpenOptions::new();
@@ -1884,8 +1866,7 @@ pub fn save_config(data_dir: &Path, config: &LocalConfig) -> Result<(), NetError
         file.sync_all()?;
         drop(file);
 
-        let verified: LocalConfig =
-            serde_json::from_str(&std::fs::read_to_string(&temporary)?)?;
+        let verified: LocalConfig = serde_json::from_str(&std::fs::read_to_string(&temporary)?)?;
         if &verified != config {
             return Err(NetError::InvalidConfig(
                 "vérification après écriture discordante".to_string(),
@@ -2234,12 +2215,7 @@ fn spawn_discovery(
                             let unicast = response == QueryResponse::Unicast
                                 || packet.source.port() != MDNS_PORT;
                             let result = if unicast {
-                                announce_shared_to(
-                                    &socket,
-                                    &service,
-                                    ANNOUNCE_TTL,
-                                    packet.source,
-                                )
+                                announce_shared_to(&socket, &service, ANNOUNCE_TTL, packet.source)
                             } else {
                                 announce_shared(&socket, &service, ANNOUNCE_TTL)
                             };
@@ -2551,7 +2527,10 @@ mod tests {
                 "revision"
             ]
         );
-        assert_eq!(decode_state_body(&body).unwrap(), StateReply::Compatible(expected));
+        assert_eq!(
+            decode_state_body(&body).unwrap(),
+            StateReply::Compatible(expected)
+        );
     }
 
     #[test]
@@ -2577,13 +2556,12 @@ mod tests {
     fn version_is_decoded_before_v2_validation() {
         assert_eq!(
             decode_state_body(br#"{"protocol_version":3,"future":"anything"}"#).unwrap(),
-            StateReply::Incompatible { protocol_version: 3 }
+            StateReply::Incompatible {
+                protocol_version: 3
+            }
         );
         assert!(decode_state_body(br#"{"pseudo":"Alice"}"#).is_err());
-        assert!(decode_state_body(
-            br#"{"protocol_version":2,"protocol_version":2}"#
-        )
-        .is_err());
+        assert!(decode_state_body(br#"{"protocol_version":2,"protocol_version":2}"#).is_err());
     }
 
     #[test]
@@ -2599,12 +2577,12 @@ mod tests {
             let body = serde_json::to_vec(&state).unwrap();
             assert!(decode_state_body(&body).is_err());
         }
-        let mut state = state("peer-1", "Alice\n", 1);
-        state.pseudo = "Alice\n".to_string();
-        assert!(validate_state_response(&state).is_err());
-        let mut state = state("peer-1", "Alice", 1);
-        state.instance_id = "a".repeat(60);
-        assert!(validate_state_response(&state).is_err());
+        let mut invalid_pseudo = state("peer-1", "Alice\n", 1);
+        invalid_pseudo.pseudo = "Alice\n".to_string();
+        assert!(validate_state_response(&invalid_pseudo).is_err());
+        let mut invalid_instance = state("peer-1", "Alice", 1);
+        invalid_instance.instance_id = "a".repeat(60);
+        assert!(validate_state_response(&invalid_instance).is_err());
     }
 
     #[test]
@@ -2668,9 +2646,16 @@ mod tests {
         discover(&mut registry, &fake_service("peer-1", "Alice", 4001));
         let outcome = registry.record_poll(
             "peer-1",
-            Ok(StateReply::Incompatible { protocol_version: 9 }),
+            Ok(StateReply::Incompatible {
+                protocol_version: 9,
+            }),
         );
-        assert_eq!(outcome, PollOutcome::Incompatible { protocol_version: 9 });
+        assert_eq!(
+            outcome,
+            PollOutcome::Incompatible {
+                protocol_version: 9
+            }
+        );
         let snapshot = snapshot(&registry, 0);
         assert_eq!(snapshot.rows.len(), 1);
         assert_eq!(snapshot.incompatible[0].protocol_version, 9);
@@ -2684,15 +2669,17 @@ mod tests {
         registry.record_poll("peer-1", reply(current.clone()));
 
         let older = state_with_metadata("peer-1", "Alice", 1, 1, 1, 4, 0);
-        assert_eq!(registry.record_poll("peer-1", reply(older)), PollOutcome::Stale);
+        assert_eq!(
+            registry.record_poll("peer-1", reply(older)),
+            PollOutcome::Stale
+        );
         let mut conflict = current.clone();
         conflict.clicks = 999;
         assert_eq!(
             registry.record_poll("peer-1", reply(conflict)),
             PollOutcome::Disordered
         );
-        let wrong_generation =
-            state_with_metadata("peer-1", "Alice", 100, 2, 1, 6, 10);
+        let wrong_generation = state_with_metadata("peer-1", "Alice", 100, 2, 1, 6, 10);
         assert_eq!(
             registry.record_poll("peer-1", reply(wrong_generation)),
             PollOutcome::Disordered
@@ -2758,7 +2745,10 @@ mod tests {
         assert_eq!(snapshot(&registry, 0).rows[0].clicks, 0);
 
         let old = state_with_metadata("peer-1", "Alice", 100, 1, 1, 99, 10);
-        assert_eq!(registry.record_poll("peer-1", reply(old)), PollOutcome::Stale);
+        assert_eq!(
+            registry.record_poll("peer-1", reply(old)),
+            PollOutcome::Stale
+        );
         let click = state_with_metadata("peer-1", "Alice", 1, 2, 2, 7, 1);
         assert_eq!(
             registry.record_poll("peer-1", reply(click)),
@@ -2785,7 +2775,10 @@ mod tests {
 
         discover(&mut registry, &service);
         let old = state_with_metadata("peer-1", "Alice", 999, 1, 1, 99, 99);
-        assert_eq!(registry.record_poll("peer-1", reply(old)), PollOutcome::Stale);
+        assert_eq!(
+            registry.record_poll("peer-1", reply(old)),
+            PollOutcome::Stale
+        );
         assert_eq!(snapshot(&registry, 0).rows.len(), 1);
         assert_eq!(
             registry.record_poll("peer-1", reply(current)),

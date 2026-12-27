@@ -174,11 +174,8 @@ fn paint_texture(
         );
     } else {
         ui.painter().rect_filled(rect, Rounding::same(8.0), EYES);
-        ui.painter().rect_stroke(
-            rect,
-            Rounding::same(8.0),
-            egui::Stroke::new(1.0, PINK),
-        );
+        ui.painter()
+            .rect_stroke(rect, Rounding::same(8.0), egui::Stroke::new(1.0_f32, PINK));
     }
     response
 }
@@ -193,10 +190,7 @@ fn show_detail(
     let Some(selected) = panel_state.badge_detail() else {
         return;
     };
-    let Some(entry) = entries
-        .iter()
-        .find(|entry| entry.badge_index == selected)
-    else {
+    let Some(entry) = entries.iter().find(|entry| entry.badge_index == selected) else {
         panel_state.set_badge_detail(None);
         return;
     };
@@ -217,7 +211,12 @@ fn show_detail(
             Sense::hover(),
         );
         ui.add_space(12.0);
-        ui.label(egui::RichText::new(badge.name).strong().size(19.0).color(WHITE));
+        ui.label(
+            egui::RichText::new(badge.name)
+                .strong()
+                .size(19.0)
+                .color(WHITE),
+        );
         ui.add_space(8.0);
         let description_height = (panel_height - DETAIL_BADGE_SIZE - 190.0).clamp(54.0, 360.0);
         egui::ScrollArea::vertical()
@@ -252,10 +251,7 @@ pub fn show(
     entries: &[OwnedBadge],
 ) {
     if let Some(selected) = panel_state.badge_detail() {
-        if !entries
-            .iter()
-            .any(|entry| entry.badge_index == selected)
-        {
+        if !entries.iter().any(|entry| entry.badge_index == selected) {
             panel_state.set_badge_detail(None);
         }
     }
@@ -395,7 +391,9 @@ mod tests {
     #[test]
     fn all_nineteen_validated_descriptions_are_present() {
         assert_eq!(BADGE_DESCRIPTIONS.len(), BADGES.len());
-        assert!(BADGE_DESCRIPTIONS.iter().all(|description| !description.is_empty()));
+        assert!(BADGE_DESCRIPTIONS
+            .iter()
+            .all(|description| !description.is_empty()));
         assert!(BADGE_DESCRIPTIONS[0].contains("Nos innombrables parties de Counter-Strike"));
         assert!(BADGE_DESCRIPTIONS[12].contains("Porc un jour, Porc toujours"));
         assert_eq!(BADGE_DESCRIPTIONS[18], "Vestra ira, nostra voluptas.");

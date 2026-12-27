@@ -7,10 +7,11 @@ use crate::{
         PANEL_MARGIN, PANEL_WIDTH, PINK, SILVER, STITCH, WHITE,
     },
 };
-use eframe::egui::{
-    self, Align2, Color32, FontId, Id, Pos2, Rect, Rounding, Sense, Stroke, Vec2,
+use eframe::egui::{self, Align2, Color32, FontId, Id, Pos2, Rect, Rounding, Sense, Stroke, Vec2};
+use std::{
+    collections::{BTreeMap, HashMap, HashSet},
+    time::Duration,
 };
-use std::{collections::{BTreeMap, HashMap, HashSet}, time::Duration};
 
 pub const ROW_PITCH: f32 = 56.0;
 pub const ROW_HEIGHT: f32 = 50.0;
@@ -110,19 +111,12 @@ impl RankingView {
         Self::default()
     }
 
-    pub fn update(
-        &mut self,
-        rows: &[RankedPeer],
-        elapsed: Duration,
-    ) -> Vec<AnimatedRankingRow> {
+    pub fn update(&mut self, rows: &[RankedPeer], elapsed: Duration) -> Vec<AnimatedRankingRow> {
         let mut pseudo_counts: BTreeMap<&str, usize> = BTreeMap::new();
         for row in rows {
             *pseudo_counts.entry(row.pseudo.as_str()).or_default() += 1;
         }
-        let ids: HashSet<&str> = rows
-            .iter()
-            .map(|row| row.instance_id.as_str())
-            .collect();
+        let ids: HashSet<&str> = rows.iter().map(|row| row.instance_id.as_str()).collect();
 
         // Une reconnexion pendant le fondu réintègre immédiatement la ligne.
         self.exiting
@@ -175,15 +169,13 @@ impl RankingView {
             let target = index as f32;
             let animation = match self.animations.entry(row.instance_id.clone()) {
                 std::collections::hash_map::Entry::Occupied(entry) => entry.into_mut(),
-                std::collections::hash_map::Entry::Vacant(entry) => {
-                    entry.insert(RowAnimation {
-                        from: target,
-                        to: target,
-                        elapsed: Duration::ZERO,
-                        appearing: true,
-                        leaving: false,
-                    })
-                }
+                std::collections::hash_map::Entry::Vacant(entry) => entry.insert(RowAnimation {
+                    from: target,
+                    to: target,
+                    elapsed: Duration::ZERO,
+                    appearing: true,
+                    leaving: false,
+                }),
             };
             if (animation.to - target).abs() > f32::EPSILON {
                 let current = animation.position();
@@ -201,8 +193,7 @@ impl RankingView {
         }
 
         for row in rows {
-            let duplicate =
-                pseudo_counts.get(row.pseudo.as_str()).copied().unwrap_or(0) > 1;
+            let duplicate = pseudo_counts.get(row.pseudo.as_str()).copied().unwrap_or(0) > 1;
             let display_pseudo = if duplicate {
                 format!(
                     "{} · {}",
@@ -288,7 +279,7 @@ fn paint_row(ui: &mut egui::Ui, rect: Rect, row: &AnimatedRankingRow) {
         rect,
         Rounding::same(10.0),
         Stroke::new(
-            1.0,
+            1.0_f32,
             if row.peer.is_self {
                 PINK.gamma_multiply(0.65 * opacity)
             } else {
@@ -317,10 +308,7 @@ fn paint_row(ui: &mut egui::Ui, rect: Rect, row: &AnimatedRankingRow) {
         rect.right_bottom(),
     );
     let rate_rect = Rect::from_min_max(
-        Pos2::new(
-            clicks_rect.left() - COLUMN_GAP - RATE_WIDTH,
-            rect.top(),
-        ),
+        Pos2::new(clicks_rect.left() - COLUMN_GAP - RATE_WIDTH, rect.top()),
         Pos2::new(clicks_rect.left() - COLUMN_GAP, rect.bottom()),
     );
     let pseudo_left = rect.left() + RANK_WIDTH + COLUMN_GAP;
@@ -568,9 +556,9 @@ mod tests {
         assert_eq!(view.exiting.len(), 1);
 
         let middle = view.update(&[first.clone()], Duration::from_millis(140));
-        assert!(middle.iter().any(|row| {
-            row.exiting && row.opacity > 0.0 && row.opacity < 1.0
-        }));
+        assert!(middle
+            .iter()
+            .any(|row| { row.exiting && row.opacity > 0.0 && row.opacity < 1.0 }));
         let end = view.update(&[first], REORDER_ANIMATION);
         assert!(view.exiting.is_empty());
         assert!(!end.iter().any(|row| row.exiting));
