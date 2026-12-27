@@ -32,6 +32,7 @@ impl RateTime {
 pub struct RateBucket(pub i64, pub i64);
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct RateSnapshot {
     pub bucket_seconds: u64,
     pub buckets: Vec<RateBucket>,
@@ -45,6 +46,8 @@ pub enum RateError {
     DeltaOverflow,
     #[error("la somme du taux a atteint sa limite")]
     RateOverflow,
+    #[error("instantané du taux invalide : {0}")]
+    InvalidSnapshot(&'static str),
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -93,6 +96,12 @@ pub struct Rate {
     last_monotonic_seconds: Option<u64>,
 }
 
+#[derive(Debug, Clone)]
+pub struct RateRestore {
+    pub rate: Rate,
+    pub expired_buckets: usize,
+}
+
 impl Default for Rate {
     fn default() -> Self {
         Self::new()
@@ -108,6 +117,76 @@ impl Rate {
             signed_sum: 0,
             last_monotonic_seconds: None,
         }
+    }
+
+    /// Reconstruit le buffer depuis les horloges Unix persistées. Les cases
+    /// arrivées à exactement 3 600 secondes sont élaguées. Une horloge Unix
+    /// future est refusée plutôt que de prolonger silencieusement une case.
+    ///
+    /// Le recalage monotone conserve l'ordre chronologique. Après un changement
+    /// d'horloge ou un redémarrage, les anciennes cases peuvent être décalées
+    /// vers le passé, jamais vers le futur ; leurs horloges Unix et deltas
+    /// persistés restent inchangés.
+    pub fn from_snapshot(snapshot: RateSnapshot, now: RateTime) -> Result<RateRestore, RateError> {
+        if snapshot.bucket_seconds != BUCKET_SECONDS {
+            return Err(RateError::InvalidSnapshot(
+                "la durée de case doit être égale à une seconde",
+            ));
+        }
+        if snapshot.buckets.len() > BUCKET_COUNT {
+            return Err(RateError::InvalidSnapshot(
+                "l'historique dépasse 3 600 cases",
+            ));
+        }
+
+        let mut pending = Vec::with_capacity(snapshot.buckets.len());
+        let mut expired_buckets = 0_usize;
+        for RateBucket(unix_seconds, delta) in snapshot.buckets {
+            let age = i128::from(now.unix_seconds) - i128::from(unix_seconds);
+            if age < 0 {
+                return Err(RateError::InvalidSnapshot(
+                    "une case possède une horloge Unix future",
+                ));
+            }
+            if age >= i128::from(WINDOW_SECONDS) {
+                expired_buckets += 1;
+                continue;
+            }
+            let desired_monotonic = now.monotonic_seconds.saturating_sub(age as u64);
+            pending.push((desired_monotonic, unix_seconds, delta));
+        }
+
+        // En cas d'inversion due à l'horloge Unix, on recule les cases
+        // anciennes au lieu d'avancer les plus récentes dans la seconde
+        // courante, ce qui évite une agrégation avec de nouveaux deltas.
+        let mut newer_monotonic = now.monotonic_seconds;
+        for (monotonic_seconds, _, _) in pending.iter_mut().rev() {
+            *monotonic_seconds = (*monotonic_seconds).min(newer_monotonic);
+            newer_monotonic = *monotonic_seconds;
+        }
+
+        let mut restored = Self::new();
+        for (monotonic_seconds, unix_seconds, delta) in pending {
+            let signed_sum = restored
+                .signed_sum
+                .checked_add(i128::from(delta))
+                .ok_or(RateError::RateOverflow)?;
+            let index = restored.len;
+            restored.buckets[index] = Bucket {
+                monotonic_seconds,
+                unix_seconds,
+                delta,
+                occupied: true,
+            };
+            restored.next_index = (index + 1) % BUCKET_COUNT;
+            restored.len += 1;
+            restored.signed_sum = signed_sum;
+        }
+        restored.last_monotonic_seconds = Some(now.monotonic_seconds);
+        Ok(RateRestore {
+            rate: restored,
+            expired_buckets,
+        })
     }
 
     /// Inspecte une avance sans modifier le buffer.
@@ -139,7 +218,7 @@ impl Rate {
                     .latest_index()
                     .expect("une case récente existe après une agrégation préparée");
                 // La première horloge Unix de la seconde est conservée. Le
-                // recalage monotone/Unix au chargement sera traité au lot 2.
+                // recalage monotone/Unix au chargement est fait par from_snapshot.
                 self.buckets[index].delta = preparation.aggregated_delta;
             } else {
                 let index = self.next_index;
@@ -280,7 +359,7 @@ impl Rate {
 
     fn prepare_record(&self, time: RateTime, delta: i64) -> Result<RecordPreparation, RateError> {
         self.check_clock(time.monotonic_seconds)?;
-        let expired_buckets = self.count_expired(time.monotonic_seconds);
+        let mut expired_buckets = self.count_expired(time.monotonic_seconds);
         let remaining = self.len - expired_buckets;
         let aggregate_into_latest = if delta != 0 && remaining > 0 {
             let latest = self
@@ -290,6 +369,13 @@ impl Rate {
         } else {
             false
         };
+        // Un snapshot restauré peut remplir les 3 600 cases sans case expirée
+        // après une inversion de l'horloge Unix. Avant d'ajouter une case, on
+        // retire alors explicitement la plus ancienne au lieu d'en écraser une
+        // encore occupée et de faire dépasser la capacité du buffer.
+        if delta != 0 && !aggregate_into_latest && remaining == BUCKET_COUNT {
+            expired_buckets += 1;
+        }
         let aggregated_delta = if aggregate_into_latest {
             let latest = self
                 .latest_index()
@@ -432,6 +518,114 @@ mod tests {
         }
         assert_eq!(rate.clicks_per_hour(), (3 * i128::from(i64::MAX)) as u128);
         assert_eq!(rate.try_clicks_per_hour_u64(), Err(RateError::RateOverflow));
+    }
+
+    #[test]
+    fn snapshot_restore_prunes_the_exact_boundary_and_preserves_deltas() {
+        let mut rate = Rate::new();
+        rate.record(at(100, 1_000), 5).unwrap();
+        rate.record(at(101, 1_001), -2).unwrap();
+        rate.record(at(102, 1_002), 7).unwrap();
+
+        let restored = Rate::from_snapshot(rate.snapshot(), at(5_000, 4_600)).unwrap();
+
+        assert_eq!(restored.expired_buckets, 1);
+        assert_eq!(restored.rate.len(), 2);
+        assert_eq!(restored.rate.signed_sum(), 5);
+        assert_eq!(restored.rate.last_monotonic_seconds(), Some(5_000));
+        assert_eq!(
+            restored.rate.snapshot().buckets,
+            vec![RateBucket(1_001, -2), RateBucket(1_002, 7)]
+        );
+    }
+
+    #[test]
+    fn snapshot_restore_aggregates_the_current_second() {
+        let mut rate = Rate::new();
+        rate.record(at(100, 1_000), 5).unwrap();
+        rate.record(at(101, 1_001), -2).unwrap();
+
+        let mut restored = Rate::from_snapshot(rate.snapshot(), at(5_000, 1_001)).unwrap();
+        restored.rate.record(at(5_000, 1_001), 3).unwrap();
+
+        assert_eq!(restored.rate.len(), 2);
+        assert_eq!(restored.rate.signed_sum(), 6);
+        assert_eq!(
+            restored.rate.snapshot().buckets,
+            vec![RateBucket(1_000, 5), RateBucket(1_001, 1)]
+        );
+    }
+
+    #[test]
+    fn snapshot_restore_does_not_merge_after_a_unix_clock_reversal() {
+        let snapshot = RateSnapshot {
+            bucket_seconds: BUCKET_SECONDS,
+            buckets: vec![RateBucket(1_000, 5), RateBucket(900, -2)],
+        };
+        let mut restored = Rate::from_snapshot(snapshot, at(200, 1_000)).unwrap();
+
+        restored.rate.record(at(200, 1_000), 1).unwrap();
+
+        assert_eq!(restored.rate.len(), 3);
+        assert_eq!(restored.rate.signed_sum(), 4);
+        assert_eq!(
+            restored.rate.snapshot().buckets,
+            vec![RateBucket(1_000, 5), RateBucket(900, -2), RateBucket(1_000, 1)]
+        );
+    }
+
+    #[test]
+    fn full_restored_buffer_drops_the_oldest_bucket_before_overwriting() {
+        let snapshot = RateSnapshot {
+            bucket_seconds: BUCKET_SECONDS,
+            buckets: (0..BUCKET_COUNT)
+                .map(|value| RateBucket(1_000, value as i64))
+                .collect(),
+        };
+        let mut restored = Rate::from_snapshot(snapshot, at(10_000, 1_000)).unwrap();
+        assert_eq!(restored.rate.len(), BUCKET_COUNT);
+
+        let change = restored.rate.record(at(10_001, 1_001), 7).unwrap();
+
+        assert_eq!(change.expired_buckets, 1);
+        assert_eq!(restored.rate.len(), BUCKET_COUNT);
+        assert_eq!(
+            restored.rate.signed_sum(),
+            (0..BUCKET_COUNT).map(|value| value as i128).sum::<i128>() + 7
+        );
+        let snapshot = restored.rate.snapshot();
+        assert_eq!(snapshot.buckets.first(), Some(&RateBucket(1_000, 1)));
+        assert_eq!(snapshot.buckets.last(), Some(&RateBucket(1_001, 7)));
+    }
+
+    #[test]
+    fn snapshot_restore_rejects_invalid_shapes_and_future_unix_time() {
+        let wrong_duration = RateSnapshot {
+            bucket_seconds: 2,
+            buckets: Vec::new(),
+        };
+        assert!(matches!(
+            Rate::from_snapshot(wrong_duration, at(0, 0)),
+            Err(RateError::InvalidSnapshot(_))
+        ));
+
+        let future = RateSnapshot {
+            bucket_seconds: BUCKET_SECONDS,
+            buckets: vec![RateBucket(1_001, 1)],
+        };
+        assert!(matches!(
+            Rate::from_snapshot(future, at(100, 1_000)),
+            Err(RateError::InvalidSnapshot(_))
+        ));
+
+        let too_many = RateSnapshot {
+            bucket_seconds: BUCKET_SECONDS,
+            buckets: vec![RateBucket(0, 1); BUCKET_COUNT + 1],
+        };
+        assert!(matches!(
+            Rate::from_snapshot(too_many, at(0, 0)),
+            Err(RateError::InvalidSnapshot(_))
+        ));
     }
 
     #[test]

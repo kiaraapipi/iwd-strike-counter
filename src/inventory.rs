@@ -32,12 +32,14 @@ pub enum ItemState {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub enum ItemKind {
     Badge { rank: u8, threshold: u64 },
     Generic,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct ItemDefinition {
     pub definition_id: String,
     pub category: ItemCategory,
@@ -47,6 +49,7 @@ pub struct ItemDefinition {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct ItemInstance {
     pub instance_id: String,
     pub definition_id: String,
@@ -59,6 +62,7 @@ pub struct ItemInstance {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct InventorySnapshot {
     #[serde(default)]
     pub definitions: Vec<ItemDefinition>,
@@ -291,8 +295,8 @@ impl Inventory {
     }
 
     /// Restaure un snapshot en refusant les références inconnues, les doublons
-    /// et les ordres d'acquisition ambigus. La validation cryptographique et le
-    /// repository restent du lot 2.
+    /// et les ordres d'acquisition ambigus. La validation cryptographique est
+    /// effectuée par le repository avant cet appel.
     pub fn from_snapshot(snapshot: InventorySnapshot) -> Result<Self, InventoryError> {
         let InventorySnapshot { definitions, items } = snapshot;
         let mut inventory = Self::new();

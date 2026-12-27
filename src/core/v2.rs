@@ -2,8 +2,8 @@
 //!
 //! Cette machine d'état ne fait aucune entrée/sortie. Le callback de capture
 //! pourra donc verrouiller l'état, appliquer un clic et libérer le verrou sans
-//! sérialisation, chiffrement ou attente disque. Le repository chiffré et le
-//! câblage de `capture.rs`/`saver.rs` restent des lots ultérieurs.
+//! sérialisation, chiffrement ou attente disque. Le câblage du repository
+//! chiffré à `capture.rs`/`saver.rs` reste aux lots ultérieurs.
 //!
 //! `sequence` est le numéro du snapshot persisté. `revision` ordonne les
 //! mutations visibles dans une époque/génération. Les tickets de sauvegarde et
@@ -24,6 +24,7 @@ pub const DOMAIN_SCHEMA: u16 = 2;
 pub const FIRST_SEQUENCE: u64 = 1;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct Counters {
     pub real: u64,
     #[serde(rename = "virtual")]
@@ -31,6 +32,7 @@ pub struct Counters {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct DomainSnapshot {
     pub schema: u16,
     pub epoch: String,
@@ -64,6 +66,8 @@ pub enum DomainError {
     GenerationOverflow,
     #[error("la séquence de snapshot a atteint sa limite")]
     SequenceOverflow,
+    #[error("instantané du domaine invalide : {0}")]
+    InvalidSnapshot(&'static str),
     #[error("la nouvelle époque doit être différente de l'ancienne")]
     SameEpoch,
     #[error("l'événement ou le ticket appartient à un état périmé")]
@@ -181,11 +185,19 @@ pub struct SavePreparation {
     pub outcome: DomainOutcome,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ResetCompletion {
+    Persisted,
+    RolledBack,
+    RetryRequired,
+}
+
 #[derive(Debug, Clone)]
 pub struct ResetTicket {
     pub snapshot: DomainSnapshot,
     pub outcome: DomainOutcome,
     marker: OperationMarker,
+    rollback: DomainState,
 }
 
 #[derive(Debug, Clone)]
@@ -200,6 +212,12 @@ pub struct DomainState {
     dirty: bool,
     save_in_flight: Option<OperationMarker>,
     reset_in_flight: Option<OperationMarker>,
+}
+
+#[derive(Debug, Clone)]
+pub struct DomainRestore {
+    pub state: DomainState,
+    pub expired_buckets: usize,
 }
 
 impl DomainState {
@@ -221,6 +239,80 @@ impl DomainState {
             save_in_flight: None,
             reset_in_flight: None,
         }
+    }
+
+    /// Restaure un instantané authentifié sans effectuer d'I/O. L'élagage du
+    /// taux est une mutation visible : il incrémente la révision et laisse l'état
+    /// `dirty` pour qu'un snapshot suivant conserve le nouvel historique.
+    pub fn from_snapshot(
+        snapshot: DomainSnapshot,
+        at: RateTime,
+    ) -> Result<DomainRestore, DomainError> {
+        let DomainSnapshot {
+            schema,
+            epoch: epoch_text,
+            generation,
+            sequence,
+            revision,
+            counters,
+            inventory,
+            rate,
+        } = snapshot;
+        if schema != DOMAIN_SCHEMA {
+            return Err(DomainError::InvalidSnapshot(
+                "le schéma n'est pas la version 2",
+            ));
+        }
+        if sequence == 0 {
+            return Err(DomainError::InvalidSnapshot(
+                "la séquence persistée doit commencer à 1",
+            ));
+        }
+        if epoch_text.len() != 32 || !epoch_text.bytes().all(|byte| byte.is_ascii_hexdigit()) {
+            return Err(DomainError::InvalidSnapshot(
+                "l'époque doit contenir 32 chiffres hexadécimaux",
+            ));
+        }
+        let epoch = u128::from_str_radix(&epoch_text, 16)
+            .map_err(|_| DomainError::InvalidSnapshot("époque hexadécimale invalide"))?;
+        if epoch == 0 {
+            return Err(DomainError::InvalidSnapshot("l'époque ne peut pas être nulle"));
+        }
+        if epoch_text.bytes().any(|byte| byte.is_ascii_uppercase()) {
+            return Err(DomainError::InvalidSnapshot(
+                "l'époque hexadécimale n'est pas canonique",
+            ));
+        }
+
+        let inventory = Inventory::from_snapshot(inventory)?;
+        let restored_rate = Rate::from_snapshot(rate, at)?;
+        let expired_buckets = restored_rate.expired_buckets;
+        let (revision, dirty) = if expired_buckets > 0 {
+            (
+                revision
+                    .checked_add(1)
+                    .ok_or(DomainError::RevisionOverflow)?,
+                true,
+            )
+        } else {
+            (revision, false)
+        };
+
+        Ok(DomainRestore {
+            state: Self {
+                epoch,
+                generation,
+                sequence,
+                revision,
+                counters,
+                inventory,
+                rate: restored_rate.rate,
+                dirty,
+                save_in_flight: None,
+                reset_in_flight: None,
+            },
+            expired_buckets,
+        })
     }
 
     pub fn metadata(&self) -> DomainMetadata {
@@ -570,6 +662,12 @@ impl DomainState {
             .ok_or(DomainError::RevisionOverflow)?;
         let previous_epoch = self.epoch;
         let previous_generation = self.generation;
+        let mut rollback = self.clone();
+        // Une ancienne écriture est invalidée par le changement d'époque. En
+        // cas de rollback, une nouvelle sauvegarde conservative est exigée.
+        rollback.save_in_flight = None;
+        rollback.reset_in_flight = None;
+        rollback.dirty = true;
 
         self.epoch = new_epoch;
         self.generation = new_generation;
@@ -601,6 +699,7 @@ impl DomainState {
             snapshot,
             outcome,
             marker,
+            rollback,
         })
     }
 
@@ -623,15 +722,18 @@ impl DomainState {
         self.begin_reset(new_epoch, at)
     }
 
-    /// Achève la persistance du Reset. Si des clics sont arrivés entre le début
-    /// et la fin, l'état reste `dirty` pour un snapshot suivant dans la nouvelle
-    /// époque. La politique de rollback et l'atomicité du repository chiffré
-    /// restent à implémenter au lot 2 : ce ticket ne les valide pas à lui seul.
+    /// Achève la persistance du Reset. Sans clic pendant l'écriture, un échec
+    /// certain avant renommage restaure l'ancienne époque avec une sauvegarde
+    /// conservative à refaire. Après une erreur de synchronisation post-renommage,
+    /// l'appelant laisse le ticket ouvert et réessaie au lieu de passer `false`.
+    /// Si des clics sont déjà arrivés dans la nouvelle époque, le ticket reste
+    /// ouvert pour une nouvelle tentative : les restaurer dans l'ancienne
+    /// époque perdrait ces clics ou mélangerait deux époques.
     pub fn complete_reset(
         &mut self,
         ticket: &ResetTicket,
         persisted: bool,
-    ) -> Result<(), DomainError> {
+    ) -> Result<ResetCompletion, DomainError> {
         if ticket.marker.epoch != self.epoch || ticket.marker.generation != self.generation {
             return Err(DomainError::StaleEvent);
         }
@@ -639,9 +741,23 @@ impl DomainState {
         if marker != ticket.marker {
             return Err(DomainError::StaleEvent);
         }
+
+        if persisted {
+            self.reset_in_flight = None;
+            self.dirty = self.revision != marker.revision;
+            return Ok(ResetCompletion::Persisted);
+        }
+
+        self.dirty = true;
+        if self.revision != marker.revision {
+            return Ok(ResetCompletion::RetryRequired);
+        }
+
+        *self = ticket.rollback.clone();
+        self.save_in_flight = None;
         self.reset_in_flight = None;
-        self.dirty = !persisted || self.revision != marker.revision;
-        Ok(())
+        self.dirty = true;
+        Ok(ResetCompletion::RolledBack)
     }
 
     fn ensure_object_operation_allowed(&self) -> Result<(), DomainError> {
@@ -1353,6 +1469,121 @@ mod tests {
         assert_eq!(second.ticket.snapshot.sequence, 2);
         assert_eq!(second.ticket.snapshot.inventory.items.len(), 1);
         state.complete_save(&second.ticket, true).unwrap();
+        assert!(!state.is_dirty());
+    }
+
+    #[test]
+    fn snapshot_restore_rebuilds_state_and_marks_rate_pruning() {
+        let mut state = DomainState::new(7);
+        state.click(at(0)).unwrap();
+        let save = state.begin_save(at(0)).unwrap().unwrap();
+        state.complete_save(&save.ticket, true).unwrap();
+        let snapshot = state.snapshot();
+
+        let restored = DomainState::from_snapshot(snapshot.clone(), at(10)).unwrap();
+        assert_eq!(restored.expired_buckets, 0);
+        assert_eq!(restored.state.snapshot(), snapshot);
+        assert!(!restored.state.is_dirty());
+
+        let pruned = DomainState::from_snapshot(snapshot, at(3_600)).unwrap();
+        assert_eq!(pruned.expired_buckets, 1);
+        assert_eq!(pruned.state.metadata().revision, 2);
+        assert_eq!(pruned.state.clicks_per_hour(), 0);
+        assert!(pruned.state.is_dirty());
+    }
+
+    #[test]
+    fn snapshot_restore_rejects_invalid_metadata_and_unknown_fields() {
+        let mut state = DomainState::new(7);
+        state.click(at(0)).unwrap();
+        let save = state.begin_save(at(0)).unwrap().unwrap();
+        state.complete_save(&save.ticket, true).unwrap();
+        let snapshot = state.snapshot();
+
+        let mut wrong_schema = snapshot.clone();
+        wrong_schema.schema = 3;
+        assert!(matches!(
+            DomainState::from_snapshot(wrong_schema, at(1)),
+            Err(DomainError::InvalidSnapshot(_))
+        ));
+
+        let mut wrong_epoch = snapshot.clone();
+        wrong_epoch.epoch = "invalide".to_string();
+        assert!(matches!(
+            DomainState::from_snapshot(wrong_epoch, at(1)),
+            Err(DomainError::InvalidSnapshot(_))
+        ));
+
+        let mut uppercase_epoch = snapshot.clone();
+        uppercase_epoch.epoch = "A".repeat(32);
+        assert!(matches!(
+            DomainState::from_snapshot(uppercase_epoch, at(1)),
+            Err(DomainError::InvalidSnapshot(_))
+        ));
+
+        let mut wrong_sequence = snapshot.clone();
+        wrong_sequence.sequence = 0;
+        assert!(matches!(
+            DomainState::from_snapshot(wrong_sequence, at(1)),
+            Err(DomainError::InvalidSnapshot(_))
+        ));
+
+        let mut value = serde_json::to_value(&snapshot).unwrap();
+        value["champ_inconnu"] = serde_json::json!(true);
+        assert!(serde_json::from_value::<DomainSnapshot>(value).is_err());
+
+        let mut badge_state = DomainState::new(7);
+        badge_state.adjust_virtual(500, at(0)).unwrap();
+        let mut nested = serde_json::to_value(badge_state.snapshot()).unwrap();
+        nested["inventory"]["definitions"][0]["kind"]["Badge"]["champ_inconnu"] =
+            serde_json::json!(true);
+        assert!(serde_json::from_value::<DomainSnapshot>(nested).is_err());
+    }
+
+    #[test]
+    fn failed_reset_rolls_back_when_no_click_arrived() {
+        let mut state = DomainState::new(7);
+        state.click(at(0)).unwrap();
+        let save = state.begin_save(at(0)).unwrap().unwrap();
+        state.complete_save(&save.ticket, true).unwrap();
+        let before = state.snapshot();
+
+        let reset = state.begin_reset(8, at(1)).unwrap();
+        assert_eq!(
+            state.complete_reset(&reset, false).unwrap(),
+            ResetCompletion::RolledBack
+        );
+        assert_eq!(state.metadata().epoch, 7);
+        assert_eq!(state.snapshot(), before);
+        assert!(state.is_dirty());
+    }
+
+    #[test]
+    fn failed_reset_with_a_click_keeps_the_new_epoch_for_retry() {
+        let mut state = DomainState::new(7);
+        let reset = state.begin_reset(8, at(0)).unwrap();
+        state.click(at(1)).unwrap();
+
+        assert_eq!(
+            state.complete_reset(&reset, false).unwrap(),
+            ResetCompletion::RetryRequired
+        );
+        assert_eq!(state.metadata().epoch, 8);
+        assert_eq!(state.counters().real, 1);
+        assert!(matches!(
+            state.begin_save(at(2)),
+            Err(DomainError::ResetInFlight)
+        ));
+
+        assert_eq!(
+            state.complete_reset(&reset, true).unwrap(),
+            ResetCompletion::Persisted
+        );
+        assert!(state.is_dirty());
+        let next = state.begin_save(at(2)).unwrap().unwrap();
+        assert_eq!(next.ticket.snapshot.sequence, 2);
+        assert_eq!(next.ticket.snapshot.counters.real, 1);
+        state.complete_save(&next.ticket, true).unwrap();
         assert!(!state.is_dirty());
     }
 
