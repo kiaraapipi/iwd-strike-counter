@@ -1,5 +1,3 @@
-#![allow(dead_code)]
-
 //! Domaine V2 isolé de la V1.
 //!
 //! Cette machine d'état ne fait aucune entrée/sortie. Le callback de capture
@@ -244,7 +242,10 @@ impl DomainState {
             .iter()
             .enumerate()
             .rev()
-            .find(|(_, badge)| self.inventory.contains_definition(&badge_definition_id(badge)))
+            .find(|(_, badge)| {
+                self.inventory
+                    .contains_definition(&badge_definition_id(badge))
+            })
             .map(|(index, _)| index)
     }
 
@@ -373,10 +374,7 @@ impl DomainState {
     /// Prépare un snapshot sans effectuer d'I/O. La séquence est réservée à ce
     /// ticket ; `dirty` n'est effacé qu'après un achèvement valide. Les clics
     /// pendant l'écriture incrémentent la révision et conservent `dirty`.
-    pub fn begin_save(
-        &mut self,
-        at: RateTime,
-    ) -> Result<Option<SavePreparation>, DomainError> {
+    pub fn begin_save(&mut self, at: RateTime) -> Result<Option<SavePreparation>, DomainError> {
         if self.reset_in_flight.is_some() {
             return Err(DomainError::ResetInFlight);
         }
@@ -426,9 +424,7 @@ impl DomainState {
         if ticket.marker.epoch != self.epoch || ticket.marker.generation != self.generation {
             return Err(DomainError::StaleEvent);
         }
-        let marker = self
-            .save_in_flight
-            .ok_or(DomainError::NoSaveInFlight)?;
+        let marker = self.save_in_flight.ok_or(DomainError::NoSaveInFlight)?;
         if marker != ticket.marker {
             return Err(DomainError::StaleEvent);
         }
@@ -528,9 +524,7 @@ impl DomainState {
         if ticket.marker.epoch != self.epoch || ticket.marker.generation != self.generation {
             return Err(DomainError::StaleEvent);
         }
-        let marker = self
-            .reset_in_flight
-            .ok_or(DomainError::NoResetInFlight)?;
+        let marker = self.reset_in_flight.ok_or(DomainError::NoResetInFlight)?;
         if marker != ticket.marker {
             return Err(DomainError::StaleEvent);
         }
@@ -597,7 +591,10 @@ impl DomainState {
     fn highest_acquired_threshold(&self) -> u64 {
         let mut highest = 0;
         for badge in BADGES.iter() {
-            if self.inventory.contains_definition(&badge_definition_id(badge)) {
+            if self
+                .inventory
+                .contains_definition(&badge_definition_id(badge))
+            {
                 highest = badge.threshold;
             }
         }
@@ -859,7 +856,10 @@ mod tests {
         assert!(state.inventory().is_empty());
         assert_eq!(state.current_badge_index(), None);
         assert_eq!(state.clicks_per_hour(), 0);
-        assert_eq!(state.validate_event(&old_event), Err(DomainError::StaleEvent));
+        assert_eq!(
+            state.validate_event(&old_event),
+            Err(DomainError::StaleEvent)
+        );
         assert_eq!(
             state.complete_save(&old_save.ticket, true),
             Err(DomainError::StaleEvent)
@@ -885,9 +885,7 @@ mod tests {
     fn reset_confirmation_uses_the_live_virtual_total() {
         let mut state = state_with_counters(99, 500);
         assert_eq!(
-            state
-                .reset_if_total_matches(499, 8, at(1))
-                .unwrap_err(),
+            state.reset_if_total_matches(499, 8, at(1)).unwrap_err(),
             DomainError::ConfirmationMismatch {
                 expected: 499,
                 actual: 500

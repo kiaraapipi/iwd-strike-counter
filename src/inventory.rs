@@ -1,5 +1,3 @@
-#![allow(dead_code)]
-
 //! Socle d'inventaire V2, indépendant de l'IHM et du réseau.
 //!
 //! Les définitions décrivent les types d'objets ; les instances décrivent ce
@@ -224,11 +222,7 @@ impl Inventory {
     }
 
     /// Modification de quantité limitée aux objets génériques non uniques.
-    pub fn set_quantity(
-        &mut self,
-        instance_id: &str,
-        quantity: u32,
-    ) -> Result<(), InventoryError> {
+    pub fn set_quantity(&mut self, instance_id: &str, quantity: u32) -> Result<(), InventoryError> {
         let index = self
             .items
             .iter()
@@ -297,10 +291,7 @@ impl Inventory {
     /// et les ordres d'acquisition ambigus. La validation cryptographique et le
     /// repository restent du lot 2.
     pub fn from_snapshot(snapshot: InventorySnapshot) -> Result<Self, InventoryError> {
-        let InventorySnapshot {
-            definitions,
-            items,
-        } = snapshot;
+        let InventorySnapshot { definitions, items } = snapshot;
         let mut inventory = Self::new();
         for definition in definitions {
             inventory.register_definition(definition)?;
@@ -524,7 +515,10 @@ mod tests {
             Err(InventoryError::BadgeRemovalForbidden)
         );
         assert_eq!(
-            inventory.remove_item("instance:consumable").unwrap().instance_id,
+            inventory
+                .remove_item("instance:consumable")
+                .unwrap()
+                .instance_id,
             "instance:consumable"
         );
         assert!(inventory.contains_definition("badge:test:1"));

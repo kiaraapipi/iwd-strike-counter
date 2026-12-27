@@ -1,5 +1,3 @@
-#![allow(dead_code)]
-
 //! Historique glissant du compteur virtuel.
 //!
 //! Le temps monotone est la seule référence pour l'expiration en mémoire. Le
@@ -166,9 +164,7 @@ impl Rate {
     /// Vide l'historique pour une nouvelle époque et fixe sa nouvelle origine
     /// monotone. Les anciens événements sont rejetés par le domaine avant ici.
     pub fn reset(&mut self, monotonic_seconds: u64) {
-        for bucket in &mut self.buckets {
-            *bucket = Bucket::EMPTY;
-        }
+        self.buckets.fill(Bucket::EMPTY);
         self.next_index = 0;
         self.len = 0;
         self.signed_sum = 0;
@@ -282,11 +278,7 @@ impl Rate {
         self.last_monotonic_seconds = Some(monotonic_seconds);
     }
 
-    fn prepare_record(
-        &self,
-        time: RateTime,
-        delta: i64,
-    ) -> Result<RecordPreparation, RateError> {
+    fn prepare_record(&self, time: RateTime, delta: i64) -> Result<RecordPreparation, RateError> {
         self.check_clock(time.monotonic_seconds)?;
         let expired_buckets = self.count_expired(time.monotonic_seconds);
         let remaining = self.len - expired_buckets;
@@ -427,10 +419,7 @@ mod tests {
         rate.record(at(0, 0), i64::MAX).unwrap();
         let before = rate.snapshot();
 
-        assert_eq!(
-            rate.record(at(0, 0), 1),
-            Err(RateError::DeltaOverflow)
-        );
+        assert_eq!(rate.record(at(0, 0), 1), Err(RateError::DeltaOverflow));
         assert_eq!(rate.snapshot(), before);
         assert_eq!(rate.signed_sum(), i128::from(i64::MAX));
     }
@@ -439,17 +428,10 @@ mod tests {
     fn network_conversion_rejects_a_rate_above_u64() {
         let mut rate = Rate::new();
         for second in 0..3 {
-            rate.record(at(second, second as i64), i64::MAX)
-                .unwrap();
+            rate.record(at(second, second as i64), i64::MAX).unwrap();
         }
-        assert_eq!(
-            rate.clicks_per_hour(),
-            (3 * i128::from(i64::MAX)) as u128
-        );
-        assert_eq!(
-            rate.try_clicks_per_hour_u64(),
-            Err(RateError::RateOverflow)
-        );
+        assert_eq!(rate.clicks_per_hour(), (3 * i128::from(i64::MAX)) as u128);
+        assert_eq!(rate.try_clicks_per_hour_u64(), Err(RateError::RateOverflow));
     }
 
     #[test]
@@ -461,10 +443,7 @@ mod tests {
         assert!(rate.is_empty());
         assert_eq!(rate.signed_sum(), 0);
         assert_eq!(rate.last_monotonic_seconds(), Some(50));
-        assert_eq!(
-            rate.record(at(49, 101), 1),
-            Err(RateError::ClockRegression)
-        );
+        assert_eq!(rate.record(at(49, 101), 1), Err(RateError::ClockRegression));
         rate.record(at(50, 101), 1).unwrap();
         assert_eq!(rate.clicks_per_hour(), 1);
     }
