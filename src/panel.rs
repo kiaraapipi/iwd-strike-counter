@@ -67,6 +67,13 @@ impl PanelState {
         self.open.or(self.closing)
     }
 
+    /// Destination logique, y compris pendant le remplacement d'un panneau.
+    /// Contrairement à `open`, elle ne retourne pas brusquement à `None`
+    /// pendant un `CloseThenOpen`, ce qui évite de faire clignoter le widget.
+    pub fn destination(&self) -> Option<PanelKind> {
+        self.open.or(self.pending)
+    }
+
     #[cfg(test)]
     pub fn pending(&self) -> Option<PanelKind> {
         self.pending
@@ -254,8 +261,10 @@ mod tests {
         assert_eq!(state.displayed(), Some(PanelKind::Settings));
         assert_eq!(state.closing(), Some(PanelKind::Settings));
         assert_eq!(state.pending(), Some(PanelKind::Ranking));
+        assert_eq!(state.destination(), Some(PanelKind::Ranking));
         assert_eq!(state.finish_close(), Some(PanelKind::Ranking));
         assert_eq!(state.open(), Some(PanelKind::Ranking));
+        assert_eq!(state.destination(), Some(PanelKind::Ranking));
         assert_eq!(state.displayed(), Some(PanelKind::Ranking));
         assert!(!state.is_transitioning());
     }
@@ -267,6 +276,7 @@ mod tests {
         assert_eq!(state.request(PanelKind::Inventory), PanelCommand::Close);
         assert_eq!(state.open(), None);
         assert_eq!(state.pending(), None);
+        assert_eq!(state.destination(), None);
         assert_eq!(state.displayed(), Some(PanelKind::Inventory));
         assert!(state.is_transitioning());
         assert_eq!(state.finish_close(), None);

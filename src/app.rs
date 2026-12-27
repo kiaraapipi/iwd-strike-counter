@@ -292,8 +292,10 @@ struct SettingsView {
 }
 
 impl SettingsView {
+    /// La saisie de confirmation ne verrouille plus les autres commandes.
+    /// Seule une écriture réellement en cours conserve ce verrouillage.
     fn interaction_locked(&self) -> bool {
-        self.confirming || self.total_edit_in_flight
+        self.reset_in_flight || self.total_edit_in_flight
     }
 
     fn close_locked(&self) -> bool {
@@ -305,13 +307,18 @@ impl SettingsView {
     }
 }
 
-fn options_are_locked(
+fn options_are_locked(reset_in_flight: bool, total_edit_in_flight: bool) -> bool {
+    reset_in_flight || total_edit_in_flight
+}
+
+/// Une action extérieure annule la saisie, mais jamais une écriture Reset déjà
+/// engagée. Le domaine reste le seul arbitre de la confirmation exacte.
+fn outside_action_cancels_confirmation(
     confirming: bool,
     reset_in_flight: bool,
     total_edit_in_flight: bool,
-    reset_tray_animation: f32,
 ) -> bool {
-    reset_in_flight || total_edit_in_flight || (!confirming && reset_tray_animation > 0.001)
+    confirming && !reset_in_flight && !total_edit_in_flight
 }
 
 fn interval_elapsed(last: Option<f64>, now: f64, interval: Duration) -> bool {
@@ -579,6 +586,16 @@ impl ClickerApp {
         // enter_confirmation la réinitialise avant chaque nouvelle tentative.
     }
 
+    fn cancel_confirmation_for_outside_action(&mut self) {
+        if outside_action_cancels_confirmation(
+            self.confirming,
+            self.reset_in_flight,
+            self.total_edit_in_flight,
+        ) {
+            self.clear_reset_flow();
+        }
+    }
+
     fn close_options(&mut self) {
         if self.reset_in_flight || self.total_edit_in_flight {
             return;
@@ -645,9 +662,11 @@ impl ClickerApp {
     }
 
     fn start_pseudo_edit(&mut self) {
-        if self.reset_in_flight || self.total_edit_in_flight || self.confirming {
+        if self.reset_in_flight || self.total_edit_in_flight {
             return;
         }
+        // Modifier le pseudo est une action extérieure : elle annule la saisie
+        // du Reset sans pouvoir la confirmer à la place de l'utilisateur.
         self.clear_reset_flow();
         self.pseudo_editing = true;
         self.pseudo_edit_value = self.network.identity.pseudo.clone();
@@ -965,6 +984,12 @@ impl ClickerApp {
 
     fn sync_viewport(&mut self, ctx: &egui::Context, layout: Layout) {
         let previous = self.applied_layout;
+        // Un changement de panneau peut conserver la même destination logique
+        // tout en changeant de hauteur. Dans ce cas, aucun changement de cible
+        // d'animation ne capture l'ancre : on la capture ici avant le resize.
+        if previous != Some(layout) && self.main_anchor.is_none() {
+            self.capture_main_anchor(ctx);
+        }
         if previous.map(|value| value.viewport_size) != Some(layout.viewport_size) {
             ctx.send_viewport_cmd(ViewportCommand::InnerSize(layout.viewport_size));
         }
@@ -982,10 +1007,9 @@ impl ClickerApp {
         if self.total_edit_in_flight || self.reset_in_flight {
             return;
         }
-        // Pendant la confirmation, seule la roue peut refermer les Paramètres.
-        if self.confirming && (kind != PanelKind::Settings || !self.show_options()) {
-            return;
-        }
+        // Coupe, sac ou roue : l'action demandée est exécutée après l'annulation
+        // de la confirmation, jamais à la place d'une validation du Reset.
+        self.cancel_confirmation_for_outside_action();
         let mode = match self.mode {
             DisplayMode::Compact => WidgetMode::Compact,
             DisplayMode::Normal => WidgetMode::Normal,
@@ -1013,6 +1037,7 @@ impl ClickerApp {
 
     fn apply_actions(&mut self, ctx: &egui::Context, actions: InterfaceActions) {
         if actions.start_drag && !self.native_wayland {
+            self.cancel_confirmation_for_outside_action();
             ctx.send_viewport_cmd(ViewportCommand::StartDrag);
         }
         if actions.edit_pseudo {
@@ -1039,37 +1064,37 @@ impl ClickerApp {
             self.close_options();
         }
         if let Some(mode) = actions.mode {
-            if mode != self.mode
-                && !self.total_edit_in_flight
-                && !self.reset_in_flight
-                && !self.confirming
-            {
-                self.clear_reset_flow();
-                self.mode = mode;
-                self.v2_ui.set_mode(match mode {
-                    DisplayMode::Compact => WidgetMode::Compact,
-                    DisplayMode::Normal => WidgetMode::Normal,
-                });
+            if !self.total_edit_in_flight && !self.reset_in_flight {
+                self.cancel_confirmation_for_outside_action();
+                if mode != self.mode {
+                    self.mode = mode;
+                    self.v2_ui.set_mode(match mode {
+                        DisplayMode::Compact => WidgetMode::Compact,
+                        DisplayMode::Normal => WidgetMode::Normal,
+                    });
+                }
             }
         }
         if let Some(always_on_top) = actions.always_on_top {
-            if !self.total_edit_in_flight && !self.reset_in_flight && !self.confirming {
+            if !self.total_edit_in_flight && !self.reset_in_flight {
+                self.cancel_confirmation_for_outside_action();
                 self.always_on_top = always_on_top;
                 ctx.send_viewport_cmd(ViewportCommand::WindowLevel(window_level(always_on_top)));
             }
         }
         if let Some(enabled) = actions.tier_sounds {
-            if !self.total_edit_in_flight && !self.reset_in_flight && !self.confirming {
+            if !self.total_edit_in_flight && !self.reset_in_flight {
+                self.cancel_confirmation_for_outside_action();
                 self.audio.set_tier_enabled(enabled);
             }
         }
-        if actions.toggle_cover
-            && !self.confirming
-            && !self.reset_in_flight
-            && !self.total_edit_in_flight
-        {
-            let open = !self.cover_open;
-            self.set_cover_open(open);
+        if actions.toggle_cover && !self.reset_in_flight && !self.total_edit_in_flight {
+            if self.confirming {
+                self.clear_reset_flow();
+            } else {
+                let open = !self.cover_open;
+                self.set_cover_open(open);
+            }
         }
         if actions.request_reset && !self.total_edit_in_flight {
             self.enter_confirmation();
@@ -1097,6 +1122,7 @@ impl ClickerApp {
         ctx: &egui::Context,
         layout: Layout,
         options_animation: f32,
+        panel_animation: f32,
         reset_tray_animation: f32,
         cover_linear: f32,
         toggle_animation: f32,
@@ -1107,7 +1133,7 @@ impl ClickerApp {
     ) {
         let origin = Pos2::ZERO;
         let main_rect = main_rect_at(origin, layout);
-        let panel_rect = panel_rect_at(origin, layout, options_animation);
+        let panel_rect = panel_rect_at(origin, layout, panel_animation);
         let status = self
             .status
             .clone()
@@ -1126,19 +1152,14 @@ impl ClickerApp {
             badge_textures: &self.badge_textures,
             compact: self.mode == DisplayMode::Compact,
             options_animation,
-            options_locked: options_are_locked(
-                self.confirming,
-                self.reset_in_flight,
-                self.total_edit_in_flight,
-                reset_tray_animation,
-            ),
+            options_locked: options_are_locked(self.reset_in_flight, self.total_edit_in_flight),
             badge_animation,
             now,
             native_wayland: self.native_wayland,
             inventory_non_empty: !self.owned_badges.is_empty(),
             rank,
-            ranking_open: self.v2_ui.panel_state().open() == Some(PanelKind::Ranking),
-            inventory_open: self.v2_ui.panel_state().open() == Some(PanelKind::Inventory),
+            ranking_open: self.v2_ui.panel_state().destination() == Some(PanelKind::Ranking),
+            inventory_open: self.v2_ui.panel_state().destination() == Some(PanelKind::Inventory),
         };
         let pulse = ((now * std::f32::consts::TAU as f64 / 1.15).sin() as f32 + 1.0) * 0.5;
         let settings_view = SettingsView {
@@ -1163,6 +1184,10 @@ impl ClickerApp {
         let total_edit_notice = self.total_edit_notice.clone();
         let mut actions = InterfaceActions::default();
         let displayed_panel = self.v2_ui.panel_state().displayed();
+        let switching_from_reset = matches!(
+            self.v2_ui.panel_state().destination(),
+            Some(PanelKind::Ranking) | Some(PanelKind::Inventory)
+        );
         let mut pseudo_edit_value = self.pseudo_edit_value.clone();
         let pseudo_edit_error = self.pseudo_edit_error.clone();
         let pseudo_edit_notice = self.pseudo_edit_notice.clone();
@@ -1175,7 +1200,7 @@ impl ClickerApp {
                     if displayed_panel == Some(PanelKind::Settings) && self.pseudo_editing {
                         let pseudo_actions = ui
                             .scope(|ui| {
-                                ui.set_opacity(options_animation.clamp(0.0, 1.0));
+                                ui.set_opacity(panel_animation.clamp(0.0, 1.0));
                                 show_pseudo_editor_ui(
                                     ui,
                                     panel_rect,
@@ -1200,7 +1225,7 @@ impl ClickerApp {
                         };
                         let v2_ui = &mut self.v2_ui;
                         ui.scope(|ui| {
-                            ui.set_opacity(options_animation.clamp(0.0, 1.0));
+                            ui.set_opacity(panel_animation.clamp(0.0, 1.0));
                             ui.allocate_ui_at_rect(panel_rect, |ui| {
                                 v2_ui.show(ui, &frame);
                             });
@@ -1208,7 +1233,7 @@ impl ClickerApp {
                     } else if displayed_panel == Some(PanelKind::Settings) {
                         let settings_actions = ui
                             .scope(|ui| {
-                                ui.set_opacity(options_animation.clamp(0.0, 1.0));
+                                ui.set_opacity(panel_animation.clamp(0.0, 1.0));
                                 show_settings_ui(ui, panel_rect, settings_view, &self.renderer)
                             })
                             .inner;
@@ -1220,7 +1245,7 @@ impl ClickerApp {
                         {
                             let total_edit_actions = ui
                                 .scope(|ui| {
-                                    ui.set_opacity(options_animation.clamp(0.0, 1.0));
+                                    ui.set_opacity(panel_animation.clamp(0.0, 1.0));
                                     show_total_edit_ui(
                                         ui,
                                         panel_rect,
@@ -1239,12 +1264,18 @@ impl ClickerApp {
                 }
                 let main_actions = show_main_ui(ui, main_rect, main_view);
                 actions.merge(main_actions);
-                if reset_tray_animation > 0.0 && displayed_panel == Some(PanelKind::Settings) {
+                if reset_tray_animation > 0.0
+                    && displayed_panel == Some(PanelKind::Settings)
+                    && !self.pseudo_editing
+                    && !switching_from_reset
+                {
                     let confirmation_actions = ui
                         .scope(|ui| {
                             let clip_rect = ui.clip_rect().intersect(panel_rect);
                             ui.set_clip_rect(clip_rect);
-                            ui.set_opacity(reset_tray_animation.clamp(0.0, 1.0));
+                            ui.set_opacity(
+                                (reset_tray_animation * panel_animation).clamp(0.0, 1.0),
+                            );
                             show_reset_tray_ui(
                                 ui,
                                 panel_rect,
@@ -1321,7 +1352,11 @@ impl eframe::App for ClickerApp {
         self.position_once(ctx);
 
         let displayed_panel = self.v2_ui.panel_state().displayed();
-        let options_target = self.v2_ui.panel_state().open().is_some();
+        // Le widget suit la destination pour ne jamais repasser à l'état fermé
+        // pendant CloseThenOpen. Le contenu suit open() pour conserver sa
+        // fermeture de 180 ms, puis l'ouverture du panneau demandé.
+        let options_target = self.v2_ui.panel_state().destination().is_some();
+        let panel_target = self.v2_ui.panel_state().open().is_some();
         let reset_target = self.confirming;
         if options_target != self.last_options_target
             || reset_target != self.last_reset_target
@@ -1339,6 +1374,12 @@ impl eframe::App for ClickerApp {
             PANEL_ANIMATION_SECONDS,
         );
         let options_animation = rendering::css_ease(options_linear);
+        let panel_linear = ctx.animate_bool_with_time(
+            Id::new("v03_panel_content"),
+            panel_target,
+            PANEL_ANIMATION_SECONDS,
+        );
+        let panel_animation = rendering::css_ease(panel_linear);
         let reset_tray_linear = ctx.animate_bool_with_time(
             Id::new("v04_reset_tray"),
             reset_target,
@@ -1369,7 +1410,8 @@ impl eframe::App for ClickerApp {
             TOGGLE_ANIMATION_SECONDS,
         );
         let tier_sounds_animation = rendering::css_ease(tier_sounds_linear);
-        let panel_present = displayed_panel.is_some() && (options_target || options_linear > 0.0);
+        let panel_present = displayed_panel.is_some()
+            && (options_target || options_linear > 0.0 || panel_linear > 0.0);
         let layout = match displayed_panel {
             Some(PanelKind::Ranking) => {
                 let rows =
@@ -1411,6 +1453,7 @@ impl eframe::App for ClickerApp {
             ctx,
             layout,
             options_animation,
+            panel_animation,
             reset_tray_animation,
             cover_linear,
             toggle_animation,
@@ -1421,9 +1464,10 @@ impl eframe::App for ClickerApp {
         );
 
         let options_settled = options_linear == if options_target { 1.0 } else { 0.0 };
+        let panel_settled = panel_linear == if panel_target { 1.0 } else { 0.0 };
         let reset_settled = reset_tray_linear == if reset_target { 1.0 } else { 0.0 };
         let mode_settled = mode_linear == if mode_target { 1.0 } else { 0.0 };
-        if options_settled && reset_settled && mode_settled {
+        if options_settled && panel_settled && reset_settled && mode_settled {
             self.main_anchor = None;
         }
 
@@ -1432,6 +1476,7 @@ impl eframe::App for ClickerApp {
             .is_some_and(|started| now - started < BADGE_ANIMATION_SECONDS);
         let beacon_animating = self.cover_open;
         let fast_animation = !options_settled
+            || !panel_settled
             || !reset_settled
             || !mode_settled
             || (0.0..1.0).contains(&cover_linear)
@@ -2402,7 +2447,7 @@ fn show_settings_ui(
     );
     let description_y = reset_title_y + reset_title_height + 4.0;
     let description = if view.confirming {
-        "Referme le couvercle ou les Paramètres pour annuler."
+        "Les autres commandes annulent la confirmation."
     } else {
         "Ouvre la protection avant d’accéder au bouton."
     };
@@ -2825,7 +2870,7 @@ fn show_reset_assembly(
 ) {
     let stage_rect = Rect::from_min_size(Pos2::new(body_x, stage_y), Vec2::new(body_width, 74.0));
     let cover_rect = stage_rect.expand(10.0);
-    let reset_enabled = view.cover_open && !view.interaction_locked();
+    let reset_enabled = view.cover_open && !view.confirming && !view.interaction_locked();
     let reset_sense = if reset_enabled {
         Sense::click()
     } else {
@@ -5050,7 +5095,7 @@ mod tests {
     }
 
     #[test]
-    fn confirmation_allows_closing_but_write_operations_lock_the_controls() {
+    fn confirmation_leaves_navigation_available_but_writes_lock_controls() {
         let mut view = SettingsView {
             mode: DisplayMode::Normal,
             always_on_top: false,
@@ -5066,21 +5111,26 @@ mod tests {
             allow_total_edit: true,
             total_edit_in_flight: false,
         };
-        assert!(view.interaction_locked());
+        assert!(!view.interaction_locked());
         assert!(!view.close_locked());
-        assert!(!options_are_locked(true, false, false, 1.0));
+        assert!(!options_are_locked(false, false));
+        assert!(outside_action_cancels_confirmation(true, false, false));
+        assert!(!outside_action_cancels_confirmation(false, false, false));
 
         view.reset_in_flight = true;
+        assert!(view.interaction_locked());
         assert!(view.close_locked());
-        assert!(options_are_locked(true, true, false, 1.0));
+        assert!(options_are_locked(true, false));
+        assert!(!outside_action_cancels_confirmation(true, true, false));
 
         view.reset_in_flight = false;
         view.total_edit_in_flight = true;
+        assert!(view.interaction_locked());
         assert!(view.close_locked());
-        assert!(options_are_locked(true, false, true, 1.0));
+        assert!(options_are_locked(false, true));
+        assert!(!outside_action_cancels_confirmation(true, false, true));
 
-        assert!(options_are_locked(false, false, false, 0.5));
-        assert!(!options_are_locked(false, false, false, 0.0));
+        assert!(!options_are_locked(false, false));
     }
 
     #[test]

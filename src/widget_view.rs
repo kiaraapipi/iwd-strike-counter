@@ -98,37 +98,111 @@ fn paint_polyline(painter: &egui::Painter, points: &[Pos2], stroke: Stroke) {
 
 fn paint_bag(ui: &mut egui::Ui, rect: Rect, color: Color32) {
     let painter = ui.painter();
-    let stroke = Stroke::new(2.0_f32, color);
-    let body = Rect::from_min_max(
-        Pos2::new(rect.left() + 8.0, rect.top() + 12.0),
-        Pos2::new(rect.right() - 8.0, rect.bottom() - 6.0),
-    );
-    painter.rect_stroke(body, Rounding::same(3.0), stroke);
+    let stroke = Stroke::new(1.8_f32, color);
+    let detail = Stroke::new(1.25_f32, color);
+    let left = rect.left();
+    let right = rect.right();
+    let top = rect.top();
+    let bottom = rect.bottom();
+
+    // Les bretelles passent derrière le corps : c'est elles, avec la poche
+    // avant et le rabat, qui distinguent un sac de randonnée d'une mallette.
     paint_polyline(
         painter,
         &[
-            Pos2::new(rect.left() + 12.0, rect.top() + 12.0),
-            Pos2::new(rect.left() + 12.0, rect.top() + 8.0),
-            Pos2::new(rect.center().x, rect.top() + 4.0),
-            Pos2::new(rect.right() - 12.0, rect.top() + 8.0),
-            Pos2::new(rect.right() - 12.0, rect.top() + 12.0),
+            Pos2::new(left + 11.0, top + 9.0),
+            Pos2::new(left + 6.0, top + 12.0),
+            Pos2::new(left + 4.0, top + 20.0),
+            Pos2::new(left + 6.0, top + 28.0),
+            Pos2::new(left + 10.0, top + 31.0),
         ],
-        stroke,
+        detail,
+    );
+    paint_polyline(
+        painter,
+        &[
+            Pos2::new(right - 11.0, top + 9.0),
+            Pos2::new(right - 6.0, top + 12.0),
+            Pos2::new(right - 4.0, top + 20.0),
+            Pos2::new(right - 6.0, top + 28.0),
+            Pos2::new(right - 10.0, top + 31.0),
+        ],
+        detail,
+    );
+
+    let body = Rect::from_min_max(
+        Pos2::new(left + 9.0, top + 8.0),
+        Pos2::new(right - 9.0, bottom - 3.0),
+    );
+    painter.rect_filled(body, Rounding::same(5.0), color.gamma_multiply(0.14));
+    painter.rect_stroke(body, Rounding::same(5.0), stroke);
+
+    // Poignée supérieure et rabat de sac à dos.
+    paint_polyline(
+        painter,
+        &[
+            Pos2::new(left + 14.0, top + 8.0),
+            Pos2::new(left + 14.0, top + 5.0),
+            Pos2::new(rect.center().x, top + 2.0),
+            Pos2::new(right - 14.0, top + 5.0),
+            Pos2::new(right - 14.0, top + 8.0),
+        ],
+        detail,
+    );
+    let lid = Rect::from_min_max(
+        Pos2::new(left + 10.0, top + 7.0),
+        Pos2::new(right - 10.0, top + 14.0),
+    );
+    painter.rect_filled(lid, Rounding::same(3.0), color.gamma_multiply(0.20));
+    painter.rect_stroke(lid, Rounding::same(3.0), detail);
+
+    // Poches latérales et poche avant zippée.
+    for pocket in [
+        Rect::from_min_max(
+            Pos2::new(left + 5.0, top + 17.0),
+            Pos2::new(left + 10.0, top + 26.0),
+        ),
+        Rect::from_min_max(
+            Pos2::new(right - 10.0, top + 17.0),
+            Pos2::new(right - 5.0, top + 26.0),
+        ),
+    ] {
+        painter.rect_stroke(pocket, Rounding::same(2.0), detail);
+    }
+    let front_pocket = Rect::from_min_max(
+        Pos2::new(left + 13.0, top + 19.0),
+        Pos2::new(right - 13.0, bottom - 6.0),
+    );
+    painter.rect_filled(
+        front_pocket,
+        Rounding::same(2.0),
+        color.gamma_multiply(0.10),
+    );
+    painter.rect_stroke(front_pocket, Rounding::same(2.0), detail);
+    painter.line_segment(
+        [
+            Pos2::new(left + 11.0, top + 16.0),
+            Pos2::new(right - 11.0, top + 16.0),
+        ],
+        detail,
     );
     painter.line_segment(
         [
-            Pos2::new(rect.center().x, rect.top() + 17.0),
-            Pos2::new(rect.center().x, rect.bottom() - 11.0),
+            Pos2::new(front_pocket.left() + 2.0, front_pocket.top() + 3.0),
+            Pos2::new(front_pocket.right() - 2.0, front_pocket.top() + 3.0),
         ],
-        Stroke::new(1.5_f32, color),
+        detail,
     );
-    painter.line_segment(
-        [
-            Pos2::new(rect.center().x - 5.0, rect.center().y),
-            Pos2::new(rect.center().x + 5.0, rect.center().y),
-        ],
-        Stroke::new(1.5_f32, color),
-    );
+
+    // Deux sangles verticales avec leurs boucles, sans croix médicamenteuse.
+    for x in [rect.center().x - 4.0, rect.center().x + 4.0] {
+        painter.line_segment([Pos2::new(x, top + 14.0), Pos2::new(x, top + 19.0)], detail);
+        painter.rect_stroke(
+            Rect::from_center_size(Pos2::new(x, top + 16.5), Vec2::new(3.0, 2.0)),
+            Rounding::same(0.5),
+            detail,
+        );
+    }
 }
 
 fn paint_trophy(ui: &mut egui::Ui, rect: Rect, color: Color32) {
