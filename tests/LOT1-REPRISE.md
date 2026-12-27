@@ -1,6 +1,7 @@
 # Lot 1 : reprise locale depuis le commit vert
 
-**État au 27 décembre 2026 : [`7f790b3`](https://github.com/kiaraapipi/iwd-strike-counter/commit/7f790b32579659aca9cbbbd7f4031a06d8e39877) poussé, Windows stable vert, Linux stable arrêté sur trois écarts Rustfmt. Cette version applique les trois remplacements exacts du rapport ; sa validation CI est en attente.**  
+**État au 27 décembre 2026 : [`72918cb`](https://github.com/kiaraapipi/iwd-strike-counter/commit/72918cb6ff2c299a5a1849adfe7f4e0616586c51) poussé, avec Linux stable et Windows stable verts. Les jobs Rust 1.75 et Fedora release restent ignorés par les conditions actuelles du workflow.**  
+**Incrément suivant : opérations génériques écrites localement dans `core/v2.rs`, non compilées et non poussées.**  
 Référence fonctionnelle : [CDC 0.37](https://docs.google.com/document/d/1s2Vgz57nxcakFPE5m3rK6riykgYalGvx/edit?usp=drivesdk&ouid=113241019198746957329&rtpof=true&sd=true), sections 1.4 à 1.6 et 9.2 à 9.4.
 
 ## 1. Base de reprise
@@ -50,21 +51,38 @@ Fichier modifié : `src/core/v2.rs`.
 
 `core/v2.rs` porte ainsi **15 tests écrits**, contre 13 sur le commit vert. Avec les 7 tests d’inventaire et les 9 tests de taux, le total est de **31 tests écrits localement**, contre 27 sur le distant.
 
-L’idempotence de consommation, c’est-à-dire le refus de traiter deux fois la même notification, reste à implémenter par le destinataire avant le câblage des consommateurs.
+L’idempotence de consommation, c’est-à-dire le refus de traiter deux fois la même notification, reste à spécifier selon la section 1.6 du CDC avant le câblage des consommateurs. La validation actuelle ne prétend donc pas dédupliquer les notifications.
 
 ## 5. Travail lot 1 toujours restant
 
-- Exposer par `DomainState` les opérations génériques d’ajout, de modification et de retrait avec événements typés, validation centralisée et tests d’atomicité.
-- Définir l’identifiant et la consommation idempotente des notifications avant leur câblage.
-- Faire valider Linux stable après le correctif Rustfmt local, puis Rust 1.75 qui reste `skipped` par le workflow de cette PR.
+- Faire compiler, formater et exécuter par la CI l’incrément générique local décrit en section 7.
+- Spécifier l’identifiant et la consommation idempotente des notifications avant leur câblage. Le CDC laisse explicitement ce point à spécifier et ne l’inclut pas dans la sortie minimale du lot 1.
 
-Le Reset persistant, le rollback, les clés, l’ordonnancement des écritures et le rechargement du taux restent au **lot 2**. Le repository, le protocole réseau et l’IHM restent aux lots suivants.
+Le socle fonctionnel prévu pour le lot 1 est ainsi écrit localement, sous réserve de compilation et d’exécution. Le Reset persistant, le rollback, les clés, l’ordonnancement des écritures et le rechargement du taux restent au **lot 2**. Le repository, le protocole réseau et l’IHM restent aux lots suivants. Linux et Windows Rust 1.75 ainsi que Fedora release sont `skipped` par les conditions actuelles du workflow : ils ne constituent ni une validation ni un échec de cette version.
 
-## 6. Suivi CI du commit `7f790b3`
+## 6. Suivi CI des commits `7f790b3` et `72918cb`
 
 - Push groupé autorisé des trois fichiers dans [`7f790b32579659aca9cbbbd7f4031a06d8e39877`](https://github.com/kiaraapipi/iwd-strike-counter/commit/7f790b32579659aca9cbbbd7f4031a06d8e39877), sans merge. Les trois contenus distants ont été relus et correspondent exactement aux fichiers locaux envoyés.
 - Run CI #139, `52104915473` : [Windows stable](https://github.com/kiaraapipi/iwd-strike-counter/actions/runs/52104915473/job/161114311961) est `success` à 11:59:09 UTC. Son étape `Run Windows tests and Clippy` exécute `cargo test --all-targets --locked` puis `cargo clippy --all-targets --locked -- -D warnings`. Le décompte exact des tests n’a pas été lisible sans connexion GitHub et n’est donc pas affirmé.
 - [Linux stable](https://github.com/kiaraapipi/iwd-strike-counter/actions/runs/52104915473/job/161114311711) est en échec à 11:57:51 UTC sur `cargo fmt --all -- --check`. L’étape `Mark formatting step as failed` arrête le job avant les tests Linux.
 - Le [rapport Rustfmt](https://github.com/kiaraapipi/iwd-strike-counter/pull/29#issuecomment-8119743869) contient trois hunks : deux `assert_eq!` dans `core/v2.rs` et la signature de `validate_origin` dans `inventory.rs`.
-- Les trois remplacements exacts du rapport ont été appliqués. Une comparaison automatisée confirme que chaque fichier de code de cette version est strictement égal au fichier distant `7f790b3` après application du seul diff Rustfmt. Le résultat du run CI associé reste à consigner après lecture.
-- Linux et Windows Rust 1.75 ainsi que Fedora release sont `skipped` par les conditions actuelles du workflow.
+- Les trois remplacements exacts du rapport ont été appliqués, puis poussés après autorisation dans [`72918cb6ff2c299a5a1849adfe7f4e0616586c51`](https://github.com/kiaraapipi/iwd-strike-counter/commit/72918cb6ff2c299a5a1849adfe7f4e0616586c51), avec le présent suivi. Les contenus distants ont été relus et correspondent aux fichiers locaux envoyés.
+- Run CI `52108584015` du commit `72918cb` : [Linux stable](https://github.com/kiaraapipi/iwd-strike-counter/actions/runs/52108584015/job/161126067753) est `success` à 12:29:42 UTC et [Windows stable](https://github.com/kiaraapipi/iwd-strike-counter/actions/runs/52108584015/job/161126068275) est `success` à 12:30:28 UTC. Linux et Windows Rust 1.75 ainsi que Fedora release sont `skipped`.
+- La PR #29 reste ouverte et non fusionnée, avec `72918cb` pour tête au moment de cette lecture. Aucune nouvelle modification n’a été poussée après ce run.
+
+## 7. Incrément local non poussé : opérations génériques du domaine
+
+Seul `src/core/v2.rs` change pour le code. `inventory.rs` et `rate.rs` restent identiques à la version poussée `72918cb`.
+
+- `DomainState::acquire_object` impose `ItemOrigin::Generic` et `InventorySection::Objects`, puis émet `ObjectAcquired`.
+- `DomainState::set_object_quantity` émet `ObjectQuantityChanged` avec l’ancienne et la nouvelle quantité. Une quantité identique ne produit aucun événement et ne change ni la révision ni `dirty`.
+- `DomainState::remove_object` émet `ObjectRemoved`. Les badges restent protégés par les erreurs d’inventaire existantes.
+- Les trois opérations clonent la petite collection d’inventaire pour prévalider, vérifient le débordement de révision avant de committer, puis incrémentent la révision et marquent l’état `dirty`.
+- **Choix local de sûreté à faire valider :** ces opérations génériques sont refusées pendant un Reset en cours avec `ResetInFlight`, comme l’ajustement admin. Les clics, eux, restent acceptés dans la nouvelle époque.
+- Cinq tests sont ajoutés : événements et conservation des compteurs, erreurs atomiques et protection des badges, refus pendant Reset, débordement de révision et mutation pendant une sauvegarde.
+
+`core/v2.rs` porte ainsi **20 tests écrits**, contre 15 dans `72918cb`. Avec les 7 tests d’inventaire et les 9 tests de taux, le total est de **36 tests écrits localement**, contre 31 dans la version poussée.
+
+Contrôles réellement effectués sur ce nouvel incrément : revue du diff, équilibrage lexical des délimiteurs, unicité des 20 noms de tests du module et absence de ligne de plus de 100 colonnes. **Rustfmt, Cargo, la compilation et l’exécution des tests n’ont pas été disponibles localement.**
+
+Cet incrément n’ajoute ni achat, ni monnaie, ni prix, ni pouvoir V3, ni repository, ni réseau, ni IHM. Il n’implémente pas non plus l’idempotence des consommateurs.

@@ -108,6 +108,23 @@ pub enum DomainEvent {
         rank: u8,
         rarity: BadgeRarity,
     },
+    ObjectAcquired {
+        definition_id: String,
+        instance_id: String,
+        acquired_sequence: u64,
+        quantity: u32,
+    },
+    ObjectQuantityChanged {
+        instance_id: String,
+        definition_id: String,
+        previous_quantity: u32,
+        quantity: u32,
+    },
+    ObjectRemoved {
+        instance_id: String,
+        definition_id: String,
+        quantity: u32,
+    },
     RateExpired {
         expired_buckets: usize,
     },
@@ -265,7 +282,7 @@ impl DomainState {
     /// Accepte une notification différée de l'époque et de la génération
     /// courantes si sa révision n'est pas future. Les événements d'avant Reset
     /// restent refusés. Cette validation ne réapplique aucun ancien état et ne
-    /// consomme pas l'événement : l'idempotence reste à gérer par le destinataire.
+    /// consomme pas l'événement : l'idempotence reste à spécifier avant câblage.
     pub fn validate_event(&self, envelope: &EventEnvelope) -> Result<(), DomainError> {
         if envelope.schema != DOMAIN_SCHEMA
             || envelope.epoch != self.epoch
@@ -363,6 +380,98 @@ impl DomainState {
         }));
         self.push_acquisition_events(&mut events, &acquisitions);
         Ok(self.outcome(events))
+    }
+
+    /// Ajoute un objet générique au socle, sans logique d'achat ni effet V3.
+    /// L'origine et la section sont imposées par le domaine.
+    pub fn acquire_object(
+        &mut self,
+        definition: ItemDefinition,
+        instance_id: String,
+        quantity: u32,
+    ) -> Result<DomainOutcome, DomainError> {
+        self.ensure_object_operation_allowed()?;
+        let mut next_inventory = self.inventory.clone();
+        let acquisition = next_inventory.acquire(
+            definition,
+            instance_id,
+            ItemOrigin::Generic,
+            InventorySection::Objects,
+            quantity,
+        )?;
+        let new_revision = self
+            .revision
+            .checked_add(1)
+            .ok_or(DomainError::RevisionOverflow)?;
+
+        self.inventory = next_inventory;
+        self.revision = new_revision;
+        self.dirty = true;
+        let event = self.envelope(DomainEvent::ObjectAcquired {
+            definition_id: acquisition.definition_id,
+            instance_id: acquisition.instance_id,
+            acquired_sequence: acquisition.acquired_sequence,
+            quantity,
+        });
+        Ok(self.outcome(vec![event]))
+    }
+
+    /// Modifie la quantité d'un objet générique. Une valeur identique ne
+    /// change ni la révision, ni le drapeau de sauvegarde, ni les événements.
+    pub fn set_object_quantity(
+        &mut self,
+        instance_id: &str,
+        quantity: u32,
+    ) -> Result<DomainOutcome, DomainError> {
+        self.ensure_object_operation_allowed()?;
+        let mut next_inventory = self.inventory.clone();
+        let previous = next_inventory
+            .get(instance_id)
+            .ok_or(InventoryError::UnknownInstance)?
+            .clone();
+        next_inventory.set_quantity(instance_id, quantity)?;
+        if previous.quantity == quantity {
+            return Ok(self.outcome(Vec::new()));
+        }
+        let new_revision = self
+            .revision
+            .checked_add(1)
+            .ok_or(DomainError::RevisionOverflow)?;
+
+        self.inventory = next_inventory;
+        self.revision = new_revision;
+        self.dirty = true;
+        let previous_quantity = previous.quantity;
+        let event = self.envelope(DomainEvent::ObjectQuantityChanged {
+            instance_id: previous.instance_id,
+            definition_id: previous.definition_id,
+            previous_quantity,
+            quantity,
+        });
+        Ok(self.outcome(vec![event]))
+    }
+
+    /// Retire un objet générique. Les badges restent refusés par l'inventaire
+    /// jusqu'au Reset global, qui demeure la seule opération d'effacement.
+    pub fn remove_object(&mut self, instance_id: &str) -> Result<DomainOutcome, DomainError> {
+        self.ensure_object_operation_allowed()?;
+        let mut next_inventory = self.inventory.clone();
+        let removed = next_inventory.remove_item(instance_id)?;
+        let new_revision = self
+            .revision
+            .checked_add(1)
+            .ok_or(DomainError::RevisionOverflow)?;
+
+        self.inventory = next_inventory;
+        self.revision = new_revision;
+        self.dirty = true;
+        let removed_quantity = removed.quantity;
+        let event = self.envelope(DomainEvent::ObjectRemoved {
+            instance_id: removed.instance_id,
+            definition_id: removed.definition_id,
+            quantity: removed_quantity,
+        });
+        Ok(self.outcome(vec![event]))
     }
 
     /// Fait expirer l'historique à une horloge donnée. Une expiration visible
@@ -535,6 +644,13 @@ impl DomainState {
         Ok(())
     }
 
+    fn ensure_object_operation_allowed(&self) -> Result<(), DomainError> {
+        if self.reset_in_flight.is_some() {
+            return Err(DomainError::ResetInFlight);
+        }
+        Ok(())
+    }
+
     fn commit_expiration(
         &mut self,
         at: RateTime,
@@ -692,6 +808,16 @@ mod tests {
         };
         state.dirty = false;
         state
+    }
+
+    fn generic_definition(definition_id: &str, unique: bool) -> ItemDefinition {
+        ItemDefinition {
+            definition_id: definition_id.to_string(),
+            category: ItemCategory::Object,
+            name: "Objet générique de test".to_string(),
+            unique,
+            kind: ItemKind::Generic,
+        }
     }
 
     fn sound_indices(outcome: &DomainOutcome) -> Vec<usize> {
@@ -1024,6 +1150,210 @@ mod tests {
 
         assert_eq!(state.validate_event(&future), Err(DomainError::StaleEvent));
         assert_eq!(state.snapshot(), before);
+    }
+
+    #[test]
+    fn generic_object_operations_are_typed_and_preserve_counters() {
+        let mut state = state_with_counters(12, 400);
+        let acquired = state
+            .acquire_object(
+                generic_definition("object:test", false),
+                "instance:test".to_string(),
+                2,
+            )
+            .unwrap();
+
+        assert_eq!(acquired.real, 12);
+        assert_eq!(acquired.virtual_clicks, 400);
+        assert_eq!(acquired.clicks_per_hour, 0);
+        assert_eq!(acquired.events.len(), 1);
+        assert_eq!(acquired.events[0].revision, 1);
+        assert_eq!(
+            acquired.events[0].event,
+            DomainEvent::ObjectAcquired {
+                definition_id: "object:test".to_string(),
+                instance_id: "instance:test".to_string(),
+                acquired_sequence: 1,
+                quantity: 2,
+            }
+        );
+        let item = state.inventory().get("instance:test").unwrap();
+        assert_eq!(item.quantity, 2);
+        assert_eq!(item.origin, ItemOrigin::Generic);
+        assert_eq!(item.section, InventorySection::Objects);
+        assert!(state.is_dirty());
+
+        state.dirty = false;
+        let unchanged = state.set_object_quantity("instance:test", 2).unwrap();
+        assert!(unchanged.events.is_empty());
+        assert_eq!(state.metadata().revision, 1);
+        assert!(!state.is_dirty());
+
+        let changed = state.set_object_quantity("instance:test", 5).unwrap();
+        assert_eq!(state.metadata().revision, 2);
+        assert_eq!(
+            changed.events[0].event,
+            DomainEvent::ObjectQuantityChanged {
+                instance_id: "instance:test".to_string(),
+                definition_id: "object:test".to_string(),
+                previous_quantity: 2,
+                quantity: 5,
+            }
+        );
+
+        let removed = state.remove_object("instance:test").unwrap();
+        assert_eq!(state.metadata().revision, 3);
+        assert_eq!(
+            removed.events[0].event,
+            DomainEvent::ObjectRemoved {
+                instance_id: "instance:test".to_string(),
+                definition_id: "object:test".to_string(),
+                quantity: 5,
+            }
+        );
+        assert!(state.inventory().is_empty());
+        assert_eq!(state.inventory().definitions().len(), 1);
+        assert_eq!(state.counters().real, 12);
+        assert_eq!(state.counters().virtual_clicks, 400);
+        assert_eq!(state.clicks_per_hour(), 0);
+        assert!(state.is_dirty());
+    }
+
+    #[test]
+    fn generic_object_errors_are_atomic_and_badges_remain_protected() {
+        let mut state = DomainState::new(7);
+        state.adjust_virtual(1_000, at(0)).unwrap();
+        state
+            .acquire_object(
+                generic_definition("object:test", false),
+                "instance:test".to_string(),
+                1,
+            )
+            .unwrap();
+        let badge_instance = state.inventory().items()[0].instance_id.clone();
+        let before = state.snapshot();
+        let dirty = state.is_dirty();
+
+        assert_eq!(
+            state
+                .acquire_object(
+                    generic_definition("object:test", false),
+                    "instance:test".to_string(),
+                    1,
+                )
+                .unwrap_err(),
+            DomainError::Inventory(InventoryError::DuplicateInstance)
+        );
+        assert_eq!(
+            state.set_object_quantity("instance:test", 0).unwrap_err(),
+            DomainError::Inventory(InventoryError::InvalidQuantity)
+        );
+        assert_eq!(
+            state.set_object_quantity(&badge_instance, 2).unwrap_err(),
+            DomainError::Inventory(InventoryError::BadgeModificationForbidden)
+        );
+        assert_eq!(
+            state.remove_object(&badge_instance).unwrap_err(),
+            DomainError::Inventory(InventoryError::BadgeRemovalForbidden)
+        );
+        assert_eq!(
+            state.remove_object("instance:missing").unwrap_err(),
+            DomainError::Inventory(InventoryError::UnknownInstance)
+        );
+        assert_eq!(state.snapshot(), before);
+        assert_eq!(state.is_dirty(), dirty);
+        assert_eq!(state.inventory().len(), 3);
+    }
+
+    #[test]
+    fn generic_object_mutations_are_refused_during_reset() {
+        let mut state = DomainState::new(7);
+        state
+            .acquire_object(
+                generic_definition("object:test", false),
+                "instance:test".to_string(),
+                1,
+            )
+            .unwrap();
+        let reset = state.begin_reset(8, at(1)).unwrap();
+        let before = state.snapshot();
+
+        assert_eq!(
+            state.acquire_object(
+                generic_definition("object:other", false),
+                "instance:other".to_string(),
+                1,
+            ),
+            Err(DomainError::ResetInFlight)
+        );
+        assert_eq!(
+            state.set_object_quantity("instance:test", 2),
+            Err(DomainError::ResetInFlight)
+        );
+        assert_eq!(
+            state.remove_object("instance:test"),
+            Err(DomainError::ResetInFlight)
+        );
+        assert_eq!(state.snapshot(), before);
+        state.complete_reset(&reset, true).unwrap();
+        assert!(!state.is_dirty());
+    }
+
+    #[test]
+    fn generic_object_revision_overflow_is_atomic() {
+        let mut state = DomainState::new(7);
+        state
+            .acquire_object(
+                generic_definition("object:test", false),
+                "instance:test".to_string(),
+                1,
+            )
+            .unwrap();
+        state.revision = u64::MAX;
+        state.dirty = false;
+        let before = state.snapshot();
+
+        assert_eq!(
+            state.set_object_quantity("instance:test", 2).unwrap_err(),
+            DomainError::RevisionOverflow
+        );
+        assert_eq!(
+            state.remove_object("instance:test").unwrap_err(),
+            DomainError::RevisionOverflow
+        );
+        assert_eq!(
+            state
+                .acquire_object(
+                    generic_definition("object:other", false),
+                    "instance:other".to_string(),
+                    1,
+                )
+                .unwrap_err(),
+            DomainError::RevisionOverflow
+        );
+        assert_eq!(state.snapshot(), before);
+        assert!(!state.is_dirty());
+    }
+
+    #[test]
+    fn generic_object_mutation_during_save_keeps_dirty() {
+        let mut state = DomainState::new(7);
+        let first = state.begin_save(at(0)).unwrap().unwrap();
+        state
+            .acquire_object(
+                generic_definition("object:test", false),
+                "instance:test".to_string(),
+                1,
+            )
+            .unwrap();
+        state.complete_save(&first.ticket, true).unwrap();
+        assert!(state.is_dirty());
+
+        let second = state.begin_save(at(1)).unwrap().unwrap();
+        assert_eq!(second.ticket.snapshot.sequence, 2);
+        assert_eq!(second.ticket.snapshot.inventory.items.len(), 1);
+        state.complete_save(&second.ticket, true).unwrap();
+        assert!(!state.is_dirty());
     }
 
     #[test]
