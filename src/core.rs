@@ -1,5 +1,8 @@
 use thiserror::Error;
 
+#[allow(dead_code)] // Domaine V2 isolé en attendant son intégration au lot 5.
+pub mod v2;
+
 pub const FORMAT_VERSION: u16 = 1;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
