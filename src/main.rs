@@ -15,9 +15,9 @@ mod message;
 mod net;
 #[allow(dead_code)] // Historique du taux V2 isolé en attendant le lot 5.
 mod rate;
+mod rendering;
 #[allow(dead_code)] // Repository V2 isolé ; son câblage au saver reste au lot 5.
 mod repository;
-mod rendering;
 mod saver;
 mod storage;
 

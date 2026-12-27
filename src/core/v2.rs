@@ -276,7 +276,9 @@ impl DomainState {
         let epoch = u128::from_str_radix(&epoch_text, 16)
             .map_err(|_| DomainError::InvalidSnapshot("époque hexadécimale invalide"))?;
         if epoch == 0 {
-            return Err(DomainError::InvalidSnapshot("l'époque ne peut pas être nulle"));
+            return Err(DomainError::InvalidSnapshot(
+                "l'époque ne peut pas être nulle",
+            ));
         }
         if epoch_text.bytes().any(|byte| byte.is_ascii_uppercase()) {
             return Err(DomainError::InvalidSnapshot(

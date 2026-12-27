@@ -31,7 +31,7 @@ const BACKUP_FILE: &str = "state.v2.bak";
 /// Limite du texte chiffré, balise GCM comprise, hors en-tête.
 pub const MAX_CIPHERTEXT_LEN: usize = 256 * 1_024;
 /// Premier octet appartenant à la zone d'alerte des 80 %, arrondi au supérieur.
-pub const SIZE_WARNING_THRESHOLD: usize = (MAX_CIPHERTEXT_LEN * 80 + 99) / 100;
+pub const SIZE_WARNING_THRESHOLD: usize = (MAX_CIPHERTEXT_LEN * 80).div_ceil(100);
 
 type AesNonce = Nonce<U12>;
 type RecoveredBackup = (DomainSnapshot, DomainRestore, Vec<u8>);
@@ -271,8 +271,7 @@ impl<K: KeyStore> FileStateRepository<K> {
                 ));
             }
             fs::rename(&temporary, path)?;
-            sync_directory(&self.dir)
-                .map_err(RepositoryError::DirectorySyncAfterRename)?;
+            sync_directory(&self.dir).map_err(RepositoryError::DirectorySyncAfterRename)?;
             Ok(())
         })();
 
@@ -386,9 +385,10 @@ impl<K: KeyStore> FileStateRepository<K> {
         })();
 
         let quarantine = if main_error.is_some() {
-            let path = self
-                .dir
-                .join(format!("state.v2.corrupt-{epoch:032x}", epoch = generate_epoch()));
+            let path = self.dir.join(format!(
+                "state.v2.corrupt-{epoch:032x}",
+                epoch = generate_epoch()
+            ));
             if let Err(error) = fs::rename(&main, &path) {
                 return Err(RepositoryError::Recovery(format!(
                     "fichier principal refusé et quarantaine impossible ({error})"
@@ -502,9 +502,7 @@ impl<K: KeyStore> StateRepository for FileStateRepository<K> {
                     warnings,
                 })
             }
-            Err(error) if error.is_not_found() && backup.exists() => {
-                self.recover_backup(None, at)
-            }
+            Err(error) if error.is_not_found() && backup.exists() => self.recover_backup(None, at),
             Err(error) if error.is_not_found() => {
                 if self.has_quarantine()? {
                     Err(RepositoryError::Recovery(
@@ -588,8 +586,7 @@ impl<K: KeyStore> StateRepository for FileStateRepository<K> {
         if current == *snapshot {
             // Un retry après une erreur de synchronisation doit d'abord rendre
             // le renommage durable avant de supprimer l'ancienne clé ou le backup.
-            sync_directory(&self.dir)
-                .map_err(RepositoryError::DirectorySyncAfterRename)?;
+            sync_directory(&self.dir).map_err(RepositoryError::DirectorySyncAfterRename)?;
             let ciphertext_len = current_bytes.len() - HEADER_LEN;
             let warnings = self.cleanup_reset(previous_epoch);
             return Ok(ResetOutcome {
@@ -699,9 +696,7 @@ impl Header {
         nonce.copy_from_slice(&bytes[50..62]);
         let ciphertext_len = u32::from_le_bytes(bytes[62..66].try_into().unwrap()) as usize;
         if !(TAG_LEN..=MAX_CIPHERTEXT_LEN).contains(&ciphertext_len) {
-            return Err(RepositoryError::Format(
-                "longueur chiffrée invalide".into(),
-            ));
+            return Err(RepositoryError::Format("longueur chiffrée invalide".into()));
         }
         if bytes.len() != HEADER_LEN + ciphertext_len {
             return Err(RepositoryError::Format(
@@ -933,7 +928,9 @@ mod tests {
     impl KeyStore for FailingLoadKeyStore {
         fn load(&self, epoch: u128) -> Result<[u8; 32], KeyStoreError> {
             if *self.fail_load.lock().unwrap() == Some(epoch) && self.inner.contains(epoch) {
-                return Err(KeyStoreError::Unavailable("échec de lecture injecté".into()));
+                return Err(KeyStoreError::Unavailable(
+                    "échec de lecture injecté".into(),
+                ));
             }
             self.inner.load(epoch)
         }
@@ -976,10 +973,7 @@ mod tests {
         let second_main = fs::read(dir.main()).unwrap();
 
         assert_ne!(&first_main[50..62], &second_main[50..62]);
-        assert_eq!(
-            repository.read_snapshot(&dir.backup()).unwrap().sequence,
-            2
-        );
+        assert_eq!(repository.read_snapshot(&dir.backup()).unwrap().sequence, 2);
         let persisted = repository.read_snapshot(&dir.main()).unwrap();
         assert_eq!(persisted.sequence, 3);
         assert_eq!(persisted.counters.real, 2);
@@ -1197,10 +1191,7 @@ mod tests {
         assert_eq!(persisted.sequence, 3);
         assert_eq!(persisted.counters, sequence_only.counters);
         assert_eq!(persisted.revision, sequence_only.revision);
-        assert_eq!(
-            repository.read_snapshot(&dir.backup()).unwrap().sequence,
-            2
-        );
+        assert_eq!(repository.read_snapshot(&dir.backup()).unwrap().sequence, 2);
     }
 
     #[test]
@@ -1227,10 +1218,7 @@ mod tests {
         let mut state = loaded.state;
         state.click(at(2)).unwrap();
         save_next(&repository, &mut state, at(2));
-        assert_eq!(
-            repository.read_snapshot(&dir.backup()).unwrap().sequence,
-            3
-        );
+        assert_eq!(repository.read_snapshot(&dir.backup()).unwrap().sequence, 3);
     }
 
     #[test]

@@ -570,7 +570,11 @@ mod tests {
         assert_eq!(restored.rate.signed_sum(), 4);
         assert_eq!(
             restored.rate.snapshot().buckets,
-            vec![RateBucket(1_000, 5), RateBucket(900, -2), RateBucket(1_000, 1)]
+            vec![
+                RateBucket(1_000, 5),
+                RateBucket(900, -2),
+                RateBucket(1_000, 1)
+            ]
         );
     }
 
