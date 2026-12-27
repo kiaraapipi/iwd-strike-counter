@@ -1,6 +1,6 @@
 # Lot 1 - Domaine V2, compteurs, inventaire et taux
 
-**État au 27 décembre 2026 : première passe poussée dans le [commit `280fe50`](https://github.com/kiaraapipi/iwd-strike-counter/commit/280fe50caae6f5d4fdc519b56f4e1e3e71639a61) ; correctifs Rustfmt et Clippy préparés localement, pas encore poussés.**  
+**Document historique figé à la première passe [`280fe50`](https://github.com/kiaraapipi/iwd-strike-counter/commit/280fe50caae6f5d4fdc519b56f4e1e3e71639a61).** Les mentions « local » et « non poussé » ci-dessous décrivent uniquement cette passe. Pour l’état consolidé du lot 1, voir [LOT1-REPRISE](LOT1-REPRISE.md) ; pour la tête stable `f120778` et le lot 2, voir [LOT2-REPOSITORY](LOT2-REPOSITORY.md).  
 Référence fonctionnelle : [CDC 0.37](https://docs.google.com/document/d/1s2Vgz57nxcakFPE5m3rK6riykgYalGvx/edit?usp=drivesdk&ouid=113241019198746957329&rtpof=true&sd=true), sections 1.4 à 1.6 et 9.2 à 9.3.
 
 ## 1. Périmètre réellement modifié

@@ -1,5 +1,7 @@
 # Lot 0 : base et caractérisation du Reset V1
 
+> **Situation consolidée pour la finalisation des lots 0 à 2 :** les cinq tests de cette passe sont inclus dans la tête `f120778`, dont les jobs Linux et Windows stable sont verts dans le [run 52115194382](https://github.com/kiaraapipi/iwd-strike-counter/actions/runs/52115194382). Les 18 recettes interactives ci-dessous restent non cochées, et les jobs Rust 1.75 ignorés sur la PR ne valent pas validation. Le texte historique conserve l’état de rédaction initial.
+
 **Date de rédaction :** 27 décembre 2026.  
 **Périmètre autorisé :** lot 0 ; push sur `feature/v2-lan-network-rebased` et CI GitHub autorisés par l’utilisateur le 27 décembre 2026, sans merge, tag, release ou suppression de données utilisateur.  
 **Statut :** lot commencé, non terminé. Cette version est figée avant le push CI ; aucun test Rust n’a été compilé ou exécuté dans l’environnement local de rédaction. Les résultats CI seront consignés séparément après lecture des checks.

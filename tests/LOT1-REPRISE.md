@@ -1,7 +1,7 @@
 # Lot 1 : reprise locale depuis le commit vert
 
-**État au 27 décembre 2026 : [`72918cb`](https://github.com/kiaraapipi/iwd-strike-counter/commit/72918cb6ff2c299a5a1849adfe7f4e0616586c51) poussé, avec Linux stable et Windows stable verts. Les jobs Rust 1.75 et Fedora release restent ignorés par les conditions actuelles du workflow.**  
-**Incrément suivant : opérations génériques écrites localement dans `core/v2.rs`, non compilées et non poussées.**  
+**État consolidé au 27 décembre 2026 : les incréments du lot 1 sont poussés jusqu’à [`9c6cffe`](https://github.com/kiaraapipi/iwd-strike-counter/commit/9c6cffe773c673e7d7cd19df689ea546a90f3b86), avec Linux stable et Windows stable verts sur le run `52110599091`. La tête de finalisation `f120778` est également verte sur Linux et Windows stable.**  
+**Cette version consolidée accompagne le commit groupé de finalisation des lots 0 à 2. Les jobs Rust 1.75 et Fedora release restent ignorés par les conditions du workflow sur cette PR.**  
 Référence fonctionnelle : [CDC 0.37](https://docs.google.com/document/d/1s2Vgz57nxcakFPE5m3rK6riykgYalGvx/edit?usp=drivesdk&ouid=113241019198746957329&rtpof=true&sd=true), sections 1.4 à 1.6 et 9.2 à 9.4.
 
 ## 1. Base de reprise
@@ -55,10 +55,9 @@ L’idempotence de consommation, c’est-à-dire le refus de traiter deux fois l
 
 ## 5. Travail lot 1 toujours restant
 
-- Faire compiler, formater et exécuter par la CI l’incrément générique local décrit en section 7.
 - Spécifier l’identifiant et la consommation idempotente des notifications avant leur câblage. Le CDC laisse explicitement ce point à spécifier et ne l’inclut pas dans la sortie minimale du lot 1.
 
-Le socle fonctionnel prévu pour le lot 1 est ainsi écrit localement, sous réserve de compilation et d’exécution. Le Reset persistant, le rollback, les clés, l’ordonnancement des écritures et le rechargement du taux restent au **lot 2**. Le repository, le protocole réseau et l’IHM restent aux lots suivants. Linux et Windows Rust 1.75 ainsi que Fedora release sont `skipped` par les conditions actuelles du workflow : ils ne constituent ni une validation ni un échec de cette version.
+Le socle fonctionnel prévu pour le lot 1 est maintenant compilé et validé par les jobs Linux et Windows stable du commit `9c6cffe`. Le décompte exact des tests exécutés n’a pas été lu et n’est donc pas affirmé. Le Reset persistant, le rollback, les clés, l’ordonnancement des écritures et le rechargement du taux restent au **lot 2**. Le repository, le protocole réseau et l’IHM restent aux lots suivants. Linux et Windows Rust 1.75 ainsi que Fedora release sont `skipped` par les conditions actuelles du workflow : ils ne constituent ni une validation ni un échec de cette version.
 
 ## 6. Suivi CI des commits `7f790b3` et `72918cb`
 
@@ -70,7 +69,7 @@ Le socle fonctionnel prévu pour le lot 1 est ainsi écrit localement, sous rés
 - Run CI `52108584015` du commit `72918cb` : [Linux stable](https://github.com/kiaraapipi/iwd-strike-counter/actions/runs/52108584015/job/161126067753) est `success` à 12:29:42 UTC et [Windows stable](https://github.com/kiaraapipi/iwd-strike-counter/actions/runs/52108584015/job/161126068275) est `success` à 12:30:28 UTC. Linux et Windows Rust 1.75 ainsi que Fedora release sont `skipped`.
 - La PR #29 reste ouverte et non fusionnée, avec `72918cb` pour tête au moment de cette lecture. Aucune nouvelle modification n’a été poussée après ce run.
 
-## 7. Incrément local non poussé : opérations génériques du domaine
+## 7. Incrément générique poussé dans `9c6cffe`
 
 Seul `src/core/v2.rs` change pour le code. `inventory.rs` et `rate.rs` restent identiques à la version poussée `72918cb`.
 
@@ -86,3 +85,11 @@ Seul `src/core/v2.rs` change pour le code. `inventory.rs` et `rate.rs` restent i
 Contrôles réellement effectués sur ce nouvel incrément : revue du diff, équilibrage lexical des délimiteurs, unicité des 20 noms de tests du module et absence de ligne de plus de 100 colonnes. **Rustfmt, Cargo, la compilation et l’exécution des tests n’ont pas été disponibles localement.**
 
 Cet incrément n’ajoute ni achat, ni monnaie, ni prix, ni pouvoir V3, ni repository, ni réseau, ni IHM. Il n’implémente pas non plus l’idempotence des consommateurs.
+
+## 8. Push et validation CI du commit `9c6cffe`
+
+- Push groupé autorisé de `src/core/v2.rs` et du présent suivi dans [`9c6cffe773c673e7d7cd19df689ea546a90f3b86`](https://github.com/kiaraapipi/iwd-strike-counter/commit/9c6cffe773c673e7d7cd19df689ea546a90f3b86), sans merge et sans `[skip ci]`.
+- Le preflight a revérifié la tête `72918cb`, les blobs distants et les empreintes locales immédiatement avant l’envoi. Le commit ne contient que les deux fichiers prévus. Leurs blobs distants ont ensuite été relus et correspondent exactement aux contenus locaux envoyés.
+- Run CI `52110599091` : [Linux stable](https://github.com/kiaraapipi/iwd-strike-counter/actions/runs/52110599091/job/161132459241) est `success` à 12:46:50 UTC et [Windows stable](https://github.com/kiaraapipi/iwd-strike-counter/actions/runs/52110599091/job/161132459014) est `success` à 12:47:25 UTC. Linux et Windows Rust 1.75 ainsi que Fedora release sont `skipped`.
+- La PR #29 reste ouverte et non fusionnée, avec `9c6cffe` pour tête au moment de cette lecture. Le décompte exact des tests exécutés par les jobs n’a pas été lu.
+- Les sections 5, 7 et 8 ainsi que l’en-tête de ce suivi ont été actualisés après le run. Le commit groupé de finalisation des lots 0 à 2 inclut cette version consolidée et `tests/LOT2-REPOSITORY.md`, après revue et autorisation explicite de l’utilisateur.
