@@ -1109,7 +1109,9 @@ mod tests {
         assert_eq!(increased_again.clicks_per_hour, u128::from(u64::MAX));
         assert!(sound_indices(&increased_again).is_empty());
 
-        let encoded = serde_json::to_string(&state.snapshot()).unwrap();
+        let save = state.begin_save(at(3)).unwrap().unwrap();
+        assert_eq!(save.ticket.snapshot.sequence, FIRST_SEQUENCE);
+        let encoded = serde_json::to_string(&save.ticket.snapshot).unwrap();
         assert!(encoded.contains(&format!("[{},{maximum}]", at(2).unix_seconds)));
         let snapshot = serde_json::from_str(&encoded).unwrap();
         let restored = DomainState::from_snapshot(snapshot, at(3)).unwrap();
