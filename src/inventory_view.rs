@@ -272,7 +272,12 @@ pub fn show(
         }
 
         ui.horizontal(|ui| {
-            ui.label(egui::RichText::new("INVENTAIRE").strong().size(14.0).color(PINK));
+            ui.label(
+                egui::RichText::new("INVENTAIRE")
+                    .strong()
+                    .size(14.0)
+                    .color(PINK),
+            );
         });
         ui.label(
             egui::RichText::new(format!(
