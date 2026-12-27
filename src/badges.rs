@@ -66,6 +66,16 @@ impl BadgeTextures {
         let textures = if compact { &self.x64 } else { &self.x128 };
         &textures[index]
     }
+
+    /// Accès explicite pour la grille Inventaire, sans réencoder les PNG.
+    pub fn x64(&self, index: usize) -> Option<&TextureHandle> {
+        self.x64.get(index)
+    }
+
+    /// Accès explicite pour le détail et le badge courant Normal.
+    pub fn x128(&self, index: usize) -> Option<&TextureHandle> {
+        self.x128.get(index)
+    }
 }
 
 fn load_texture(
