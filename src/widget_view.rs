@@ -220,7 +220,11 @@ pub fn show_absolute_control(
     tooltip: &str,
 ) -> bool {
     let response = ui
-        .interact(rect, egui::Id::new(("iwd-v2-control", kind)), Sense::click())
+        .interact(
+            rect,
+            egui::Id::new(("iwd-v2-control", kind)),
+            Sense::click(),
+        )
         .on_hover_text(tooltip);
     if active || response.hovered() {
         ui.painter().rect_filled(

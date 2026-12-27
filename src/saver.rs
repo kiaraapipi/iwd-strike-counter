@@ -179,11 +179,7 @@ fn start_reset<R: StateRepository>(
     let published = match shared.begin_reset(expected_virtual, generate_epoch()) {
         Ok(published) => published,
         Err(error) => {
-            notify(
-                events,
-                ctx,
-                AppEvent::ResetFinished(Err(error.to_string())),
-            );
+            notify(events, ctx, AppEvent::ResetFinished(Err(error.to_string())));
             return ResetAttempt::Done;
         }
     };
@@ -262,11 +258,7 @@ fn attempt_reset<R: StateRepository>(
                                     ));
                                 }
                             }
-                            notify(
-                                events,
-                                ctx,
-                                AppEvent::ResetFinished(Err(message)),
-                            );
+                            notify(events, ctx, AppEvent::ResetFinished(Err(message)));
                             // L'ancienne époque est de nouveau vivante et dirty :
                             // une sauvegarde conservative est tentée immédiatement.
                             let _ = save_if_dirty(repository, shared, events, ctx);
@@ -277,9 +269,7 @@ fn attempt_reset<R: StateRepository>(
                                 events,
                                 ctx,
                                 AppEvent::SaveFailed(format!(
-                                    "Des clics sont arrivés pendant le Reset ({error}) ; "
-                                        .to_string()
-                                        + "ils sont conservés dans la nouvelle époque et la persistance sera réessayée."
+                                    "Des clics sont arrivés pendant le Reset ({error}) ; ils sont conservés dans la nouvelle époque et la persistance sera réessayée."
                                 )),
                             );
                             ResetAttempt::Retry(ResetPreparation {
@@ -435,9 +425,7 @@ fn notify(events: &Sender<AppEvent>, ctx: &Context, event: AppEvent) {
 mod tests {
     use super::*;
     use crate::{
-        core::v2::DomainEvent,
-        keystore::memory::MemoryKeyStore,
-        repository::FileStateRepository,
+        core::v2::DomainEvent, keystore::memory::MemoryKeyStore, repository::FileStateRepository,
         runtime::MonotonicClock,
     };
     use std::{fs, path::PathBuf, sync::mpsc::channel};
@@ -501,10 +489,12 @@ mod tests {
             match event {
                 AppEvent::TotalSetFinished(Ok(())) => saw_total_result = true,
                 AppEvent::DomainEvents(envelopes) => {
-                    saw_badge_sound |= envelopes.iter().any(|envelope| matches!(
-                        envelope.event,
-                        DomainEvent::BadgeSound { badge_index: 1, .. }
-                    ));
+                    saw_badge_sound |= envelopes.iter().any(|envelope| {
+                        matches!(
+                            envelope.event,
+                            DomainEvent::BadgeSound { badge_index: 1, .. }
+                        )
+                    });
                 }
                 _ => {}
             }
@@ -530,10 +520,10 @@ mod tests {
         let after = fixture.shared.view();
         assert_eq!(after.metadata.epoch, before.metadata.epoch);
         assert_eq!(after.virtual_clicks, before.virtual_clicks);
-        assert!(fixture.receiver.try_iter().any(|event| matches!(
-            event,
-            AppEvent::ResetFinished(Err(_))
-        )));
+        assert!(fixture
+            .receiver
+            .try_iter()
+            .any(|event| matches!(event, AppEvent::ResetFinished(Err(_)))));
         let _ = fs::remove_dir_all(&fixture._dir);
     }
 
@@ -544,7 +534,8 @@ mod tests {
         let published = fixture.shared.begin_reset(1, generate_epoch()).unwrap();
         let preparation = published.value;
         let new_epoch = preparation.ticket.snapshot.epoch.clone();
-        fixture.repository
+        fixture
+            .repository
             .reset(&preparation.ticket.snapshot, preparation.previous_epoch)
             .unwrap();
         fixture.shared.click().unwrap();

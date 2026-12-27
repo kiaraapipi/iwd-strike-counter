@@ -18,7 +18,9 @@ pub enum AppEvent {
 #[derive(Debug, Clone, Copy)]
 pub enum SaveCommand {
     /// Le total vivant est revérifié dans la même section critique que le Reset.
-    Reset { expected_virtual: u64 },
+    Reset {
+        expected_virtual: u64,
+    },
     SetTotal(u64),
     Shutdown,
 }

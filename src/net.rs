@@ -2051,16 +2051,11 @@ fn classify_pseudo_failure(
     }
 }
 
-fn validate_pseudo_update(
-    identity: &LocalIdentity,
-    pseudo: &str,
-) -> Result<(), PseudoUpdateError> {
-    validate_local_identity(&identity.instance_id, pseudo).map_err(|source| {
-        PseudoUpdateError {
-            source,
-            identity: identity.clone(),
-            persistence: PseudoPersistence::NotPersisted,
-        }
+fn validate_pseudo_update(identity: &LocalIdentity, pseudo: &str) -> Result<(), PseudoUpdateError> {
+    validate_local_identity(&identity.instance_id, pseudo).map_err(|source| PseudoUpdateError {
+        source,
+        identity: identity.clone(),
+        persistence: PseudoPersistence::NotPersisted,
     })
 }
 
@@ -2074,12 +2069,7 @@ pub fn persist_offline_pseudo(
     validate_pseudo_update(identity, pseudo)?;
     match write_validated_pseudo(data_dir, identity, pseudo) {
         Ok(identity) => Ok(identity),
-        Err(source) => Err(classify_pseudo_failure(
-            data_dir,
-            identity,
-            pseudo,
-            source,
-        )),
+        Err(source) => Err(classify_pseudo_failure(data_dir, identity, pseudo, source)),
     }
 }
 
@@ -2322,10 +2312,7 @@ impl NetworkHandle {
     /// Persiste d'abord le pseudo, puis met à jour l'identité et envoie une
     /// nouvelle annonce. Toute erreur postérieure à l'écriture est explicitement
     /// marquée `Persisted` ; les annonces périodiques pourront alors prendre le relais.
-    pub fn set_pseudo(
-        &mut self,
-        pseudo: &str,
-    ) -> Result<LocalIdentity, PseudoUpdateError> {
+    pub fn set_pseudo(&mut self, pseudo: &str) -> Result<LocalIdentity, PseudoUpdateError> {
         // Même si le pseudo est déjà persisté, une nouvelle tentative doit
         // pouvoir vérifier le fichier et renvoyer l'annonce après un échec réseau.
         let identity = persist_pseudo(&self.data_dir, &self.identity, &self.service, pseudo)?;
@@ -3323,10 +3310,7 @@ mod tests {
             "Autre",
             NetError::InvalidConfig("écriture simulée".to_string()),
         );
-        assert_eq!(
-            not_persisted.persistence,
-            PseudoPersistence::NotPersisted
-        );
+        assert_eq!(not_persisted.persistence, PseudoPersistence::NotPersisted);
         assert_eq!(not_persisted.identity.pseudo, "Après");
 
         std::fs::write(dir.join(CONFIG_FILE_NAME), b"{ illisible").unwrap();

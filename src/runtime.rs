@@ -10,9 +10,7 @@ use crate::{
         ResetTicket, SavePreparation, SaveTicket,
     },
     inventory::InventorySnapshot,
-    net::{
-        LocalIdentity, LocalState, NetError, RankedPeer, RegistrySnapshot, StateResponse,
-    },
+    net::{LocalIdentity, LocalState, NetError, RankedPeer, RegistrySnapshot, StateResponse},
     rate::RateTime,
 };
 use std::{
@@ -304,8 +302,8 @@ mod tests {
         assert_eq!(view.real, 1);
         assert_eq!(view.virtual_clicks, 1);
         let local = lock_local(&shared.local()).clone();
-        let encoded = serde_json::to_value(StateResponse::from_local(&identity(), &local).unwrap())
-            .unwrap();
+        let encoded =
+            serde_json::to_value(StateResponse::from_local(&identity(), &local).unwrap()).unwrap();
         assert_eq!(encoded["clicks"], 1);
         assert!(encoded.get("real").is_none());
         assert!(encoded.get("counters").is_none());
@@ -335,17 +333,19 @@ mod tests {
             .adjust_virtual_to_at(0, RateTime::new(11, 1_001))
             .unwrap();
         assert_eq!(shared.view().current_badge, Some(1));
-        assert!(!decreased.value.events.iter().any(|envelope| matches!(
-            envelope.event,
-            DomainEvent::BadgeSound { .. }
-        )));
+        assert!(!decreased
+            .value
+            .events
+            .iter()
+            .any(|envelope| matches!(envelope.event, DomainEvent::BadgeSound { .. })));
         let increased = shared
             .adjust_virtual_to_at(1_000, RateTime::new(12, 1_002))
             .unwrap();
-        assert!(!increased.value.events.iter().any(|envelope| matches!(
-            envelope.event,
-            DomainEvent::BadgeSound { .. }
-        )));
+        assert!(!increased
+            .value
+            .events
+            .iter()
+            .any(|envelope| matches!(envelope.event, DomainEvent::BadgeSound { .. })));
     }
 
     #[test]
@@ -381,10 +381,11 @@ mod tests {
         assert_eq!(increased_again.value.clicks_per_hour, u128::from(u64::MAX));
         assert_eq!(lock_local(&shared.local()).clicks, u64::MAX);
         assert_eq!(lock_local(&shared.local()).clicks_per_hour, u64::MAX);
-        assert!(!increased_again.value.events.iter().any(|envelope| matches!(
-            envelope.event,
-            DomainEvent::BadgeSound { .. }
-        )));
+        assert!(!increased_again
+            .value
+            .events
+            .iter()
+            .any(|envelope| matches!(envelope.event, DomainEvent::BadgeSound { .. })));
     }
 
     #[test]

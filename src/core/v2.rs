@@ -92,10 +92,7 @@ pub enum DomainError {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum DomainEvent {
     #[allow(dead_code)] // Compteurs de l'événement vérifiés par les tests du domaine.
-    Click {
-        real: u64,
-        virtual_clicks: u64,
-    },
+    Click { real: u64, virtual_clicks: u64 },
     #[allow(dead_code)] // Trace complète conservée pour les recettes d'administration.
     AdminAdjusted {
         delta: i128,
@@ -138,9 +135,7 @@ pub enum DomainEvent {
         quantity: u32,
     },
     #[allow(dead_code)] // Nombre de cases vérifié par les tests d'expiration.
-    RateExpired {
-        expired_buckets: usize,
-    },
+    RateExpired { expired_buckets: usize },
     #[allow(dead_code)] // Ancienne époque conservée pour les recettes de Reset.
     Reset {
         previous_epoch: u128,
@@ -1121,7 +1116,10 @@ mod tests {
         assert_eq!(restored.state.counters().virtual_clicks, u64::MAX);
         assert_eq!(restored.state.counters().real, 0);
         assert_eq!(restored.state.clicks_per_hour(), u128::from(u64::MAX));
-        assert_eq!(u64::try_from(restored.state.clicks_per_hour()), Ok(u64::MAX));
+        assert_eq!(
+            u64::try_from(restored.state.clicks_per_hour()),
+            Ok(u64::MAX)
+        );
     }
 
     #[test]
@@ -1639,10 +1637,7 @@ mod tests {
         let mut state = state_with_counters(0, u64::MAX);
         state.sequence = 1;
         let mut snapshot = state.snapshot();
-        snapshot.rate.buckets = vec![
-            RateBucket(1_000, maximum),
-            RateBucket(1_000, maximum),
-        ];
+        snapshot.rate.buckets = vec![RateBucket(1_000, maximum), RateBucket(1_000, maximum)];
         assert!(matches!(
             DomainState::from_snapshot(snapshot.clone(), at(1_000)),
             Err(DomainError::InvalidSnapshot(_))

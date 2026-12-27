@@ -2,14 +2,12 @@ use crate::{
     audio::SoundBoard,
     badges::BadgeTextures,
     capture::CaptureHandle,
-    core::{Badge, BadgeRarity, BADGES},
     core::v2::DomainEvent,
+    core::{Badge, BadgeRarity, BADGES},
     fonts::font,
     inventory_view::{self, OwnedBadge},
     message::{AppEvent, SaveCommand},
-    net::{
-        LocalIdentity, NetworkHandle, PseudoPersistence, PseudoUpdateError, RegistrySnapshot,
-    },
+    net::{LocalIdentity, NetworkHandle, PseudoPersistence, PseudoUpdateError, RegistrySnapshot},
     panel::{PanelKind, EYES},
     ranking_view,
     rendering::{self, GlassRenderer},
@@ -353,7 +351,9 @@ pub struct NetworkSession {
 
 impl NetworkSession {
     fn network_available(&self) -> bool {
-        self.handle.as_ref().is_some_and(NetworkHandle::is_available)
+        self.handle
+            .as_ref()
+            .is_some_and(NetworkHandle::is_available)
     }
 }
 
@@ -369,7 +369,8 @@ fn registry_with_local_fallback(
         _ => {
             return shared
                 .local_registry(&network.identity)
-                .map(|registry| (registry, None));
+                .map(|registry| (registry, None))
+                .map_err(|error| error.to_string());
         }
     };
     match shared.local_registry(&network.identity) {
@@ -750,11 +751,9 @@ impl ClickerApp {
         }
         self.reset_in_flight = true;
         self.confirmation_error = None;
-        if let Err(error) = self
-            .command_tx
-            .send(SaveCommand::Reset {
-                expected_virtual: current_total,
-            }) {
+        if let Err(error) = self.command_tx.send(SaveCommand::Reset {
+            expected_virtual: current_total,
+        }) {
             self.reset_in_flight = false;
             self.confirmation_error = Some(format!("Reset impossible : {error}"));
         }
@@ -1114,10 +1113,8 @@ impl ClickerApp {
             .clone()
             .or_else(|| self.warning.clone())
             .or_else(|| self.capture_error.clone());
-        let visible_rows = ranking_view::visible_rows(
-            &self.registry,
-            self.network.network_available(),
-        );
+        let visible_rows =
+            ranking_view::visible_rows(&self.registry, self.network.network_available());
         let rank = visible_rows
             .iter()
             .find(|row| row.is_self)
@@ -1242,7 +1239,7 @@ impl ClickerApp {
                 }
                 let main_actions = show_main_ui(ui, main_rect, main_view);
                 actions.merge(main_actions);
-                if reset_tray_animation > 0.0 && self.settings_displayed() {
+                if reset_tray_animation > 0.0 && displayed_panel == Some(PanelKind::Settings) {
                     let confirmation_actions = ui
                         .scope(|ui| {
                             let clip_rect = ui.clip_rect().intersect(panel_rect);
@@ -1306,9 +1303,7 @@ impl eframe::App for ClickerApp {
         } else {
             REGISTRY_SYNC_CLOSED
         };
-        if had_events
-            || interval_elapsed(self.last_registry_sync, frame_now, registry_interval)
-        {
+        if had_events || interval_elapsed(self.last_registry_sync, frame_now, registry_interval) {
             self.refresh_registry();
             self.last_registry_sync = Some(frame_now);
         }
@@ -1377,10 +1372,8 @@ impl eframe::App for ClickerApp {
         let panel_present = displayed_panel.is_some() && (options_target || options_linear > 0.0);
         let layout = match displayed_panel {
             Some(PanelKind::Ranking) => {
-                let rows = ranking_view::visible_rows(
-                    &self.registry,
-                    self.network.network_available(),
-                );
+                let rows =
+                    ranking_view::visible_rows(&self.registry, self.network.network_available());
                 Layout::compute_with_panel_height(
                     mode_animation,
                     panel_present,
@@ -1395,11 +1388,9 @@ impl eframe::App for ClickerApp {
                     self.v2_ui.panel_state().badge_detail().is_some(),
                 ),
             ),
-            Some(PanelKind::Settings) => Layout::compute_with_reset(
-                mode_animation,
-                panel_present,
-                reset_tray_animation,
-            ),
+            Some(PanelKind::Settings) => {
+                Layout::compute_with_reset(mode_animation, panel_present, reset_tray_animation)
+            }
             None => Layout::compute_with_panel_height(mode_animation, false, 0.0),
         };
         self.sync_viewport(ctx, layout);
@@ -1448,9 +1439,9 @@ impl eframe::App for ClickerApp {
             || (0.0..1.0).contains(&tier_sounds_linear)
             || badge_animating
             || beacon_animating;
-        let halo_animating = self.current_badge.is_some_and(|index| {
-            BADGES[index].rarity != BadgeRarity::Classic
-        });
+        let halo_animating = self
+            .current_badge
+            .is_some_and(|index| BADGES[index].rarity != BadgeRarity::Classic);
         if let Some(handle) = self.network.handle.as_ref() {
             handle.set_panel_open(self.v2_ui.ranking_polling_open());
         }
@@ -1560,11 +1551,7 @@ fn show_main_ui(ui: &mut egui::Ui, main_rect: Rect, view: MainView<'_>) -> Inter
         Sense::drag()
     };
     for (index, drag_rect) in drag_rects.into_iter().enumerate() {
-        let drag_response = ui.interact(
-            drag_rect,
-            Id::new(("v03_main_drag", index)),
-            drag_sense,
-        );
+        let drag_response = ui.interact(drag_rect, Id::new(("v03_main_drag", index)), drag_sense);
         if drag_response.hovered() && !view.native_wayland {
             ui.ctx()
                 .output_mut(|output| output.cursor_icon = CursorIcon::Grab);
@@ -1690,7 +1677,9 @@ fn show_compact_counter(
         view.options_locked,
         &mut actions.toggle_options,
     );
-    let rank = view.rank.map_or_else(|| "-".into(), |(rank, count)| format!("{rank}/{count}"));
+    let rank = view
+        .rank
+        .map_or_else(|| "-".into(), |(rank, count)| format!("{rank}/{count}"));
     paint_text(
         ui,
         layout.rank_rect.center(),
@@ -1761,11 +1750,7 @@ fn normal_rank_rect(main_rect: Rect, has_badge: bool) -> Rect {
     )
 }
 
-fn normal_drag_rects(
-    main_rect: Rect,
-    has_badge: bool,
-    inventory_non_empty: bool,
-) -> Vec<Rect> {
+fn normal_drag_rects(main_rect: Rect, has_badge: bool, inventory_non_empty: bool) -> Vec<Rect> {
     let header = normal_header_rect(main_rect, has_badge);
     let rank = normal_rank_rect(main_rect, has_badge);
     let right = (rank.left() - 8.0).max(header.left());
@@ -1864,7 +1849,9 @@ fn show_normal_counter(
         }
     }
     let rank_rect = normal_rank_rect(main_rect, has_badge);
-    let rank = view.rank.map_or_else(|| "-".into(), |(rank, count)| format!("{rank}/{count}"));
+    let rank = view
+        .rank
+        .map_or_else(|| "-".into(), |(rank, count)| format!("{rank}/{count}"));
     paint_text(
         ui,
         rank_rect.center(),
@@ -2513,7 +2500,11 @@ fn show_pseudo_editor_ui(
     let drag_response = ui.interact(
         drag_rect,
         Id::new("v05_pseudo_drag"),
-        if native_wayland { Sense::hover() } else { Sense::drag() },
+        if native_wayland {
+            Sense::hover()
+        } else {
+            Sense::drag()
+        },
     );
     actions.start_drag = drag_response.drag_started() && !native_wayland;
 

@@ -92,12 +92,12 @@ fn wait_for_events(
     loop {
         match poll(&mut descriptors, timeout) {
             Ok(_) => {
-                let device = descriptors[0].revents().ok_or_else(|| {
-                    io::Error::other("drapeaux poll evdev inconnus")
-                })?;
-                let stop = descriptors[1].revents().ok_or_else(|| {
-                    io::Error::other("drapeaux poll du signal d'arrêt inconnus")
-                })?;
+                let device = descriptors[0]
+                    .revents()
+                    .ok_or_else(|| io::Error::other("drapeaux poll evdev inconnus"))?;
+                let stop = descriptors[1]
+                    .revents()
+                    .ok_or_else(|| io::Error::other("drapeaux poll du signal d'arrêt inconnus"))?;
                 return Ok((device, stop));
             }
             Err(Errno::EINTR) => continue,
@@ -289,23 +289,21 @@ fn run_device(
 
         // Attente bloquante purement événementielle : le descripteur evdev et
         // le tube d'arrêt réveillent ce thread, sans scrutation périodique.
-        let (device_events, stop_events) =
-            match wait_for_events(device_fd, stop_fd, -1) {
-                Ok(events) => events,
-                Err(error) => {
-                    if !ignore_clicks.load(Ordering::SeqCst) {
-                        report_stopped(&events, &ctx, &path, error.to_string());
-                    }
-                    return;
+        let (device_events, stop_events) = match wait_for_events(device_fd, stop_fd, -1) {
+            Ok(events) => events,
+            Err(error) => {
+                if !ignore_clicks.load(Ordering::SeqCst) {
+                    report_stopped(&events, &ctx, &path, error.to_string());
                 }
-            };
+                return;
+            }
+        };
         if ignore_clicks.load(Ordering::SeqCst) || !stop_events.is_empty() {
             return;
         }
 
-        let terminal = device_events.intersects(
-            PollFlags::POLLERR | PollFlags::POLLHUP | PollFlags::POLLNVAL,
-        );
+        let terminal =
+            device_events.intersects(PollFlags::POLLERR | PollFlags::POLLHUP | PollFlags::POLLNVAL);
         if device_events.contains(PollFlags::POLLIN) {
             match device.fetch_events() {
                 Ok(stream) => {
@@ -313,8 +311,7 @@ fn run_device(
                         if ignore_clicks.load(Ordering::SeqCst) {
                             return;
                         }
-                        if is_click(&event)
-                            && !notify_click(&ctx, &events, &shared, &ignore_clicks)
+                        if is_click(&event) && !notify_click(&ctx, &events, &shared, &ignore_clicks)
                         {
                             return;
                         }
@@ -388,9 +385,8 @@ mod tests {
     fn stop_pipe_wakes_event_wait_without_periodic_polling() {
         let (device_read, _device_write) = stop_pipe().unwrap();
         let (stop_read, stop_write) = stop_pipe().unwrap();
-        let waiter = thread::spawn(move || {
-            wait_for_events(device_read.fd(), stop_read.fd(), 1_000)
-        });
+        let waiter =
+            thread::spawn(move || wait_for_events(device_read.fd(), stop_read.fd(), 1_000));
 
         signal_stop(&stop_write);
         let (device_events, stop_events) = waiter.join().unwrap().unwrap();

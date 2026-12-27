@@ -382,27 +382,29 @@ fn run() -> Result<(), Box<dyn Error>> {
                 }
             };
             let mut startup_warnings = loaded.warnings;
-            let (network, identity, identity_persistent) =
-                match net::NetworkHandle::spawn(&data_dir, shared.local()) {
-                    Ok(handle) => {
-                        let identity = handle.identity();
-                        (Some(handle), identity, true)
-                    }
-                    Err(error) => {
-                        startup_warnings.push(format!(
-                            "Réseau indisponible : {error}. Mode local actif, le comptage continue."
-                        ));
-                        match offline_identity(&data_dir) {
-                            Ok(identity) => (None, identity, true),
-                            Err(identity_error) => {
-                                startup_warnings.push(format!(
+            let (network, identity, identity_persistent) = match net::NetworkHandle::spawn(
+                &data_dir,
+                shared.local(),
+            ) {
+                Ok(handle) => {
+                    let identity = handle.identity();
+                    (Some(handle), identity, true)
+                }
+                Err(error) => {
+                    startup_warnings.push(format!(
+                        "Réseau indisponible : {error}. Mode local actif, le comptage continue."
+                    ));
+                    match offline_identity(&data_dir) {
+                        Ok(identity) => (None, identity, true),
+                        Err(identity_error) => {
+                            startup_warnings.push(format!(
                                     "network.json indisponible : {identity_error}. Identité temporaire non persistée."
                                 ));
-                                (None, net::temporary_identity(), false)
-                            }
+                            (None, net::temporary_identity(), false)
                         }
                     }
-                };
+                }
+            };
             let startup_warning = if startup_warnings.is_empty() {
                 None
             } else {

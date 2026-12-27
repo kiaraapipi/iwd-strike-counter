@@ -408,7 +408,7 @@ impl Rate {
             signed_sum = signed_sum
                 .checked_sub(self.buckets[current].delta)
                 .ok_or(RateError::RateOverflow)?;
-            index = (current + 1) % BUCKET_COUNT;
+            index = Some((current + 1) % BUCKET_COUNT);
         }
         signed_sum = signed_sum
             .checked_add(delta)
@@ -715,7 +715,10 @@ mod tests {
         let legacy = RateBucket(1_000, 4);
         let encoded = serde_json::to_string(&legacy).unwrap();
         assert_eq!(encoded, "[1000,4]");
-        assert_eq!(serde_json::from_str::<RateBucket>(&encoded).unwrap(), legacy);
+        assert_eq!(
+            serde_json::from_str::<RateBucket>(&encoded).unwrap(),
+            legacy
+        );
 
         for delta in [
             i128::from(u64::MAX),
@@ -725,18 +728,16 @@ mod tests {
             let bucket = RateBucket(1_000, delta);
             let encoded = serde_json::to_string(&bucket).unwrap();
             assert_eq!(encoded, format!("[1000,{delta}]"));
-            assert_eq!(serde_json::from_str::<RateBucket>(&encoded).unwrap(), bucket);
+            assert_eq!(
+                serde_json::from_str::<RateBucket>(&encoded).unwrap(),
+                bucket
+            );
         }
     }
 
     #[test]
     fn delta_json_rejects_strings_noncanonical_numbers_and_i128_overflow() {
-        for encoded in [
-            "[1000,\"4\"]",
-            "[1000,+1]",
-            "[1000,01]",
-            "[1000, 1.0]",
-        ] {
+        for encoded in ["[1000,\"4\"]", "[1000,+1]", "[1000,01]", "[1000, 1.0]"] {
             assert!(serde_json::from_str::<RateBucket>(encoded).is_err());
         }
 

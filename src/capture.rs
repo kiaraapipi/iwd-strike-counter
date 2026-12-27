@@ -34,10 +34,7 @@ pub(crate) fn record_click(
         return Ok(None);
     }
 
-    shared
-        .click()
-        .map(Some)
-        .map_err(|error| error.to_string())
+    shared.click().map(Some).map_err(|error| error.to_string())
 }
 
 /// Notifie l'interface sans conditionner le comptage à sa boucle d'affichage.
@@ -147,10 +144,7 @@ mod tests {
                 .adjust_virtual(i128::from(total), RateTime::new(0, 0))
                 .unwrap();
         }
-        let preparation = state
-            .begin_save(RateTime::new(1, 1))
-            .unwrap()
-            .unwrap();
+        let preparation = state.begin_save(RateTime::new(1, 1)).unwrap().unwrap();
         state.complete_save(&preparation.ticket, true).unwrap();
         SharedV2::new(state, MonotonicClock::new()).unwrap()
     }
