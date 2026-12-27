@@ -7,10 +7,14 @@ mod build_mode;
 mod capture;
 mod core;
 mod fonts;
+#[allow(dead_code)] // Socle d'inventaire V2 isolé en attendant le lot 5.
+mod inventory;
 mod keystore;
 mod message;
 #[allow(dead_code)] // Classement et fréquence du panneau réservés à la future IHM V2.
 mod net;
+#[allow(dead_code)] // Historique du taux V2 isolé en attendant le lot 5.
+mod rate;
 mod rendering;
 mod saver;
 mod storage;
