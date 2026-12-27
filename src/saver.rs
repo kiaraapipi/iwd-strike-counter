@@ -87,7 +87,7 @@ fn run<R: StateRepository>(
                     continue;
                 }
                 match start_reset(&repository, &shared, &events, &ctx, expected_virtual) {
-                    ResetAttempt::Retry(preparation) => pending_reset = Some(preparation),
+                    ResetAttempt::Retry(preparation) => pending_reset = Some(*preparation),
                     ResetAttempt::Done => {}
                 }
             }
@@ -111,7 +111,7 @@ fn run<R: StateRepository>(
             Err(RecvTimeoutError::Timeout) => {
                 if let Some(preparation) = pending_reset.take() {
                     match attempt_reset(&repository, &shared, &events, &ctx, preparation) {
-                        ResetAttempt::Retry(preparation) => pending_reset = Some(preparation),
+                        ResetAttempt::Retry(preparation) => pending_reset = Some(*preparation),
                         ResetAttempt::Done => {}
                     }
                 } else {
@@ -139,7 +139,7 @@ fn shutdown<R: StateRepository>(
         };
         match attempt_reset(repository, shared, events, ctx, preparation) {
             ResetAttempt::Retry(preparation) => {
-                *pending_reset = Some(preparation);
+                *pending_reset = Some(*preparation);
                 if attempt + 1 < SHUTDOWN_RESET_ATTEMPTS {
                     thread::sleep(Duration::from_millis(50));
                 }
@@ -165,7 +165,7 @@ fn shutdown<R: StateRepository>(
 }
 
 enum ResetAttempt {
-    Retry(ResetPreparation),
+    Retry(Box<ResetPreparation>),
     Done,
 }
 
@@ -239,10 +239,10 @@ fn attempt_reset<R: StateRepository>(
                     "Persistance du Reset incertaine ({error}) ; nouvelle tentative sans rollback."
                 )),
             );
-            ResetAttempt::Retry(ResetPreparation {
+            ResetAttempt::Retry(Box::new(ResetPreparation {
                 ticket,
                 previous_epoch,
-            })
+            }))
         }
         Err(error) => {
             match shared.complete_reset(&ticket, false) {
@@ -272,10 +272,10 @@ fn attempt_reset<R: StateRepository>(
                                     "Des clics sont arrivés pendant le Reset ({error}) ; ils sont conservés dans la nouvelle époque et la persistance sera réessayée."
                                 )),
                             );
-                            ResetAttempt::Retry(ResetPreparation {
+                            ResetAttempt::Retry(Box::new(ResetPreparation {
                                 ticket,
                                 previous_epoch,
-                            })
+                            }))
                         }
                         ResetCompletion::Persisted => ResetAttempt::Done,
                     }

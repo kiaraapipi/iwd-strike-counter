@@ -7,7 +7,6 @@ use egui::Context;
 use std::sync::{
     atomic::{AtomicBool, Ordering},
     mpsc::Sender,
-    Arc,
 };
 
 #[cfg(target_os = "linux")]
@@ -135,7 +134,10 @@ mod tests {
         rate::{RateSnapshot, RateTime},
         runtime::MonotonicClock,
     };
-    use std::{sync::mpsc::channel, thread};
+    use std::{
+        sync::{mpsc::channel, Arc},
+        thread,
+    };
 
     fn clean_shared(total: u64) -> SharedV2 {
         let mut state = DomainState::new(7);
