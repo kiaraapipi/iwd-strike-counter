@@ -238,18 +238,26 @@ jobs:
             feature-src/dist/${{ steps.dev_metadata.outputs.stem }}.zip.sha256
           if-no-files-found: error
           retention-days: 7
-      - name: Comment Fedora development failure log on PR
+      - name: Publish Fedora development failure log
         if: >-
           always() &&
-          github.event_name == 'pull_request' &&
+          (github.event_name == 'pull_request' || github.event_name == 'workflow_dispatch') &&
           steps.package_dev.outcome == 'failure'
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
           PR_NUMBER: ${{ github.event.pull_request.number }}
+          DEV_BRANCH: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.ref || github.ref_name }}
         run: |
+          set -euo pipefail
+          pr_number="${PR_NUMBER:-}"
+          if [ -z "$pr_number" ]; then
+            pr_number=$(gh pr list --repo "$GITHUB_REPOSITORY" --state open --head "$DEV_BRANCH" --limit 1 --json number --jq '.[0].number // empty')
+          fi
           {
             printf '### Rapport CI : Fedora 45 development\n\n'
+            printf 'Événement : `%s`  \n' "$GITHUB_EVENT_NAME"
+            printf 'Branche : `%s`  \n\n' "$DEV_BRANCH"
             printf '```text\n'
             if [ -f "$RUNNER_TEMP/package-dev.log" ]; then
               tail -c 55000 "$RUNNER_TEMP/package-dev.log" | sed 's/```/[code]/g'
@@ -258,7 +266,12 @@ jobs:
             fi
             printf '\n```\n'
           } > "$RUNNER_TEMP/package-dev-comment.md"
-          gh pr comment "$PR_NUMBER" --repo "$GITHUB_REPOSITORY" --body-file "$RUNNER_TEMP/package-dev-comment.md"
+          if [ -n "$pr_number" ]; then
+            gh pr comment "$pr_number" --repo "$GITHUB_REPOSITORY" --body-file "$RUNNER_TEMP/package-dev-comment.md"
+          else
+            cat "$RUNNER_TEMP/package-dev-comment.md" >> "$GITHUB_STEP_SUMMARY"
+            printf 'Aucune PR ouverte trouvée pour %s ; journal publié dans le résumé du job.\n' "$DEV_BRANCH"
+          fi
       - name: Mark Fedora development step as failed
         if: always() && steps.package_dev.outcome == 'failure'
         shell: bash
