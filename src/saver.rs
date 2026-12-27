@@ -253,4 +253,83 @@ mod tests {
         assert_eq!(persisted.sequence, initial.sequence + 1);
         assert_eq!(persisted.total, 499);
     }
+
+    struct BlockingDeleteKeyStore {
+        inner: MemoryKeyStore,
+        delete_started: std::sync::mpsc::Sender<()>,
+        delete_release: Mutex<std::sync::mpsc::Receiver<()>>,
+    }
+
+    impl KeyStore for BlockingDeleteKeyStore {
+        fn load(&self, epoch: u128) -> Result<[u8; 32], crate::keystore::KeyStoreError> {
+            self.inner.load(epoch)
+        }
+
+        fn store_new(
+            &self,
+            epoch: u128,
+            key: &[u8; 32],
+        ) -> Result<(), crate::keystore::KeyStoreError> {
+            self.inner.store_new(epoch, key)
+        }
+
+        fn delete(&self, epoch: u128) -> Result<(), crate::keystore::KeyStoreError> {
+            self.delete_started.send(()).unwrap();
+            self.delete_release
+                .lock()
+                .unwrap()
+                .recv_timeout(std::time::Duration::from_secs(5))
+                .expect("libération du Delete de test absente");
+            self.inner.delete(epoch)
+        }
+    }
+
+    /// Caractérisation du comportement actuel, pas une validation du Reset.
+    /// Le clic capturé pendant `storage.reset` est actuellement écrasé par
+    /// `apply_reset`. Le lot 1 devra le séquencer dans la nouvelle époque et
+    /// modifier cette attente avec le correctif correspondant.
+    #[test]
+    fn lot0_characterization_click_during_reset_is_currently_overwritten() {
+        let dir = TestDir::new();
+        let (delete_started_tx, delete_started_rx) = channel();
+        let (delete_release_tx, delete_release_rx) = channel();
+        let keys = BlockingDeleteKeyStore {
+            inner: MemoryKeyStore::default(),
+            delete_started: delete_started_tx,
+            delete_release: Mutex::new(delete_release_rx),
+        };
+        let storage = Storage::new(dir.path().to_path_buf(), keys);
+        let initial = storage.load_or_create().unwrap().snapshot;
+        let shared = Arc::new(Mutex::new(SharedState::new(initial)));
+        let (events, received) = channel();
+        let ctx = Context::default();
+        let reset_shared = Arc::clone(&shared);
+
+        let handle = std::thread::spawn(move || {
+            reset(&storage, &reset_shared, &events, &ctx);
+        });
+
+        delete_started_rx
+            .recv_timeout(std::time::Duration::from_secs(5))
+            .expect("le Reset de test n’a pas atteint Delete");
+        let ignore = std::sync::atomic::AtomicBool::new(false);
+        let recorded = crate::capture::record_click(&shared, &ignore)
+            .unwrap()
+            .unwrap();
+        assert_eq!(recorded.epoch, initial.epoch);
+        assert_eq!(recorded.outcome.total, initial.total + 1);
+
+        delete_release_tx.send(()).unwrap();
+        handle.join().unwrap();
+        match received.try_recv().unwrap() {
+            AppEvent::ResetFinished(Ok(_)) => {}
+            other => panic!("événement inattendu : {other:?}"),
+        }
+
+        let state = lock_shared(&shared);
+        assert_ne!(state.epoch, initial.epoch);
+        assert_eq!(state.sequence, 1);
+        assert_eq!(state.counter.total(), 0);
+        assert!(!state.dirty);
+    }
 }

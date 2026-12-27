@@ -4144,6 +4144,99 @@ mod tests {
     }
 
     #[test]
+    fn reset_keyboard_has_eleven_non_overlapping_keys_and_a_full_height_confirm() {
+        let panel = Rect::from_min_size(Pos2::ZERO, SETTINGS_CONFIRM_SIZE);
+        let layout = reset_tray_layout(panel, 1.0);
+        let keys = (0..11)
+            .map(|index| reset_key_rect(&layout, index))
+            .collect::<Vec<_>>();
+
+        assert_eq!(keys.len(), 11);
+        for (index, key) in keys.iter().enumerate() {
+            for previous in &keys[..index] {
+                assert!(
+                    !key.intersect(*previous).is_positive(),
+                    "chevauchement entre les touches {index} et une touche précédente"
+                );
+            }
+        }
+        assert!((keys[9].width() - (keys[0].width() * 2.0 + 6.0)).abs() < 0.001);
+        assert_eq!(layout.confirm.size(), Vec2::new(90.0, 154.0));
+        assert_eq!(layout.confirm.min.y, layout.keypad.min.y);
+        assert_eq!(layout.confirm.max.y, layout.keypad.max.y);
+        assert!(layout.confirm.left() > layout.keypad.right());
+    }
+
+    /// Vérifie la précondition logique souhaitée, pas l’ordonnancement natif.
+    #[test]
+    fn captured_click_updates_the_live_total_used_by_confirmation() {
+        let shared = std::sync::Arc::new(std::sync::Mutex::new(SharedState::new(
+            crate::core::Snapshot {
+                epoch: 7,
+                sequence: 0,
+                total: 504,
+            },
+        )));
+        let ignore = std::sync::atomic::AtomicBool::new(false);
+
+        let recorded = crate::capture::record_click(&shared, &ignore)
+            .unwrap()
+            .unwrap();
+        assert_eq!(recorded.epoch, 7);
+        assert_eq!(recorded.outcome.total, 505);
+
+        let current_total = lock_shared(&shared).counter.total();
+        assert!(!confirmation_matches("504", current_total));
+        assert!(confirmation_matches("505", current_total));
+        assert_eq!(lock_shared(&shared).counter.total(), 505);
+    }
+
+    /// Caractérisation du comportement actuel, pas un critère de validation.
+    /// Le lot 1 devra fermer la fenêtre entre la lecture du total et le Reset.
+    #[test]
+    fn lot0_characterization_capture_can_arrive_after_the_confirmation_read() {
+        let shared = std::sync::Arc::new(std::sync::Mutex::new(SharedState::new(
+            crate::core::Snapshot {
+                epoch: 7,
+                sequence: 0,
+                total: 504,
+            },
+        )));
+
+        let read_total = lock_shared(&shared).counter.total();
+        assert_eq!(read_total, 504);
+        assert!(confirmation_matches("504", read_total));
+
+        let ignore = std::sync::atomic::AtomicBool::new(false);
+        let recorded = crate::capture::record_click(&shared, &ignore)
+            .unwrap()
+            .unwrap();
+        assert_eq!(recorded.outcome.total, 505);
+        assert!(!confirmation_matches(
+            "504",
+            lock_shared(&shared).counter.total()
+        ));
+    }
+
+    #[test]
+    fn every_badge_threshold_selects_only_its_own_sound_transition() {
+        for (index, badge) in crate::core::BADGES.iter().enumerate() {
+            assert_eq!(
+                badge_sound_for_transition(badge.threshold - 1, badge.threshold, 0),
+                Some(index)
+            );
+            assert_eq!(
+                badge_sound_for_transition(badge.threshold, badge.threshold, 0),
+                None
+            );
+            assert_eq!(
+                badge_sound_for_transition(badge.threshold, badge.threshold - 1, 0),
+                None
+            );
+        }
+    }
+
+    #[test]
     fn cover_alarm_starts_on_opening_and_stops_on_every_close() {
         assert_eq!(
             cover_alarm_transition(false, true),
