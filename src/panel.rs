@@ -116,9 +116,7 @@ impl PanelState {
 
     /// À appeler uniquement après l'animation de fermeture de 180 ms.
     pub fn finish_close(&mut self) -> Option<PanelKind> {
-        if self.closing.take().is_none() {
-            return None;
-        }
+        self.closing.take()?;
         let opened = self.pending.take();
         self.open = opened;
         opened

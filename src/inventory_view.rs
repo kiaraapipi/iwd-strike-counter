@@ -125,7 +125,7 @@ pub fn inventory_base_height(item_count: usize) -> f32 {
 pub fn inventory_panel_height(item_count: usize, detail_open: bool) -> f32 {
     let base = inventory_base_height(item_count);
     if detail_open {
-        base.max(INVENTORY_DETAIL_MIN_HEIGHT).min(MAX_PANEL_HEIGHT)
+        base.clamp(INVENTORY_DETAIL_MIN_HEIGHT, MAX_PANEL_HEIGHT)
     } else {
         base
     }

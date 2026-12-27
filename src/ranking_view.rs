@@ -550,12 +550,12 @@ mod tests {
         let first = row("a", "Alice", 10, 1, false);
         let second = row("b", "Bob", 5, 2, false);
         view.update(&[first.clone(), second.clone()], REORDER_ANIMATION);
-        view.update(&[first.clone()], Duration::ZERO);
+        view.update(std::slice::from_ref(&first), Duration::ZERO);
         assert_eq!(view.animations.len(), 1);
         assert!(view.animations.contains_key("a"));
         assert_eq!(view.exiting.len(), 1);
 
-        let middle = view.update(&[first.clone()], Duration::from_millis(140));
+        let middle = view.update(std::slice::from_ref(&first), Duration::from_millis(140));
         assert!(middle
             .iter()
             .any(|row| { row.exiting && row.opacity > 0.0 && row.opacity < 1.0 }));

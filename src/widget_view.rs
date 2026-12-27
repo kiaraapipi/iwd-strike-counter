@@ -105,7 +105,7 @@ fn paint_bag(ui: &mut egui::Ui, rect: Rect, color: Color32) {
     );
     painter.rect_stroke(body, Rounding::same(3.0), stroke);
     paint_polyline(
-        &painter,
+        painter,
         &[
             Pos2::new(rect.left() + 12.0, rect.top() + 12.0),
             Pos2::new(rect.left() + 12.0, rect.top() + 8.0),
@@ -154,7 +154,7 @@ fn paint_trophy(ui: &mut egui::Ui, rect: Rect, color: Color32) {
         stroke,
     );
     paint_polyline(
-        &painter,
+        painter,
         &[
             Pos2::new(cup.left(), cup.top() + 4.0),
             Pos2::new(rect.left() + 5.0, cup.top() + 4.0),
@@ -164,7 +164,7 @@ fn paint_trophy(ui: &mut egui::Ui, rect: Rect, color: Color32) {
         stroke,
     );
     paint_polyline(
-        &painter,
+        painter,
         &[
             Pos2::new(cup.right(), cup.top() + 4.0),
             Pos2::new(rect.right() - 5.0, cup.top() + 4.0),
@@ -218,15 +218,15 @@ pub fn show_controls(ui: &mut egui::Ui, controls: &WidgetControls) -> Option<Pan
     ui.horizontal(|ui| {
         if controls.mode == WidgetMode::Normal {
             ui.label(egui::RichText::new("iWD!").strong().size(20.0).color(PINK));
-            if visibility.bag {
-                if icon_button(
+            if visibility.bag
+                && icon_button(
                     ui,
                     "Inventaire",
                     controls.open_panel == Some(PanelKind::Inventory),
                     paint_bag,
-                ) {
-                    action = Some(PanelKind::Inventory);
-                }
+                )
+            {
+                action = Some(PanelKind::Inventory);
             }
         }
 
