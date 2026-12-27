@@ -262,13 +262,15 @@ impl DomainState {
         }
     }
 
-    /// N'accepte un événement différé que s'il appartient à la révision visible
-    /// courante. Cela empêche notamment un ancien événement de rejouer un son.
+    /// Accepte une notification différée de l'époque et de la génération
+    /// courantes si sa révision n'est pas future. Les événements d'avant Reset
+    /// restent refusés. Cette validation ne réapplique aucun ancien état et ne
+    /// consomme pas l'événement : l'idempotence reste à gérer par le destinataire.
     pub fn validate_event(&self, envelope: &EventEnvelope) -> Result<(), DomainError> {
         if envelope.schema != DOMAIN_SCHEMA
             || envelope.epoch != self.epoch
             || envelope.generation != self.generation
-            || envelope.revision != self.revision
+            || envelope.revision > self.revision
         {
             return Err(DomainError::StaleEvent);
         }
@@ -988,6 +990,46 @@ mod tests {
         assert_eq!(state.snapshot(), before);
         assert_eq!(state.metadata().epoch, 7);
         assert_eq!(state.metadata().generation, 0);
+    }
+
+    #[test]
+    fn delayed_events_remain_valid_until_an_epoch_change() {
+        let mut state = DomainState::new(7);
+        let outcome = state.adjust_virtual(500, at(0)).unwrap();
+        let sound = outcome
+            .events
+            .iter()
+            .find(|envelope| matches!(&envelope.event, DomainEvent::BadgeSound { .. }))
+            .cloned()
+            .expect("le premier badge doit produire un événement sonore");
+
+        state.click(at(1)).unwrap();
+        assert_eq!(state.metadata().revision, 2);
+        assert_eq!(sound.revision, 1);
+        let before = state.snapshot();
+        assert_eq!(state.validate_event(&sound), Ok(()));
+        assert_eq!(state.snapshot(), before);
+
+        state.begin_reset(8, at(2)).unwrap();
+        assert_eq!(
+            state.validate_event(&sound),
+            Err(DomainError::StaleEvent)
+        );
+    }
+
+    #[test]
+    fn future_events_are_rejected_without_mutation() {
+        let mut state = DomainState::new(7);
+        let outcome = state.click(at(0)).unwrap();
+        let mut future = outcome.events[0].clone();
+        future.revision += 1;
+        let before = state.snapshot();
+
+        assert_eq!(
+            state.validate_event(&future),
+            Err(DomainError::StaleEvent)
+        );
+        assert_eq!(state.snapshot(), before);
     }
 
     #[test]

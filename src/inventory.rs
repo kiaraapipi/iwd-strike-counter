@@ -96,6 +96,8 @@ pub enum InventoryError {
     UnknownInstance,
     #[error("la catégorie ou la section de l'instance est incohérente")]
     CategoryMismatch,
+    #[error("l'origine est incohérente avec la catégorie de l'objet")]
+    OriginMismatch,
     #[error("la séquence d'acquisition a atteint sa limite")]
     AcquisitionSequenceOverflow,
     #[error("les séquences d'acquisition ne sont pas strictement ordonnées")]
@@ -129,6 +131,7 @@ impl Inventory {
         quantity: u32,
     ) -> Result<Acquisition, InventoryError> {
         validate_definition(&definition)?;
+        validate_origin(definition.category, origin)?;
         validate_section(definition.category, section)?;
         if instance_id.is_empty() {
             return Err(InventoryError::EmptyInstanceId);
@@ -355,6 +358,17 @@ fn validate_definition(definition: &ItemDefinition) -> Result<(), InventoryError
     }
 }
 
+fn validate_origin(
+    category: ItemCategory,
+    origin: ItemOrigin,
+) -> Result<(), InventoryError> {
+    match (category, origin) {
+        (ItemCategory::Badge, ItemOrigin::BadgeThreshold)
+        | (ItemCategory::Object, ItemOrigin::Generic) => Ok(()),
+        _ => Err(InventoryError::OriginMismatch),
+    }
+}
+
 fn validate_section(
     category: ItemCategory,
     section: InventorySection,
@@ -373,6 +387,7 @@ fn validate_instance_for_definition(
     if item.category != definition.category {
         return Err(InventoryError::CategoryMismatch);
     }
+    validate_origin(item.category, item.origin)?;
     validate_section(item.category, item.section)?;
     if item.quantity == 0 || (definition.unique && item.quantity != 1) {
         return Err(InventoryError::InvalidQuantity);
@@ -480,6 +495,74 @@ mod tests {
             Err(InventoryError::DefinitionMismatch)
         );
         assert_eq!(inventory.snapshot(), before);
+    }
+
+    #[test]
+    fn acquisition_rejects_an_origin_that_does_not_match_the_category() {
+        let mut inventory = Inventory::new();
+
+        assert_eq!(
+            inventory.acquire(
+                badge_definition(1),
+                "instance:badge".to_string(),
+                ItemOrigin::Generic,
+                InventorySection::Badges,
+                1,
+            ),
+            Err(InventoryError::OriginMismatch)
+        );
+        assert_eq!(
+            inventory.acquire(
+                object_definition("object:wrong-origin", false),
+                "instance:object".to_string(),
+                ItemOrigin::BadgeThreshold,
+                InventorySection::Objects,
+                1,
+            ),
+            Err(InventoryError::OriginMismatch)
+        );
+        assert!(inventory.is_empty());
+        assert!(inventory.definitions().is_empty());
+        assert_eq!(inventory.next_acquisition_sequence(), 0);
+    }
+
+    #[test]
+    fn snapshot_loading_rejects_an_origin_that_does_not_match_the_category() {
+        let badge_snapshot = InventorySnapshot {
+            definitions: vec![badge_definition(1)],
+            items: vec![ItemInstance {
+                instance_id: "instance:badge".to_string(),
+                definition_id: "badge:test:1".to_string(),
+                category: ItemCategory::Badge,
+                quantity: 1,
+                acquired_sequence: 1,
+                origin: ItemOrigin::Generic,
+                state: ItemState::Owned,
+                section: InventorySection::Badges,
+            }],
+        };
+        assert_eq!(
+            Inventory::from_snapshot(badge_snapshot).err(),
+            Some(InventoryError::OriginMismatch)
+        );
+
+        let object_snapshot = InventorySnapshot {
+            definitions: vec![object_definition("object:wrong-origin", false)],
+            items: vec![ItemInstance {
+                instance_id: "instance:object".to_string(),
+                definition_id: "object:wrong-origin".to_string(),
+                category: ItemCategory::Object,
+                quantity: 1,
+                acquired_sequence: 1,
+                origin: ItemOrigin::BadgeThreshold,
+                state: ItemState::Owned,
+                section: InventorySection::Objects,
+            }],
+        };
+        assert_eq!(
+            Inventory::from_snapshot(object_snapshot).err(),
+            Some(InventoryError::OriginMismatch)
+        );
     }
 
     #[test]
