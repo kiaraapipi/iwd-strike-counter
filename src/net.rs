@@ -595,9 +595,7 @@ fn record_key(record: &Record) -> String {
         Record::Srv { name, .. } => format!("SRV\0{name}"),
         Record::Txt { name, .. } => format!("TXT\0{name}"),
         Record::Other {
-            name,
-            record_type,
-            ..
+            name, record_type, ..
         } => format!("OTHER\0{name}\0{record_type}"),
     }
 }
@@ -643,9 +641,7 @@ impl DiscoveryCache {
             })
             .collect();
         self.records.retain(|cached| match &cached.record {
-            Record::Ptr { name, target, .. } => {
-                name != SERVICE_TYPE || target != instance_name
-            }
+            Record::Ptr { name, target, .. } => name != SERVICE_TYPE || target != instance_name,
             Record::Srv { name, .. } | Record::Txt { name, .. } => name != instance_name,
             Record::Other { name, .. } => name != instance_name,
             Record::A { .. } => true,
@@ -659,9 +655,7 @@ impl DiscoveryCache {
             })
             .collect();
         self.records.retain(|cached| match &cached.record {
-            Record::A { name, .. } => {
-                !hosts.contains(name) || remaining_hosts.contains(name)
-            }
+            Record::A { name, .. } => !hosts.contains(name) || remaining_hosts.contains(name),
             _ => true,
         });
     }
@@ -693,7 +687,9 @@ impl DiscoveryCache {
                     self.purge_instance(instance);
                 }
                 self.records.retain(|cached| match &cached.record {
-                    Record::A { name: cached_name, .. } => cached_name != name,
+                    Record::A {
+                        name: cached_name, ..
+                    } => cached_name != name,
                     _ => true,
                 });
                 instances
@@ -716,7 +712,8 @@ impl DiscoveryCache {
                 removed.extend(self.purge_record(record));
                 continue;
             }
-            let Some(expires_at) = now.checked_add(Duration::from_secs(u64::from(record_ttl(record))))
+            let Some(expires_at) =
+                now.checked_add(Duration::from_secs(u64::from(record_ttl(record))))
             else {
                 continue;
             };
@@ -742,9 +739,7 @@ impl DiscoveryCache {
             .iter()
             .map(|service| service.instance_name.clone())
             .collect();
-        update
-            .removed
-            .extend(before.difference(&after).cloned());
+        update.removed.extend(before.difference(&after).cloned());
         // Un PTR neuf dans le même paquet réactive le service.
         update.removed.retain(|name| !after.contains(name));
         update.removed.sort();
@@ -1027,8 +1022,8 @@ impl StateServer {
                 Ok((mut stream, _)) => {
                     let _ = stream.set_read_timeout(Some(HTTP_TIMEOUT));
                     let _ = stream.set_write_timeout(Some(HTTP_TIMEOUT));
-                    let request = read_request_head(&mut stream)
-                        .and_then(|head| parse_http_request(&head));
+                    let request =
+                        read_request_head(&mut stream).and_then(|head| parse_http_request(&head));
                     match request {
                         Ok(HttpRequest::State) => {
                             let (clicks, id) = {
@@ -1136,7 +1131,9 @@ fn parse_http_response(raw: &[u8]) -> Result<StateResponse, NetError> {
     let version = status_parts.next().unwrap_or_default();
     let code = status_parts.next().unwrap_or_default();
     if !matches!(version, "HTTP/1.0" | "HTTP/1.1") || code != "200" {
-        return Err(NetError::InvalidHttp(format!("statut inattendu : {status}")));
+        return Err(NetError::InvalidHttp(format!(
+            "statut inattendu : {status}"
+        )));
     }
 
     let mut content_length = None;
@@ -1147,13 +1144,14 @@ fn parse_http_response(raw: &[u8]) -> Result<StateResponse, NetError> {
             .ok_or_else(|| NetError::InvalidHttp("en-tête invalide".to_string()))?;
         if name.eq_ignore_ascii_case("content-length") {
             if content_length.is_some() {
-                return Err(NetError::InvalidHttp(
-                    "Content-Length dupliqué".to_string(),
-                ));
+                return Err(NetError::InvalidHttp("Content-Length dupliqué".to_string()));
             }
-            content_length = Some(value.trim().parse::<usize>().map_err(|_| {
-                NetError::InvalidHttp("Content-Length invalide".to_string())
-            })?);
+            content_length = Some(
+                value
+                    .trim()
+                    .parse::<usize>()
+                    .map_err(|_| NetError::InvalidHttp("Content-Length invalide".to_string()))?,
+            );
         } else if name.eq_ignore_ascii_case("content-type") {
             is_json = value
                 .split(';')
@@ -1168,8 +1166,8 @@ fn parse_http_response(raw: &[u8]) -> Result<StateResponse, NetError> {
         }
     }
 
-    let expected = content_length
-        .ok_or_else(|| NetError::InvalidHttp("Content-Length absent".to_string()))?;
+    let expected =
+        content_length.ok_or_else(|| NetError::InvalidHttp("Content-Length absent".to_string()))?;
     if expected != body.len() {
         return Err(NetError::InvalidHttp(format!(
             "Content-Length {expected} pour {} octets",
@@ -1756,9 +1754,7 @@ struct PollingTarget {
     port: u16,
 }
 
-fn poll_targets(
-    targets: Vec<PollingTarget>,
-) -> Vec<(String, Result<StateResponse, NetError>)> {
+fn poll_targets(targets: Vec<PollingTarget>) -> Vec<(String, Result<StateResponse, NetError>)> {
     let mut results = Vec::with_capacity(targets.len());
     for chunk in targets.chunks(MAX_CONCURRENT_POLLS) {
         let mut chunk_results = thread::scope(|scope| {
@@ -1767,9 +1763,8 @@ fn poll_targets(
                 .map(|target| {
                     let target = target.clone();
                     let instance_id = target.instance_id.clone();
-                    let handle = scope.spawn(move || {
-                        fetch_state(target.addr, target.port, HTTP_TIMEOUT)
-                    });
+                    let handle =
+                        scope.spawn(move || fetch_state(target.addr, target.port, HTTP_TIMEOUT));
                     (instance_id, handle)
                 })
                 .collect();
@@ -1799,10 +1794,12 @@ fn poll_backoff(instance_id: &str, missed: u32, base: Duration) -> Duration {
         .min(MAX_POLL_BACKOFF.as_millis() as u64);
 
     // Gigue stable par instance : les pairs ne réessaient pas tous ensemble.
-    let hash = instance_id.as_bytes().iter().fold(
-        0xcbf29ce484222325u64,
-        |value, byte| (value ^ u64::from(*byte)).wrapping_mul(0x100000001b3),
-    );
+    let hash = instance_id
+        .as_bytes()
+        .iter()
+        .fold(0xcbf29ce484222325u64, |value, byte| {
+            (value ^ u64::from(*byte)).wrapping_mul(0x100000001b3)
+        });
     let jitter_ms = hash % (MAX_POLL_JITTER_MS + 1);
     Duration::from_millis(delay_ms.saturating_add(jitter_ms))
 }
@@ -2249,10 +2246,7 @@ mod tests {
         let goodbye = parse_packet(&build_announcement(&service, 0)).unwrap();
         let ptr_goodbye = goodbye
             .iter()
-            .find_map(|record| match record {
-                Record::Ptr { .. } => Some(record),
-                _ => None,
-            })
+            .find(|record| matches!(record, Record::Ptr { .. }))
             .unwrap();
         let update = cache.apply_records(std::slice::from_ref(ptr_goodbye), started);
         assert!(update.discovered.is_empty());
@@ -2305,18 +2299,14 @@ mod tests {
         );
         assert!(String::from_utf8_lossy(&response).starts_with("HTTP/1.0 405"));
 
-        let response = raw_http(
-            server.port(),
-            b"GET /state HTTP/1.0\r\nBroken\r\n\r\n",
-        );
+        let response = raw_http(server.port(), b"GET /state HTTP/1.0\r\nBroken\r\n\r\n");
         assert!(String::from_utf8_lossy(&response).starts_with("HTTP/1.0 400"));
     }
 
     #[test]
     fn http_client_rejects_bad_status_and_content_length() {
-        let (port, handle) = serve_once(
-            b"HTTP/1.0 500 Internal Server Error\r\nContent-Length: 0\r\n\r\n",
-        );
+        let (port, handle) =
+            serve_once(b"HTTP/1.0 500 Internal Server Error\r\nContent-Length: 0\r\n\r\n");
         assert!(fetch_state(Ipv4Addr::LOCALHOST, port, Duration::from_secs(2)).is_err());
         handle.join().unwrap();
 
@@ -2331,25 +2321,15 @@ mod tests {
     fn config_rejects_invalid_identity_and_unknown_fields() {
         let dir = temp_dir("invalid-config");
         std::fs::create_dir_all(&dir).unwrap();
-        std::fs::write(
-            config_path(&dir),
-            r#"{"instance_id":"self","pseudo":""}"#,
-        )
-        .unwrap();
-        assert!(matches!(
-            load_config(&dir),
-            Err(NetError::InvalidConfig(_))
-        ));
+        std::fs::write(config_path(&dir), r#"{"instance_id":"self","pseudo":""}"#).unwrap();
+        assert!(matches!(load_config(&dir), Err(NetError::InvalidConfig(_))));
 
         std::fs::write(
             config_path(&dir),
             r#"{"instance_id":"self","pseudo":"Moi","admin":true}"#,
         )
         .unwrap();
-        assert!(matches!(
-            load_config(&dir),
-            Err(NetError::InvalidJson(_))
-        ));
+        assert!(matches!(load_config(&dir), Err(NetError::InvalidJson(_))));
         std::fs::remove_dir_all(&dir).ok();
     }
 
@@ -2386,5 +2366,4 @@ mod tests {
         assert_eq!(results.len(), 2);
         assert!(results.iter().all(|(_, result)| result.is_ok()));
     }
-
 }
