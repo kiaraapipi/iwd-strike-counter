@@ -9,17 +9,27 @@ mod core;
 mod fonts;
 #[allow(dead_code)] // Socle d'inventaire V2 isolé en attendant le lot 5.
 mod inventory;
+#[allow(dead_code)] // Composants Inventaire V2 isolés en attendant le lot 5.
+mod inventory_view;
 mod keystore;
 mod message;
-#[allow(dead_code)] // Classement et fréquence du panneau réservés à la future IHM V2.
+#[allow(dead_code)] // Runtime V2 isolé ; aucun faux état V2 n'est créé depuis la V1.
 mod net;
+#[allow(dead_code)] // Géométrie et transitions partagées par les panneaux V2.
+mod panel;
 #[allow(dead_code)] // Historique du taux V2 isolé en attendant le lot 5.
 mod rate;
+#[allow(dead_code)] // Classement natif V2 isolé en attendant le lot 5.
+mod ranking_view;
 mod rendering;
 #[allow(dead_code)] // Repository V2 isolé ; son câblage au saver reste au lot 5.
 mod repository;
 mod saver;
 mod storage;
+#[allow(dead_code)] // Coordination des vues V2 en attendant le câblage du lot 5.
+mod v2_ui;
+#[allow(dead_code)] // Contrôles et total adaptatif V2 en attendant le lot 5.
+mod widget_view;
 
 use app::{
     default_window_level, with_shadow_margins, ClickerApp, COMPACT_SIZE, NORMAL_SIZE,
@@ -29,7 +39,6 @@ use capture::spawn_capture;
 use core::SharedState;
 use eframe::egui::Vec2;
 use keystore::SystemKeyStore;
-use net::NetworkHandle;
 use rendering::{GlassRenderer, GraphicsErrorApp};
 use saver::spawn_saver;
 use std::{
@@ -281,12 +290,10 @@ fn run() -> Result<(), Box<dyn Error>> {
     }
 
     let allow_total_edit = config.allow_total_edit && total_edit_compiled();
-    let network_data_dir = config.data_dir.clone();
     let storage = Storage::new(config.data_dir, SystemKeyStore);
     let loaded = storage.load_or_create()?;
     let startup_warning = loaded.warning;
     let shared = Arc::new(Mutex::new(SharedState::new(loaded.snapshot)));
-    let network_slot: Arc<Mutex<Option<NetworkHandle>>> = Arc::new(Mutex::new(None));
     let (event_tx, event_rx) = channel();
     let (command_tx, command_rx) = channel();
     let save_interval = config.save_interval;
@@ -315,7 +322,6 @@ fn run() -> Result<(), Box<dyn Error>> {
         ..Default::default()
     };
 
-    let network_slot_app = Arc::clone(&network_slot);
     let run_result = eframe::run_native(
         "iWD Strike Counter",
         native_options,
@@ -353,19 +359,9 @@ fn run() -> Result<(), Box<dyn Error>> {
                 }
             };
 
-            // Le rendu et les badges sont valides : le réseau et les threads V1 peuvent démarrer.
-            // Une indisponibilité LAN dégrade cette V2 en mode local sans bloquer la V1.
-            match NetworkHandle::spawn(&network_data_dir, Arc::clone(&shared)) {
-                Ok(handle) => {
-                    *network_slot_app
-                        .lock()
-                        .unwrap_or_else(|poisoned| poisoned.into_inner()) = Some(handle);
-                }
-                Err(error) => {
-                    eprintln!("iWD Strike Counter : réseau LAN désactivé : {error}");
-                }
-            }
-
+            // Lots 3 et 4 : les modules V2 sont compilés et testés isolément.
+            // Aucun runtime réseau n'est démarré depuis le compteur V1 ; le
+            // câblage domaine/repository/réseau/IHM est explicitement au lot 5.
             let saver = spawn_saver(
                 storage,
                 Arc::clone(&shared),
@@ -399,15 +395,6 @@ fn run() -> Result<(), Box<dyn Error>> {
         }),
     );
 
-    // eframe est terminé : on reprend le handle pour garantir goodbye + jointure
-    // des threads, y compris lorsque run_native renvoie une erreur.
-    let network = network_slot
-        .lock()
-        .unwrap_or_else(|poisoned| poisoned.into_inner())
-        .take();
-    if let Some(mut handle) = network {
-        handle.shutdown();
-    }
     run_result?;
     Ok(())
 }

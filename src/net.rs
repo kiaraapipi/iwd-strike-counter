@@ -1,13 +1,15 @@
 //! Mise en réseau local (V2) : découverte mDNS/DNS-SD, état HTTP, présence et classement.
 //!
-//! Le runtime est câblé au cycle de vie dans `main.rs`, sans modification de l'IHM :
-//! la V1 est encore en cours de développement et ce module évite tout conflit sur l'UI.
+//! Lots 3 et 4 : le runtime V2 et les composants natifs restent isolés en attendant
+//! le câblage vivant du lot 5. L'ancien runtime de protocole 1 est désactivé dans `main.rs`
+//! afin de ne jamais annoncer de faux champs V2 depuis le compteur V1.
 //! Aucune nouvelle dépendance : std, serde, serde_json et rand sont déjà présents,
 //! donc Cargo.toml et Cargo.lock restent inchangés.
 
 use rand::Rng;
 use serde::{Deserialize, Serialize};
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
+use std::fs::OpenOptions;
 use std::io::{Read, Write};
 use std::net::{Ipv4Addr, SocketAddr, SocketAddrV4, TcpListener, TcpStream, UdpSocket};
 use std::path::{Path, PathBuf};
@@ -16,14 +18,14 @@ use std::sync::{Arc, Mutex, MutexGuard};
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
-use crate::core::SharedState;
+use crate::core::v2::DomainState;
 
 pub const SERVICE_TYPE: &str = "_iwd-strike._tcp.local.";
-pub const PROTOCOL_VERSION: u16 = 1;
+pub const PROTOCOL_VERSION: u16 = 2;
 pub const MDNS_PORT: u16 = 5353;
 pub const MDNS_GROUP: Ipv4Addr = Ipv4Addr::new(224, 0, 0, 251);
-pub const POLL_INTERVAL_PANEL_CLOSED: Duration = Duration::from_secs(1);
-pub const POLL_INTERVAL_PANEL_OPEN: Duration = Duration::from_millis(500);
+pub const POLL_INTERVAL_PANEL_CLOSED: Duration = Duration::from_secs(5);
+pub const POLL_INTERVAL_PANEL_OPEN: Duration = Duration::from_secs(1);
 pub const MAX_MISSED_POLLS: u32 = 3;
 pub const HTTP_TIMEOUT: Duration = Duration::from_millis(800);
 pub const CONFIG_FILE_NAME: &str = "network.json";
@@ -34,13 +36,12 @@ const MULTICAST_QUERY_INTERVAL: Duration = Duration::from_secs(5);
 const FALLBACK_QUERY_INTERVAL: Duration = Duration::from_secs(1);
 const MAX_DISCOVERY_RECORDS: usize = 256;
 const MAX_CONCURRENT_POLLS: usize = 8;
-const MAX_POLL_BACKOFF: Duration = Duration::from_secs(5);
-const MAX_POLL_JITTER_MS: u64 = 250;
 const MAX_HTTP_REQUEST_BYTES: usize = 2_048;
 const MAX_HTTP_RESPONSE_BYTES: usize = 64 * 1_024;
 const MAX_STATE_BODY_BYTES: usize = 4_096;
 const MAX_CONFIG_BYTES: u64 = 4_096;
-const MAX_INSTANCE_ID_BYTES: usize = 64;
+// `instance_id` et `iwd-{instance_id}` doivent tenir dans des labels DNS de 63 octets.
+const MAX_INSTANCE_ID_BYTES: usize = 59;
 const MAX_PSEUDO_BYTES: usize = 64;
 
 const DNS_TYPE_A: u16 = 1;
@@ -97,13 +98,6 @@ fn identity_problem(instance_id: &str, pseudo: &str) -> Option<String> {
 fn validate_local_identity(instance_id: &str, pseudo: &str) -> Result<(), NetError> {
     match identity_problem(instance_id, pseudo) {
         Some(problem) => Err(NetError::InvalidConfig(problem)),
-        None => Ok(()),
-    }
-}
-
-fn validate_remote_identity(instance_id: &str, pseudo: &str) -> Result<(), NetError> {
-    match identity_problem(instance_id, pseudo) {
-        Some(problem) => Err(NetError::InvalidHttp(problem)),
         None => Ok(()),
     }
 }
@@ -857,32 +851,162 @@ impl DiscoverySocket {
 }
 
 // ---------------------------------------------------------------------------
-// État HTTP : chaque instance sert GET /state, les pairs interrogent en unicast
+// État HTTP V2 : chaque instance sert GET /state, les pairs interrogent en unicast
 // ---------------------------------------------------------------------------
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
 pub struct StateResponse {
+    pub protocol_version: u16,
     pub instance_id: String,
     pub pseudo: String,
-    pub protocol_version: u16,
+    pub generation: u64,
+    pub epoch: String,
+    pub revision: u64,
     pub clicks: u64,
+    pub clicks_per_hour: u64,
 }
 
-#[derive(Debug, Clone)]
+/// Instantané local explicitement fourni par le domaine V2. Aucune valeur V1
+/// n'est convertie en métadonnées V2 : le câblage vivant reste au lot 5.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LocalState {
+    pub generation: u64,
+    pub epoch: String,
+    pub revision: u64,
+    pub clicks: u64,
+    pub clicks_per_hour: u64,
+}
+
+impl LocalState {
+    pub fn new(
+        generation: u64,
+        epoch: String,
+        revision: u64,
+        clicks: u64,
+        clicks_per_hour: u64,
+    ) -> Self {
+        Self {
+            generation,
+            epoch,
+            revision,
+            clicks,
+            clicks_per_hour,
+        }
+    }
+
+    pub fn from_domain(state: &DomainState) -> Result<Self, NetError> {
+        let metadata = state.metadata();
+        let counters = state.counters();
+        let clicks_per_hour = state
+            .rate()
+            .try_clicks_per_hour_u64()
+            .map_err(|error| {
+                NetError::InvalidConfig(format!("taux V2 non transportable : {error}"))
+            })?;
+        Ok(Self {
+            generation: metadata.generation,
+            epoch: format!("{:032x}", metadata.epoch),
+            revision: metadata.revision,
+            clicks: counters.virtual_clicks,
+            clicks_per_hour,
+        })
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct LocalIdentity {
     pub instance_id: String,
     pub pseudo: String,
 }
 
-fn validate_state_response(response: &StateResponse) -> Result<(), NetError> {
+impl StateResponse {
+    pub fn from_local(
+        identity: &LocalIdentity,
+        state: &LocalState,
+    ) -> Result<Self, NetError> {
+        let response = Self {
+            protocol_version: PROTOCOL_VERSION,
+            instance_id: identity.instance_id.clone(),
+            pseudo: identity.pseudo.clone(),
+            generation: state.generation,
+            epoch: state.epoch.clone(),
+            revision: state.revision,
+            clicks: state.clicks,
+            clicks_per_hour: state.clicks_per_hour,
+        };
+        validate_local_response(&response)?;
+        Ok(response)
+    }
+}
+
+fn epoch_problem(epoch: &str) -> Option<String> {
+    if epoch.len() != 32
+        || !epoch
+            .bytes()
+            .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte))
+    {
+        return Some("epoch doit contenir 32 chiffres hexadécimaux minuscules".to_string());
+    }
+    if epoch.bytes().all(|byte| byte == b'0') {
+        return Some("epoch ne peut pas être nul".to_string());
+    }
+    None
+}
+
+fn state_problem(response: &StateResponse) -> Option<String> {
     if response.protocol_version != PROTOCOL_VERSION {
-        return Err(NetError::InvalidHttp(format!(
+        return Some(format!(
             "version protocole {} au lieu de {}",
             response.protocol_version, PROTOCOL_VERSION
-        )));
+        ));
     }
-    validate_remote_identity(&response.instance_id, &response.pseudo)
+    if let Some(problem) = identity_problem(&response.instance_id, &response.pseudo) {
+        return Some(problem);
+    }
+    epoch_problem(&response.epoch)
+}
+
+fn validate_state_response(response: &StateResponse) -> Result<(), NetError> {
+    match state_problem(response) {
+        Some(problem) => Err(NetError::InvalidHttp(problem)),
+        None => Ok(()),
+    }
+}
+
+fn validate_local_response(response: &StateResponse) -> Result<(), NetError> {
+    match state_problem(response) {
+        Some(problem) => Err(NetError::InvalidConfig(problem)),
+        None => Ok(()),
+    }
+}
+
+#[derive(Debug, Deserialize)]
+struct VersionProbe {
+    protocol_version: u16,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum StateReply {
+    Compatible(StateResponse),
+    Incompatible { protocol_version: u16 },
+}
+
+/// Décode d'abord la version, puis seulement la charge V2 stricte. Un futur
+/// build peut donc être diagnostiqué sans prétendre comprendre son schéma.
+pub fn decode_state_body(body: &[u8]) -> Result<StateReply, NetError> {
+    if body.len() > MAX_STATE_BODY_BYTES {
+        return Err(NetError::InvalidHttp("corps JSON trop grand".to_string()));
+    }
+    let probe: VersionProbe = serde_json::from_slice(body)?;
+    if probe.protocol_version != PROTOCOL_VERSION {
+        return Ok(StateReply::Incompatible {
+            protocol_version: probe.protocol_version,
+        });
+    }
+    let response: StateResponse = serde_json::from_slice(body)?;
+    validate_state_response(&response)?;
+    Ok(StateReply::Compatible(response))
 }
 
 fn find_bytes(haystack: &[u8], needle: &[u8]) -> Option<usize> {
@@ -1004,10 +1128,10 @@ pub struct StateServer {
 }
 
 impl StateServer {
-    /// Sert l'état courant sur un port éphémère annoncé dans l'enregistrement SRV.
+    /// Sert un instantané V2 explicite sur un port éphémère annoncé dans SRV.
     pub fn spawn(
-        shared: Arc<Mutex<SharedState>>,
         identity: Arc<Mutex<LocalIdentity>>,
+        local: Arc<Mutex<LocalState>>,
     ) -> std::io::Result<Self> {
         let listener = TcpListener::bind((Ipv4Addr::UNSPECIFIED, 0))?;
         let port = listener.local_addr()?.port();
@@ -1026,31 +1150,36 @@ impl StateServer {
                         read_request_head(&mut stream).and_then(|head| parse_http_request(&head));
                     match request {
                         Ok(HttpRequest::State) => {
-                            let (clicks, id) = {
-                                let state = lock_unpoison(&shared);
-                                let id = lock_unpoison(&identity);
-                                (state.counter.total(), id.clone())
+                            let response = {
+                                let identity = lock_unpoison(&identity).clone();
+                                let local = lock_unpoison(&local).clone();
+                                StateResponse::from_local(&identity, &local)
                             };
-                            match serde_json::to_string(&StateResponse {
-                                instance_id: id.instance_id,
-                                pseudo: id.pseudo,
-                                protocol_version: PROTOCOL_VERSION,
-                                clicks,
-                            }) {
-                                Ok(body) => {
-                                    let _ = write_http_response(
-                                        &mut stream,
-                                        "200 OK",
-                                        "application/json",
-                                        &body,
-                                    );
-                                }
+                            match response {
+                                Ok(response) => match serde_json::to_string(&response) {
+                                    Ok(body) => {
+                                        let _ = write_http_response(
+                                            &mut stream,
+                                            "200 OK",
+                                            "application/json",
+                                            &body,
+                                        );
+                                    }
+                                    Err(_) => {
+                                        let _ = write_http_response(
+                                            &mut stream,
+                                            "500 Internal Server Error",
+                                            "text/plain; charset=utf-8",
+                                            "serialization error",
+                                        );
+                                    }
+                                },
                                 Err(_) => {
                                     let _ = write_http_response(
                                         &mut stream,
                                         "500 Internal Server Error",
                                         "text/plain; charset=utf-8",
-                                        "serialization error",
+                                        "invalid local state",
                                     );
                                 }
                             }
@@ -1108,7 +1237,7 @@ impl Drop for StateServer {
     }
 }
 
-fn parse_http_response(raw: &[u8]) -> Result<StateResponse, NetError> {
+fn parse_http_response(raw: &[u8]) -> Result<StateReply, NetError> {
     if raw.len() > MAX_HTTP_RESPONSE_BYTES {
         return Err(NetError::InvalidHttp(
             "réponse HTTP trop grande".to_string(),
@@ -1119,9 +1248,6 @@ fn parse_http_response(raw: &[u8]) -> Result<StateResponse, NetError> {
     let head = std::str::from_utf8(&raw[..head_end])
         .map_err(|_| NetError::InvalidHttp("en-tête non UTF-8".to_string()))?;
     let body = &raw[head_end + 4..];
-    if body.len() > MAX_STATE_BODY_BYTES {
-        return Err(NetError::InvalidHttp("corps JSON trop grand".to_string()));
-    }
 
     let mut lines = head.split("\r\n");
     let status = lines
@@ -1180,9 +1306,7 @@ fn parse_http_response(raw: &[u8]) -> Result<StateResponse, NetError> {
         ));
     }
 
-    let response: StateResponse = serde_json::from_slice(body)?;
-    validate_state_response(&response)?;
-    Ok(response)
+    decode_state_body(body)
 }
 
 /// Interroge le endpoint /state d'un pair en unicast.
@@ -1190,7 +1314,7 @@ pub fn fetch_state(
     addr: Ipv4Addr,
     port: u16,
     timeout: Duration,
-) -> Result<StateResponse, NetError> {
+) -> Result<StateReply, NetError> {
     let address = SocketAddr::V4(SocketAddrV4::new(addr, port));
     let mut stream = TcpStream::connect_timeout(&address, timeout)?;
     stream.set_read_timeout(Some(timeout))?;
@@ -1209,19 +1333,90 @@ pub fn fetch_state(
 }
 
 // ---------------------------------------------------------------------------
-// Registre des pairs : présence et classement
+// Registre des pairs : attente, compatibilité, ordre des états et présence
 // ---------------------------------------------------------------------------
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PeerStatus {
+    Pending,
+    Compatible,
+    Incompatible,
+}
 
 #[derive(Debug, Clone)]
 pub struct Peer {
     pub info: ServiceInfo,
-    pub clicks: u64,
+    pub status: PeerStatus,
+    pub state: Option<StateResponse>,
     pub missed_polls: u32,
+    pub observed_version: u16,
 }
 
-#[derive(Debug, Default)]
-pub struct PeerRegistry {
-    peers: HashMap<String, Peer>, // clé : instance_id
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum StateOrdering {
+    Initial,
+    Newer,
+    IdentityUpdated,
+    Identical,
+    Reset,
+    Stale,
+    Disordered,
+}
+
+fn is_pseudo_only_update(current: &StateResponse, candidate: &StateResponse) -> bool {
+    current.instance_id == candidate.instance_id
+        && current.protocol_version == candidate.protocol_version
+        && current.generation == candidate.generation
+        && current.epoch == candidate.epoch
+        && current.revision == candidate.revision
+        && current.clicks == candidate.clicks
+        && current.clicks_per_hour == candidate.clicks_per_hour
+        && current.pseudo != candidate.pseudo
+}
+
+fn compare_states(current: Option<&StateResponse>, candidate: &StateResponse) -> StateOrdering {
+    let Some(current) = current else {
+        return StateOrdering::Initial;
+    };
+    if candidate.epoch == current.epoch {
+        if candidate.generation != current.generation {
+            return StateOrdering::Disordered;
+        }
+        return match candidate.revision.cmp(&current.revision) {
+            std::cmp::Ordering::Less => StateOrdering::Stale,
+            std::cmp::Ordering::Greater => StateOrdering::Newer,
+            std::cmp::Ordering::Equal if candidate == current => StateOrdering::Identical,
+            // Le pseudo est une métadonnée d'identité réseau : sa commande validée
+            // ne mute pas le domaine et ne consomme donc pas sa révision.
+            std::cmp::Ordering::Equal if is_pseudo_only_update(current, candidate) => {
+                StateOrdering::IdentityUpdated
+            }
+            std::cmp::Ordering::Equal => StateOrdering::Disordered,
+        };
+    }
+
+    match candidate.generation.cmp(&current.generation) {
+        std::cmp::Ordering::Greater if candidate.revision > current.revision => {
+            StateOrdering::Reset
+        }
+        std::cmp::Ordering::Greater | std::cmp::Ordering::Equal => StateOrdering::Disordered,
+        std::cmp::Ordering::Less => StateOrdering::Stale,
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PollOutcome {
+    Accepted {
+        arrived: bool,
+        reconnected: bool,
+        reset: bool,
+    },
+    Stale,
+    Disordered,
+    Incompatible {
+        protocol_version: u16,
+    },
+    Failed,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -1229,46 +1424,143 @@ pub struct RankedPeer {
     pub instance_id: String,
     pub pseudo: String,
     pub clicks: u64,
+    pub clicks_per_hour: u64,
     pub rank: usize,
     pub is_self: bool,
 }
 
+impl RankedPeer {
+    pub fn local(state: &StateResponse) -> Self {
+        Self {
+            instance_id: state.instance_id.clone(),
+            pseudo: state.pseudo.clone(),
+            clicks: state.clicks,
+            clicks_per_hour: state.clicks_per_hour,
+            rank: 1,
+            is_self: true,
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct IncompatiblePeer {
+    pub instance_id: String,
+    pub pseudo: String,
+    pub protocol_version: u16,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RegistrySnapshot {
+    pub rows: Vec<RankedPeer>,
+    pub pending: usize,
+    pub incompatible: Vec<IncompatiblePeer>,
+}
+
+#[derive(Debug, Default)]
+pub struct PeerRegistry {
+    peers: HashMap<String, Peer>, // clé : instance_id
+    retired: BTreeMap<String, StateResponse>,
+    duplicate_discoveries: u64,
+}
+
 impl PeerRegistry {
-    #[allow(clippy::new_without_default)]
     pub fn new() -> Self {
         Self::default()
     }
 
-    /// Intègre une découverte mDNS. Le goodbye retire le pair immédiatement ;
-    /// les versions de protocole différentes sont ignorées.
-    pub fn apply_discovery(&mut self, update: DiscoveryUpdate, self_id: &str) {
+    fn retire(&mut self, instance_id: String, state: StateResponse) {
+        if let Some(previous) = self.retired.get_mut(&instance_id) {
+            *previous = state;
+            return;
+        }
+        if self.retired.len() >= MAX_DISCOVERY_RECORDS {
+            if let Some(oldest) = self.retired.keys().next().cloned() {
+                self.retired.remove(&oldest);
+            }
+        }
+        self.retired.insert(instance_id, state);
+    }
+
+    fn remove_peer(&mut self, instance_id: &str) -> bool {
+        let Some(peer) = self.peers.remove(instance_id) else {
+            return false;
+        };
+        if let Some(state) = peer.state {
+            self.retire(instance_id.to_string(), state);
+        }
+        true
+    }
+
+    /// Intègre la découverte mDNS. Les pairs incompatibles restent visibles
+    /// pour le diagnostic, mais jamais dans le classement ni les cibles V2.
+    pub fn apply_discovery(&mut self, update: DiscoveryUpdate, self_id: &str) -> Vec<String> {
         for info in update.discovered {
-            if info.instance_id == self_id || info.protocol_version != PROTOCOL_VERSION {
+            if info.instance_id == self_id {
                 continue;
             }
-            self.peers
-                .entry(info.instance_id.clone())
-                .and_modify(|peer| {
-                    // Seule une réponse HTTP valide réinitialise les échecs.
-                    // Une annonce périodique ne doit pas masquer un pair muet.
-                    peer.info = info.clone();
-                })
-                .or_insert(Peer {
-                    info,
-                    clicks: 0,
-                    missed_polls: 0,
-                });
+            let duplicate = self.peers.get(&info.instance_id).is_some_and(|peer| {
+                peer.info.instance_name != info.instance_name
+            });
+            if duplicate {
+                self.duplicate_discoveries = self.duplicate_discoveries.saturating_add(1);
+                continue;
+            }
+
+            if let Some(peer) = self.peers.get_mut(&info.instance_id) {
+                let was_incompatible = peer.status == PeerStatus::Incompatible;
+                peer.info = info.clone();
+                if info.protocol_version != PROTOCOL_VERSION {
+                    peer.status = PeerStatus::Incompatible;
+                    peer.observed_version = info.protocol_version;
+                    peer.missed_polls = 0;
+                } else if was_incompatible {
+                    peer.status = PeerStatus::Pending;
+                    peer.missed_polls = 0;
+                }
+            } else {
+                let state = self.retired.get(&info.instance_id).cloned();
+                let status = if info.protocol_version == PROTOCOL_VERSION {
+                    PeerStatus::Pending
+                } else {
+                    PeerStatus::Incompatible
+                };
+                self.peers.insert(
+                    info.instance_id.clone(),
+                    Peer {
+                        observed_version: info.protocol_version,
+                        info,
+                        status,
+                        state,
+                        missed_polls: 0,
+                    },
+                );
+            }
         }
-        for instance_name in update.removed {
-            self.peers
-                .retain(|_, peer| peer.info.instance_name != instance_name);
+
+        let removed_ids: Vec<String> = self
+            .peers
+            .iter()
+            .filter(|(_, peer)| update.removed.contains(&peer.info.instance_name))
+            .map(|(instance_id, _)| instance_id.clone())
+            .collect();
+        let mut removed = Vec::with_capacity(removed_ids.len());
+        for instance_id in removed_ids {
+            if self.remove_peer(&instance_id) {
+                removed.push(instance_id);
+            }
         }
+        removed
     }
 
     /// Photographie les cibles sans garder le verrou pendant les entrées/sorties réseau.
     pub fn polling_targets(&self) -> Vec<(String, Ipv4Addr, u16)> {
-        self.peers
+        let mut targets: Vec<_> = self
+            .peers
             .values()
+            .filter(|peer| {
+                matches!(peer.status, PeerStatus::Pending | PeerStatus::Compatible)
+                    && peer.info.protocol_version == PROTOCOL_VERSION
+            })
             .map(|peer| {
                 (
                     peer.info.instance_id.clone(),
@@ -1276,42 +1568,107 @@ impl PeerRegistry {
                     peer.info.port,
                 )
             })
-            .collect()
+            .collect();
+        targets.sort_by(|first, second| first.0.cmp(&second.0));
+        targets
     }
 
-    /// Un poll réussi met à jour les clics et le pseudo ; un échec ou une identité
-    /// incohérente compte pour la détection de crash (voir evict_unreachable).
-    pub fn record_poll(&mut self, instance_id: &str, result: Result<StateResponse, NetError>) {
+    /// Applique une réponse sans jamais laisser une ancienne révision écraser
+    /// un état plus récent. Une réponse périmée prouve la présence mais ne fait
+    /// pas avancer l'état et ne compte pas comme une panne réseau.
+    pub fn record_poll(
+        &mut self,
+        instance_id: &str,
+        result: Result<StateReply, NetError>,
+    ) -> PollOutcome {
+        let Some(peer) = self.peers.get_mut(instance_id) else {
+            return PollOutcome::Failed;
+        };
         match result {
-            Ok(state)
-                if state.instance_id == instance_id
-                    && state.protocol_version == PROTOCOL_VERSION =>
-            {
-                if let Some(peer) = self.peers.get_mut(instance_id) {
-                    peer.clicks = state.clicks;
-                    peer.info.pseudo = state.pseudo;
-                    peer.missed_polls = 0;
-                }
+            Err(_) => {
+                peer.missed_polls = peer.missed_polls.saturating_add(1);
+                PollOutcome::Failed
             }
-            Ok(_) | Err(_) => {
-                if let Some(peer) = self.peers.get_mut(instance_id) {
-                    peer.missed_polls += 1;
+            Ok(StateReply::Incompatible { protocol_version }) => {
+                peer.status = PeerStatus::Incompatible;
+                peer.observed_version = protocol_version;
+                peer.missed_polls = 0;
+                PollOutcome::Incompatible { protocol_version }
+            }
+            Ok(StateReply::Compatible(state)) => {
+                if state.instance_id != instance_id || state.protocol_version != PROTOCOL_VERSION {
+                    peer.missed_polls = peer.missed_polls.saturating_add(1);
+                    return PollOutcome::Failed;
+                }
+                let ordering = compare_states(peer.state.as_ref(), &state);
+                match ordering {
+                    StateOrdering::Stale => {
+                        peer.missed_polls = 0;
+                        PollOutcome::Stale
+                    }
+                    StateOrdering::Disordered => {
+                        peer.missed_polls = 0;
+                        PollOutcome::Disordered
+                    }
+                    StateOrdering::Initial
+                    | StateOrdering::Newer
+                    | StateOrdering::IdentityUpdated
+                    | StateOrdering::Identical
+                    | StateOrdering::Reset => {
+                        let arrived = peer.status != PeerStatus::Compatible;
+                        let reconnected = arrived && peer.state.is_some();
+                        let reset = ordering == StateOrdering::Reset;
+                        peer.info.pseudo = state.pseudo.clone();
+                        peer.info.protocol_version = PROTOCOL_VERSION;
+                        peer.observed_version = PROTOCOL_VERSION;
+                        peer.state = Some(state);
+                        peer.status = PeerStatus::Compatible;
+                        peer.missed_polls = 0;
+                        self.retired.remove(instance_id);
+                        PollOutcome::Accepted {
+                            arrived,
+                            reconnected,
+                            reset,
+                        }
+                    }
                 }
             }
         }
     }
 
-    fn missed_polls(&self, instance_id: &str) -> u32 {
+    pub fn missed_polls(&self, instance_id: &str) -> u32 {
         self.peers
             .get(instance_id)
             .map_or(0, |peer| peer.missed_polls)
     }
 
-    /// Retire les pairs injoignables après MAX_MISSED_POLLS échecs (crash ou
-    /// arrêt forcé, sans goodbye packet).
-    pub fn evict_unreachable(&mut self) {
-        self.peers
-            .retain(|_, peer| peer.missed_polls < MAX_MISSED_POLLS);
+    pub fn peer(&self, instance_id: &str) -> Option<&Peer> {
+        self.peers.get(instance_id)
+    }
+
+    pub fn duplicate_discoveries(&self) -> u64 {
+        self.duplicate_discoveries
+    }
+
+    /// Retire les pairs injoignables après trois échecs. Les métadonnées sont
+    /// conservées sous forme de tombstone bornée pour filtrer une reconnexion.
+    pub fn evict_unreachable(&mut self) -> Vec<String> {
+        let expired: Vec<String> = self
+            .peers
+            .iter()
+            .filter(|(_, peer)| {
+                peer.status != PeerStatus::Incompatible
+                    && peer.missed_polls >= MAX_MISSED_POLLS
+            })
+            .map(|(instance_id, _)| instance_id.clone())
+            .collect();
+        let mut removed = Vec::with_capacity(expired.len());
+        for instance_id in expired {
+            if self.remove_peer(&instance_id) {
+                removed.push(instance_id);
+            }
+        }
+        removed
     }
 
     pub fn len(&self) -> usize {
@@ -1322,40 +1679,76 @@ impl PeerRegistry {
         self.peers.is_empty()
     }
 
-    /// Classement décroissant par clics, départage stable par instance_id pour
-    /// éviter toute oscillation à clics égaux. Inclut le joueur local.
-    pub fn ranking(&self, self_id: &str, self_pseudo: &str, self_clicks: u64) -> Vec<RankedPeer> {
-        let mut rows: Vec<(String, String, u64, bool)> = self
+    /// Classement décroissant par total virtuel, départage stable par
+    /// instance_id. Seuls les pairs ayant fourni un premier état V2 valide entrent.
+    pub fn snapshot(&self, self_state: &StateResponse) -> Result<RegistrySnapshot, NetError> {
+        validate_state_response(self_state)?;
+        let mut rows: Vec<(String, String, u64, u64, bool)> = self
             .peers
             .values()
-            .map(|peer| {
-                (
-                    peer.info.instance_id.clone(),
-                    peer.info.pseudo.clone(),
-                    peer.clicks,
-                    false,
-                )
+            .filter(|peer| peer.status == PeerStatus::Compatible)
+            .filter_map(|peer| {
+                peer.state.as_ref().map(|state| {
+                    (
+                        state.instance_id.clone(),
+                        state.pseudo.clone(),
+                        state.clicks,
+                        state.clicks_per_hour,
+                        false,
+                    )
+                })
             })
             .collect();
         rows.push((
-            self_id.to_string(),
-            self_pseudo.to_string(),
-            self_clicks,
+            self_state.instance_id.clone(),
+            self_state.pseudo.clone(),
+            self_state.clicks,
+            self_state.clicks_per_hour,
             true,
         ));
-        rows.sort_by(|a, b| b.2.cmp(&a.2).then_with(|| a.0.cmp(&b.0)));
-        rows.into_iter()
+        rows.sort_by(|first, second| {
+            second
+                .2
+                .cmp(&first.2)
+                .then_with(|| first.0.cmp(&second.0))
+        });
+        let rows = rows
+            .into_iter()
             .enumerate()
             .map(
-                |(index, (instance_id, pseudo, clicks, is_self))| RankedPeer {
+                |(index, (instance_id, pseudo, clicks, clicks_per_hour, is_self))| RankedPeer {
                     instance_id,
                     pseudo,
                     clicks,
+                    clicks_per_hour,
                     rank: index + 1,
                     is_self,
                 },
             )
-            .collect()
+            .collect();
+
+        let pending = self
+            .peers
+            .values()
+            .filter(|peer| peer.status == PeerStatus::Pending)
+            .count();
+        let mut incompatible: Vec<IncompatiblePeer> = self
+            .peers
+            .values()
+            .filter(|peer| peer.status == PeerStatus::Incompatible)
+            .map(|peer| IncompatiblePeer {
+                instance_id: peer.info.instance_id.clone(),
+                pseudo: peer.info.pseudo.clone(),
+                protocol_version: peer.observed_version,
+            })
+            .collect();
+        incompatible.sort_by(|first, second| first.instance_id.cmp(&second.instance_id));
+
+        Ok(RegistrySnapshot {
+            rows,
+            pending,
+            incompatible,
+        })
     }
 }
 
@@ -1405,8 +1798,8 @@ pub fn pick_first_launch_pseudo(taken: &HashSet<String>, rng: &mut impl Rng) -> 
 pub fn generate_instance_id(rng: &mut impl Rng) -> String {
     let mut bytes = [0u8; 16];
     rng.fill_bytes(&mut bytes);
-    bytes[6] = (bytes[6] & 0x0F) | 0x40; // version 4
-    bytes[8] = (bytes[8] & 0x3F) | 0x80; // variante RFC 4122
+    bytes[6] = (bytes[6] & 0x0F) | 0x40;
+    bytes[8] = (bytes[8] & 0x3F) | 0x80;
     format!(
         "{:02x}{:02x}{:02x}{:02x}-{:02x}{:02x}-{:02x}{:02x}-{:02x}{:02x}-{:02x}{:02x}{:02x}{:02x}{:02x}{:02x}",
         bytes[0],
@@ -1455,14 +1848,58 @@ pub fn load_config(data_dir: &Path) -> Result<Option<LocalConfig>, NetError> {
     Ok(Some(config))
 }
 
-/// Écriture atomique : fichier temporaire puis renommage, comme les sauvegardes V1.
+#[cfg(unix)]
+fn sync_directory(path: &Path) -> Result<(), std::io::Error> {
+    std::fs::File::open(path)?.sync_all()
+}
+
+#[cfg(not(unix))]
+fn sync_directory(_path: &Path) -> Result<(), std::io::Error> {
+    Ok(())
+}
+
+/// Écriture atomique vérifiée : fichier temporaire privé, `sync_all`, relecture,
+/// renommage puis synchronisation du dossier sur Unix.
 pub fn save_config(data_dir: &Path, config: &LocalConfig) -> Result<(), NetError> {
+    validate_local_identity(&config.instance_id, &config.pseudo)?;
     std::fs::create_dir_all(data_dir)?;
     let raw = serde_json::to_string_pretty(config)?;
-    let temporary = config_path(data_dir).with_extension("json.tmp");
-    std::fs::write(&temporary, raw)?;
-    std::fs::rename(temporary, config_path(data_dir))?;
-    Ok(())
+    let mut rng = rand::thread_rng();
+    let suffix = generate_instance_id(&mut rng);
+    let temporary = data_dir.join(format!(
+        ".network.{}.{suffix}.json.tmp",
+        std::process::id()
+    ));
+
+    let result = (|| -> Result<(), NetError> {
+        let mut options = OpenOptions::new();
+        options.write(true).create_new(true);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::OpenOptionsExt;
+            options.mode(0o600);
+        }
+        let mut file = options.open(&temporary)?;
+        file.write_all(raw.as_bytes())?;
+        file.sync_all()?;
+        drop(file);
+
+        let verified: LocalConfig =
+            serde_json::from_str(&std::fs::read_to_string(&temporary)?)?;
+        if &verified != config {
+            return Err(NetError::InvalidConfig(
+                "vérification après écriture discordante".to_string(),
+            ));
+        }
+        std::fs::rename(&temporary, config_path(data_dir))?;
+        sync_directory(data_dir)?;
+        Ok(())
+    })();
+
+    if result.is_err() {
+        let _ = std::fs::remove_file(&temporary);
+    }
+    result
 }
 
 /// Recharge la configuration existante, ou crée et persiste immédiatement une
@@ -1480,6 +1917,29 @@ pub fn load_or_create_config(
         pseudo: pick_first_launch_pseudo(taken, rng),
     };
     save_config(data_dir, &config)?;
+    Ok(config)
+}
+
+fn persist_pseudo(
+    data_dir: &Path,
+    identity: &Arc<Mutex<LocalIdentity>>,
+    service: &Arc<Mutex<LocalService>>,
+    pseudo: &str,
+) -> Result<LocalConfig, NetError> {
+    let current = lock_unpoison(identity).clone();
+    let config = LocalConfig {
+        instance_id: current.instance_id.clone(),
+        pseudo: pseudo.to_string(),
+    };
+    validate_local_identity(&config.instance_id, &config.pseudo)?;
+    if current.pseudo == config.pseudo {
+        return Ok(config);
+    }
+
+    // Le fichier est durable avant toute modification de l'identité annoncée.
+    save_config(data_dir, &config)?;
+    lock_unpoison(identity).pseudo = config.pseudo.clone();
+    lock_unpoison(service).pseudo = config.pseudo.clone();
     Ok(config)
 }
 
@@ -1541,7 +2001,7 @@ fn listen_for_pseudos(
     Ok(taken)
 }
 
-const fn poll_interval(panel_open: bool) -> Duration {
+pub const fn poll_interval(panel_open: bool) -> Duration {
     if panel_open {
         POLL_INTERVAL_PANEL_OPEN
     } else {
@@ -1549,23 +2009,49 @@ const fn poll_interval(panel_open: bool) -> Duration {
     }
 }
 
+/// Temps d'attente restant pour conserver un rythme début-à-début, sans
+/// backoff exponentiel. Un polling déjà en retard enchaîne immédiatement.
+pub fn remaining_poll_interval(elapsed: Duration, panel_open: bool) -> Duration {
+    poll_interval(panel_open).saturating_sub(elapsed)
+}
+
+fn announce_shared(
+    socket: &DiscoverySocket,
+    service: &Arc<Mutex<LocalService>>,
+    ttl: u32,
+) -> std::io::Result<()> {
+    let service = lock_unpoison(service).clone();
+    socket.announce(&service, ttl)
+}
+
+fn announce_shared_to(
+    socket: &DiscoverySocket,
+    service: &Arc<Mutex<LocalService>>,
+    ttl: u32,
+    target: SocketAddr,
+) -> std::io::Result<()> {
+    let service = lock_unpoison(service).clone();
+    socket.announce_to(&service, ttl, target)
+}
+
 /// Possède les threads et les sockets. Sa fermeture envoie le goodbye mDNS puis
 /// arrête le serveur HTTP ; le `Drop` garantit ce nettoyage à la sortie d'eframe.
 pub struct NetworkHandle {
+    data_dir: PathBuf,
     shutdown: Arc<AtomicBool>,
     panel_open: Arc<AtomicBool>,
     discovery: Option<JoinHandle<()>>,
     polling: Option<JoinHandle<()>>,
     socket: Option<DiscoverySocket>,
-    service: LocalService,
+    service: Arc<Mutex<LocalService>>,
     server: Option<StateServer>,
     registry: Arc<Mutex<PeerRegistry>>,
     identity: Arc<Mutex<LocalIdentity>>,
-    shared: Arc<Mutex<SharedState>>,
+    local: Arc<Mutex<LocalState>>,
 }
 
 impl NetworkHandle {
-    pub fn spawn(data_dir: &Path, shared: Arc<Mutex<SharedState>>) -> Result<Self, NetError> {
+    pub fn spawn(data_dir: &Path, local: Arc<Mutex<LocalState>>) -> Result<Self, NetError> {
         let socket = DiscoverySocket::bind()?;
         let config = match load_config(data_dir)? {
             Some(config) => config,
@@ -1586,15 +2072,19 @@ impl NetworkHandle {
             instance_id: config.instance_id.clone(),
             pseudo: config.pseudo.clone(),
         }));
-        let server = StateServer::spawn(Arc::clone(&shared), Arc::clone(&identity))?;
-        let service = local_service(&config, local_ipv4(), server.port());
+        let server = StateServer::spawn(Arc::clone(&identity), Arc::clone(&local))?;
+        let service = Arc::new(Mutex::new(local_service(
+            &config,
+            local_ipv4(),
+            server.port(),
+        )));
         let registry = Arc::new(Mutex::new(PeerRegistry::new()));
         let shutdown = Arc::new(AtomicBool::new(false));
         let panel_open = Arc::new(AtomicBool::new(false));
 
         let discovery = spawn_discovery(
             socket.try_clone()?,
-            service.clone(),
+            Arc::clone(&service),
             config.instance_id.clone(),
             Arc::clone(&registry),
             Arc::clone(&shutdown),
@@ -1608,12 +2098,13 @@ impl NetworkHandle {
             Err(error) => {
                 shutdown.store(true, Ordering::Release);
                 let _ = discovery.join();
-                let _ = socket.announce(&service, 0);
+                let _ = announce_shared(&socket, &service, 0);
                 return Err(NetError::Io(error));
             }
         };
 
         Ok(Self {
+            data_dir: data_dir.to_path_buf(),
             shutdown,
             panel_open,
             discovery: Some(discovery),
@@ -1623,20 +2114,44 @@ impl NetworkHandle {
             server: Some(server),
             registry,
             identity,
-            shared,
+            local,
         })
     }
 
     /// Instantané prêt pour la future IHM, joueur local inclus.
-    pub fn ranking(&self) -> Vec<RankedPeer> {
-        let self_clicks = lock_unpoison(&self.shared).counter.total();
-        let identity = lock_unpoison(&self.identity).clone();
-        let registry = lock_unpoison(&self.registry);
-        registry.ranking(&identity.instance_id, &identity.pseudo, self_clicks)
+    pub fn registry_snapshot(&self) -> Result<RegistrySnapshot, NetError> {
+        let self_state = {
+            let identity = lock_unpoison(&self.identity).clone();
+            let local = lock_unpoison(&self.local).clone();
+            StateResponse::from_local(&identity, &local)?
+        };
+        lock_unpoison(&self.registry).snapshot(&self_state)
+    }
+
+    pub fn ranking(&self) -> Result<Vec<RankedPeer>, NetError> {
+        Ok(self.registry_snapshot()?.rows)
     }
 
     pub fn identity(&self) -> LocalIdentity {
         lock_unpoison(&self.identity).clone()
+    }
+
+    /// Persiste d'abord le pseudo, puis met à jour l'identité et envoie une
+    /// nouvelle annonce. Si l'annonce échoue, l'erreur est retournée mais le
+    /// pseudo reste persisté et les annonces périodiques prendront le relais.
+    pub fn set_pseudo(&mut self, pseudo: &str) -> Result<(), NetError> {
+        if self.identity().pseudo == pseudo {
+            return Ok(());
+        }
+        let Some(socket) = self.socket.as_ref() else {
+            return Err(NetError::InvalidConfig("runtime réseau arrêté".to_string()));
+        };
+        persist_pseudo(&self.data_dir, &self.identity, &self.service, pseudo)?;
+        announce_shared(socket, &self.service, ANNOUNCE_TTL)?;
+        if let Some(handle) = self.discovery.as_ref() {
+            handle.thread().unpark();
+        }
+        Ok(())
     }
 
     /// À appeler par la future IHM lorsque le panneau Classement change de visibilité.
@@ -1659,7 +2174,7 @@ impl NetworkHandle {
             let _ = handle.join();
         }
         if let Some(socket) = self.socket.take() {
-            if let Err(error) = socket.announce(&self.service, 0) {
+            if let Err(error) = announce_shared(&socket, &self.service, 0) {
                 eprintln!("iWD Strike Counter : goodbye mDNS impossible : {error}");
             }
         }
@@ -1675,7 +2190,7 @@ impl Drop for NetworkHandle {
 
 fn spawn_discovery(
     socket: DiscoverySocket,
-    service: LocalService,
+    service: Arc<Mutex<LocalService>>,
     self_id: String,
     registry: Arc<Mutex<PeerRegistry>>,
     shutdown: Arc<AtomicBool>,
@@ -1684,7 +2199,7 @@ fn spawn_discovery(
         .name("iwd-mdns".into())
         .spawn(move || {
             let mut cache = DiscoveryCache::default();
-            if let Err(error) = socket.announce(&service, ANNOUNCE_TTL) {
+            if let Err(error) = announce_shared(&socket, &service, ANNOUNCE_TTL) {
                 eprintln!("iWD Strike Counter : annonce mDNS impossible : {error}");
             }
             if let Err(error) = socket.query() {
@@ -1701,7 +2216,7 @@ fn spawn_discovery(
             while !shutdown.load(Ordering::Acquire) {
                 let now = Instant::now();
                 if now.duration_since(last_announce) >= ANNOUNCE_INTERVAL {
-                    if let Err(error) = socket.announce(&service, ANNOUNCE_TTL) {
+                    if let Err(error) = announce_shared(&socket, &service, ANNOUNCE_TTL) {
                         eprintln!("iWD Strike Counter : annonce mDNS impossible : {error}");
                     }
                     last_announce = now;
@@ -1719,9 +2234,14 @@ fn spawn_discovery(
                             let unicast = response == QueryResponse::Unicast
                                 || packet.source.port() != MDNS_PORT;
                             let result = if unicast {
-                                socket.announce_to(&service, ANNOUNCE_TTL, packet.source)
+                                announce_shared_to(
+                                    &socket,
+                                    &service,
+                                    ANNOUNCE_TTL,
+                                    packet.source,
+                                )
                             } else {
-                                socket.announce(&service, ANNOUNCE_TTL)
+                                announce_shared(&socket, &service, ANNOUNCE_TTL)
                             };
                             if let Err(error) = result {
                                 eprintln!("iWD Strike Counter : réponse mDNS impossible : {error}");
@@ -1733,8 +2253,6 @@ fn spawn_discovery(
                         }
                     }
                     Ok(None) => {
-                        // Fait expirer les enregistrements même si le pair ne
-                        // envoie plus aucun paquet.
                         let update = cache.apply_records(&[], Instant::now());
                         lock_unpoison(&registry).apply_discovery(update, &self_id);
                     }
@@ -1754,7 +2272,7 @@ struct PollingTarget {
     port: u16,
 }
 
-fn poll_targets(targets: Vec<PollingTarget>) -> Vec<(String, Result<StateResponse, NetError>)> {
+fn poll_targets(targets: Vec<PollingTarget>) -> Vec<(String, Result<StateReply, NetError>)> {
     let mut results = Vec::with_capacity(targets.len());
     for chunk in targets.chunks(MAX_CONCURRENT_POLLS) {
         let mut chunk_results = thread::scope(|scope| {
@@ -1786,24 +2304,6 @@ fn poll_targets(targets: Vec<PollingTarget>) -> Vec<(String, Result<StateRespons
     results
 }
 
-fn poll_backoff(instance_id: &str, missed: u32, base: Duration) -> Duration {
-    let exponent = missed.saturating_sub(1).min(3);
-    let base_ms = (base.as_millis() as u64).max(1);
-    let delay_ms = base_ms
-        .saturating_mul(1u64 << exponent)
-        .min(MAX_POLL_BACKOFF.as_millis() as u64);
-
-    // Gigue stable par instance : les pairs ne réessaient pas tous ensemble.
-    let hash = instance_id
-        .as_bytes()
-        .iter()
-        .fold(0xcbf29ce484222325u64, |value, byte| {
-            (value ^ u64::from(*byte)).wrapping_mul(0x100000001b3)
-        });
-    let jitter_ms = hash % (MAX_POLL_JITTER_MS + 1);
-    Duration::from_millis(delay_ms.saturating_add(jitter_ms))
-}
-
 fn spawn_polling(
     registry: Arc<Mutex<PeerRegistry>>,
     shutdown: Arc<AtomicBool>,
@@ -1812,31 +2312,11 @@ fn spawn_polling(
     thread::Builder::new()
         .name("iwd-polling".into())
         .spawn(move || {
-            let mut next_attempts: HashMap<String, Instant> = HashMap::new();
-            let mut last_panel_open = panel_open.load(Ordering::Acquire);
-
             while !shutdown.load(Ordering::Acquire) {
-                let is_panel_open = panel_open.load(Ordering::Acquire);
-                if is_panel_open != last_panel_open {
-                    // Une ouverture du panneau déclenche un poll immédiat.
-                    next_attempts.clear();
-                    last_panel_open = is_panel_open;
-                }
-                let base_interval = poll_interval(is_panel_open);
-                let now = Instant::now();
-                let targets = lock_unpoison(&registry).polling_targets();
-                let active: HashSet<String> = targets
-                    .iter()
-                    .map(|(instance_id, _, _)| instance_id.clone())
-                    .collect();
-                next_attempts.retain(|instance_id, _| active.contains(instance_id));
-
-                let due: Vec<PollingTarget> = targets
+                let started = Instant::now();
+                let targets: Vec<PollingTarget> = lock_unpoison(&registry)
+                    .polling_targets()
                     .into_iter()
-                    .filter(|(instance_id, _, _)| match next_attempts.get(instance_id) {
-                        Some(next) => *next <= now,
-                        None => true,
-                    })
                     .map(|(instance_id, addr, port)| PollingTarget {
                         instance_id,
                         addr,
@@ -1844,52 +2324,22 @@ fn spawn_polling(
                     })
                     .collect();
 
-                if !due.is_empty() {
-                    for (instance_id, result) in poll_targets(due) {
-                        if shutdown.load(Ordering::Acquire) {
-                            break;
-                        }
-                        let succeeded = matches!(
-                            &result,
-                            Ok(state)
-                                if state.instance_id.as_str() == instance_id.as_str()
-                                    && state.protocol_version == PROTOCOL_VERSION
-                        );
-                        let missed = {
-                            let mut registry = lock_unpoison(&registry);
-                            registry.record_poll(&instance_id, result);
-                            registry.missed_polls(&instance_id)
-                        };
-                        let completed_at = Instant::now();
-
-                        if succeeded {
-                            next_attempts.insert(instance_id, completed_at + base_interval);
-                        } else {
-                            let delay = poll_backoff(&instance_id, missed.max(1), base_interval);
-                            next_attempts.insert(instance_id, completed_at + delay);
-                        }
+                for (instance_id, result) in poll_targets(targets) {
+                    if shutdown.load(Ordering::Acquire) {
+                        break;
                     }
+                    lock_unpoison(&registry).record_poll(&instance_id, result);
                 }
-
                 lock_unpoison(&registry).evict_unreachable();
                 if shutdown.load(Ordering::Acquire) {
                     break;
                 }
 
-                let now = Instant::now();
-                let next_delay = next_attempts
-                    .values()
-                    .map(|next| next.saturating_duration_since(now))
-                    .min();
-                let sleep_for = if next_attempts.is_empty() {
-                    base_interval
-                } else {
-                    next_delay
-                        .unwrap_or(base_interval)
-                        .min(base_interval)
-                        .min(Duration::from_millis(250))
-                };
-                thread::park_timeout(sleep_for);
+                // Pas de backoff exponentiel : les cibles validées sont 5 s
+                // panneau fermé et 1 s ouvert, mesurées du début au début.
+                // Unpark déclenche un poll immédiat.
+                let panel_open = panel_open.load(Ordering::Acquire);
+                thread::park_timeout(remaining_poll_interval(started.elapsed(), panel_open));
             }
         })
 }
@@ -1901,9 +2351,13 @@ fn spawn_polling(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::core::Snapshot;
+    use crate::rate::RateTime;
     use rand::rngs::StdRng;
     use rand::SeedableRng;
+
+    fn epoch(value: u128) -> String {
+        format!("{value:032x}")
+    }
 
     fn fake_service(instance_id: &str, pseudo: &str, port: u16) -> LocalService {
         LocalService {
@@ -1916,12 +2370,53 @@ mod tests {
         }
     }
 
-    fn state(instance_id: &str, pseudo: &str, clicks: u64) -> StateResponse {
+    fn service_info(service: &LocalService) -> ServiceInfo {
+        ServiceInfo {
+            instance_id: service.instance_id.clone(),
+            pseudo: service.pseudo.clone(),
+            protocol_version: PROTOCOL_VERSION,
+            instance_name: service.instance_name.clone(),
+            host_name: service.host_name.clone(),
+            addr: service.addr,
+            port: service.port,
+        }
+    }
+
+    fn state_with_metadata(
+        instance_id: &str,
+        pseudo: &str,
+        clicks: u64,
+        generation: u64,
+        epoch_value: u128,
+        revision: u64,
+        clicks_per_hour: u64,
+    ) -> StateResponse {
         StateResponse {
+            protocol_version: PROTOCOL_VERSION,
             instance_id: instance_id.to_string(),
             pseudo: pseudo.to_string(),
-            protocol_version: PROTOCOL_VERSION,
+            generation,
+            epoch: epoch(epoch_value),
+            revision,
             clicks,
+            clicks_per_hour,
+        }
+    }
+
+    fn state(instance_id: &str, pseudo: &str, clicks: u64) -> StateResponse {
+        state_with_metadata(instance_id, pseudo, clicks, 1, 1, 1, 7)
+    }
+
+    fn reply(state: StateResponse) -> Result<StateReply, NetError> {
+        Ok(StateReply::Compatible(state))
+    }
+
+    fn compatible(reply: StateReply) -> StateResponse {
+        match reply {
+            StateReply::Compatible(state) => state,
+            StateReply::Incompatible { protocol_version } => {
+                panic!("version inattendue : {protocol_version}")
+            }
         }
     }
 
@@ -1929,6 +2424,22 @@ mod tests {
         let packet = build_announcement(service, ANNOUNCE_TTL);
         let records = parse_packet(&packet).unwrap();
         registry.apply_discovery(aggregate_records(&records), "self");
+    }
+
+    fn discover_info(registry: &mut PeerRegistry, info: ServiceInfo) {
+        registry.apply_discovery(
+            DiscoveryUpdate {
+                discovered: vec![info],
+                removed: Vec::new(),
+            },
+            "self",
+        );
+    }
+
+    fn snapshot(registry: &PeerRegistry, self_clicks: u64) -> RegistrySnapshot {
+        registry
+            .snapshot(&state("self", "Moi", self_clicks))
+            .unwrap()
     }
 
     fn temp_dir(tag: &str) -> PathBuf {
@@ -2016,6 +2527,87 @@ mod tests {
     }
 
     #[test]
+    fn state_contract_roundtrip_has_exact_v2_fields() {
+        let expected = state_with_metadata("peer-1", "Alice", 42, 3, 7, 9, 11);
+        let body = serde_json::to_vec(&expected).unwrap();
+        let value: serde_json::Value = serde_json::from_slice(&body).unwrap();
+        let mut keys: Vec<&str> = value
+            .as_object()
+            .unwrap()
+            .keys()
+            .map(String::as_str)
+            .collect();
+        keys.sort_unstable();
+        assert_eq!(
+            keys,
+            vec![
+                "clicks",
+                "clicks_per_hour",
+                "epoch",
+                "generation",
+                "instance_id",
+                "protocol_version",
+                "pseudo",
+                "revision"
+            ]
+        );
+        assert_eq!(decode_state_body(&body).unwrap(), StateReply::Compatible(expected));
+    }
+
+    #[test]
+    fn state_contract_rejects_forbidden_fields_and_duplicates() {
+        let state = state("peer-1", "Alice", 42);
+        for forbidden in ["real", "counters", "deltas", "history", "inventory", "rate"] {
+            let mut value = serde_json::to_value(&state).unwrap();
+            value
+                .as_object_mut()
+                .unwrap()
+                .insert(forbidden.to_string(), serde_json::Value::Null);
+            assert!(decode_state_body(&serde_json::to_vec(&value).unwrap()).is_err());
+        }
+
+        let duplicate = format!(
+            "{{\"protocol_version\":2,\"instance_id\":\"peer-1\",\"pseudo\":\"Alice\",\"generation\":1,\"epoch\":\"{}\",\"revision\":1,\"clicks\":1,\"clicks\":2,\"clicks_per_hour\":0}}",
+            epoch(1)
+        );
+        assert!(decode_state_body(duplicate.as_bytes()).is_err());
+    }
+
+    #[test]
+    fn version_is_decoded_before_v2_validation() {
+        assert_eq!(
+            decode_state_body(br#"{"protocol_version":3,"future":"anything"}"#).unwrap(),
+            StateReply::Incompatible { protocol_version: 3 }
+        );
+        assert!(decode_state_body(br#"{"pseudo":"Alice"}"#).is_err());
+        assert!(decode_state_body(
+            br#"{"protocol_version":2,"protocol_version":2}"#
+        )
+        .is_err());
+    }
+
+    #[test]
+    fn invalid_epoch_and_identity_are_rejected() {
+        for invalid_epoch in [
+            String::new(),
+            "0".repeat(32),
+            "A".repeat(32),
+            "1".repeat(31),
+        ] {
+            let mut state = state("peer-1", "Alice", 1);
+            state.epoch = invalid_epoch;
+            let body = serde_json::to_vec(&state).unwrap();
+            assert!(decode_state_body(&body).is_err());
+        }
+        let mut state = state("peer-1", "Alice\n", 1);
+        state.pseudo = "Alice\n".to_string();
+        assert!(validate_state_response(&state).is_err());
+        let mut state = state("peer-1", "Alice", 1);
+        state.instance_id = "a".repeat(60);
+        assert!(validate_state_response(&state).is_err());
+    }
+
+    #[test]
     fn goodbye_packet_removes_the_peer() {
         let mut registry = PeerRegistry::new();
         let service = fake_service("peer-1", "Alice", 4001);
@@ -2028,6 +2620,185 @@ mod tests {
     }
 
     #[test]
+    fn pending_peer_waits_for_first_valid_state() {
+        let mut registry = PeerRegistry::new();
+        discover(&mut registry, &fake_service("peer-1", "Alice", 4001));
+        let before = snapshot(&registry, 0);
+        assert_eq!(before.rows.len(), 1);
+        assert!(before.rows[0].is_self);
+        assert_eq!(before.pending, 1);
+
+        let outcome = registry.record_poll("peer-1", reply(state("peer-1", "Alice", 12)));
+        assert_eq!(
+            outcome,
+            PollOutcome::Accepted {
+                arrived: true,
+                reconnected: false,
+                reset: false
+            }
+        );
+        let after = snapshot(&registry, 0);
+        assert_eq!(after.rows.len(), 2);
+        assert_eq!(after.pending, 0);
+        assert_eq!(after.rows[0].clicks_per_hour, 7);
+    }
+
+    #[test]
+    fn incompatible_versions_are_isolated_with_diagnostic() {
+        let mut registry = PeerRegistry::new();
+        let service = fake_service("peer-1", "Alice", 4001);
+        let mut info = service_info(&service);
+        info.protocol_version = 3;
+        discover_info(&mut registry, info.clone());
+        let before = snapshot(&registry, 0);
+        assert_eq!(before.rows.len(), 1);
+        assert_eq!(before.incompatible.len(), 1);
+        assert_eq!(before.incompatible[0].protocol_version, 3);
+        assert!(registry.polling_targets().is_empty());
+
+        info.protocol_version = PROTOCOL_VERSION;
+        discover_info(&mut registry, info);
+        assert_eq!(registry.polling_targets().len(), 1);
+        assert_eq!(registry.peer("peer-1").unwrap().status, PeerStatus::Pending);
+    }
+
+    #[test]
+    fn http_incompatible_reply_is_isolated() {
+        let mut registry = PeerRegistry::new();
+        discover(&mut registry, &fake_service("peer-1", "Alice", 4001));
+        let outcome = registry.record_poll(
+            "peer-1",
+            Ok(StateReply::Incompatible { protocol_version: 9 }),
+        );
+        assert_eq!(outcome, PollOutcome::Incompatible { protocol_version: 9 });
+        let snapshot = snapshot(&registry, 0);
+        assert_eq!(snapshot.rows.len(), 1);
+        assert_eq!(snapshot.incompatible[0].protocol_version, 9);
+    }
+
+    #[test]
+    fn stale_and_disordered_responses_are_rejected() {
+        let mut registry = PeerRegistry::new();
+        discover(&mut registry, &fake_service("peer-1", "Alice", 4001));
+        let current = state_with_metadata("peer-1", "Alice", 100, 1, 1, 5, 10);
+        registry.record_poll("peer-1", reply(current.clone()));
+
+        let older = state_with_metadata("peer-1", "Alice", 1, 1, 1, 4, 0);
+        assert_eq!(registry.record_poll("peer-1", reply(older)), PollOutcome::Stale);
+        let mut conflict = current.clone();
+        conflict.clicks = 999;
+        assert_eq!(
+            registry.record_poll("peer-1", reply(conflict)),
+            PollOutcome::Disordered
+        );
+        let wrong_generation =
+            state_with_metadata("peer-1", "Alice", 100, 2, 1, 6, 10);
+        assert_eq!(
+            registry.record_poll("peer-1", reply(wrong_generation)),
+            PollOutcome::Disordered
+        );
+        let wrong_epoch = state_with_metadata("peer-1", "Alice", 100, 1, 2, 6, 10);
+        assert_eq!(
+            registry.record_poll("peer-1", reply(wrong_epoch)),
+            PollOutcome::Disordered
+        );
+        assert_eq!(
+            registry.peer("peer-1").unwrap().state.as_ref(),
+            Some(&current)
+        );
+        assert_eq!(registry.missed_polls("peer-1"), 0);
+    }
+
+    #[test]
+    fn pseudo_only_update_is_accepted_without_consuming_a_domain_revision() {
+        let mut registry = PeerRegistry::new();
+        discover(&mut registry, &fake_service("peer-1", "Alice", 4001));
+        let current = state_with_metadata("peer-1", "Alice", 100, 1, 1, 5, 10);
+        registry.record_poll("peer-1", reply(current));
+
+        let renamed = state_with_metadata("peer-1", "Alicia", 100, 1, 1, 5, 10);
+        assert_eq!(
+            registry.record_poll("peer-1", reply(renamed.clone())),
+            PollOutcome::Accepted {
+                arrived: false,
+                reconnected: false,
+                reset: false
+            }
+        );
+        assert_eq!(
+            registry.peer("peer-1").unwrap().state.as_ref(),
+            Some(&renamed)
+        );
+
+        let mut conflict = renamed;
+        conflict.clicks = 101;
+        assert_eq!(
+            registry.record_poll("peer-1", reply(conflict)),
+            PollOutcome::Disordered
+        );
+    }
+
+    #[test]
+    fn reset_with_new_epoch_and_generation_is_accepted() {
+        let mut registry = PeerRegistry::new();
+        discover(&mut registry, &fake_service("peer-1", "Alice", 4001));
+        registry.record_poll(
+            "peer-1",
+            reply(state_with_metadata("peer-1", "Alice", 100, 1, 1, 5, 10)),
+        );
+        let reset = state_with_metadata("peer-1", "Alice", 0, 2, 2, 6, 0);
+        assert_eq!(
+            registry.record_poll("peer-1", reply(reset)),
+            PollOutcome::Accepted {
+                arrived: false,
+                reconnected: false,
+                reset: true
+            }
+        );
+        assert_eq!(snapshot(&registry, 0).rows[0].clicks, 0);
+
+        let old = state_with_metadata("peer-1", "Alice", 100, 1, 1, 99, 10);
+        assert_eq!(registry.record_poll("peer-1", reply(old)), PollOutcome::Stale);
+        let click = state_with_metadata("peer-1", "Alice", 1, 2, 2, 7, 1);
+        assert_eq!(
+            registry.record_poll("peer-1", reply(click)),
+            PollOutcome::Accepted {
+                arrived: false,
+                reconnected: false,
+                reset: false
+            }
+        );
+    }
+
+    #[test]
+    fn reconnection_uses_retired_metadata_and_rejects_old_reply() {
+        let mut registry = PeerRegistry::new();
+        let service = fake_service("peer-1", "Alice", 4001);
+        discover(&mut registry, &service);
+        let current = state_with_metadata("peer-1", "Alice", 50, 2, 2, 4, 8);
+        registry.record_poll("peer-1", reply(current.clone()));
+
+        let packet = build_announcement(&service, 0);
+        let records = parse_packet(&packet).unwrap();
+        registry.apply_discovery(aggregate_records(&records), "self");
+        assert_eq!(snapshot(&registry, 0).rows.len(), 1);
+
+        discover(&mut registry, &service);
+        let old = state_with_metadata("peer-1", "Alice", 999, 1, 1, 99, 99);
+        assert_eq!(registry.record_poll("peer-1", reply(old)), PollOutcome::Stale);
+        assert_eq!(snapshot(&registry, 0).rows.len(), 1);
+        assert_eq!(
+            registry.record_poll("peer-1", reply(current)),
+            PollOutcome::Accepted {
+                arrived: true,
+                reconnected: true,
+                reset: false
+            }
+        );
+        assert_eq!(snapshot(&registry, 0).rows.len(), 2);
+    }
+
+    #[test]
     fn peer_is_evicted_after_three_missed_polls_and_comes_back() {
         let mut registry = PeerRegistry::new();
         let service = fake_service("peer-1", "Alice", 4001);
@@ -2037,7 +2808,6 @@ mod tests {
             registry.evict_unreachable();
         }
         assert!(registry.is_empty());
-        // Une nouvelle annonce (relance) ramène le pair.
         discover(&mut registry, &service);
         assert_eq!(registry.len(), 1);
     }
@@ -2047,10 +2817,10 @@ mod tests {
         let mut registry = PeerRegistry::new();
         discover(&mut registry, &fake_service("peer-1", "Alice", 4001));
         registry.record_poll("peer-1", Err(NetError::InvalidHttp("test".to_string())));
-        registry.record_poll("peer-1", Ok(state("peer-1", "Alice", 12)));
+        registry.record_poll("peer-1", reply(state("peer-1", "Alice", 12)));
         registry.evict_unreachable();
-        assert_eq!(registry.len(), 1);
-        let rows = registry.ranking("self", "Moi", 0);
+        assert_eq!(registry.missed_polls("peer-1"), 0);
+        let rows = snapshot(&registry, 0).rows;
         assert_eq!(rows[0].clicks, 12);
         assert_eq!(rows[0].pseudo, "Alice");
     }
@@ -2065,16 +2835,44 @@ mod tests {
         assert_eq!(targets[0].2, 4001);
 
         for _ in 0..MAX_MISSED_POLLS {
-            registry.record_poll("peer-1", Ok(state("peer-2", "Alice", 99)));
+            registry.record_poll("peer-1", reply(state("peer-2", "Alice", 99)));
             registry.evict_unreachable();
         }
         assert!(registry.is_empty());
     }
 
     #[test]
+    fn duplicate_instance_announcement_does_not_replace_the_peer() {
+        let mut registry = PeerRegistry::new();
+        let service = fake_service("peer-1", "Alice", 4001);
+        discover(&mut registry, &service);
+        let mut duplicate = service_info(&service);
+        duplicate.instance_name = format!("other.{SERVICE_TYPE}");
+        duplicate.port = 9999;
+        discover_info(&mut registry, duplicate);
+        assert_eq!(registry.len(), 1);
+        assert_eq!(registry.duplicate_discoveries(), 1);
+        assert_eq!(registry.peer("peer-1").unwrap().info.port, 4001);
+    }
+
+    #[test]
     fn polling_frequency_follows_panel_visibility() {
+        assert_eq!(POLL_INTERVAL_PANEL_CLOSED, Duration::from_secs(5));
+        assert_eq!(POLL_INTERVAL_PANEL_OPEN, Duration::from_secs(1));
         assert_eq!(poll_interval(false), POLL_INTERVAL_PANEL_CLOSED);
         assert_eq!(poll_interval(true), POLL_INTERVAL_PANEL_OPEN);
+        assert_eq!(
+            remaining_poll_interval(Duration::from_secs(2), false),
+            Duration::from_secs(3)
+        );
+        assert_eq!(
+            remaining_poll_interval(Duration::from_millis(200), true),
+            Duration::from_millis(800)
+        );
+        assert_eq!(
+            remaining_poll_interval(Duration::from_secs(6), false),
+            Duration::ZERO
+        );
     }
 
     #[test]
@@ -2082,16 +2880,16 @@ mod tests {
         let mut registry = PeerRegistry::new();
         discover(&mut registry, &fake_service("peer-b", "Bob", 4001));
         discover(&mut registry, &fake_service("peer-a", "Alice", 4002));
-        registry.record_poll("peer-b", Ok(state("peer-b", "Bob", 500)));
-        registry.record_poll("peer-a", Ok(state("peer-a", "Alice", 500)));
-        let rows = registry.ranking("self", "Moi", 500);
+        registry.record_poll("peer-b", reply(state("peer-b", "Bob", 500)));
+        registry.record_poll("peer-a", reply(state("peer-a", "Alice", 500)));
+        let rows = snapshot(&registry, 500).rows;
         let ids: Vec<&str> = rows.iter().map(|row| row.instance_id.as_str()).collect();
-        // Trois joueurs à 500 clics : départage par instance_id croissant.
         assert_eq!(ids, vec!["peer-a", "peer-b", "self"]);
         assert_eq!(rows[0].rank, 1);
         assert_eq!(rows[2].rank, 3);
         assert!(rows[2].is_self);
-        let rows = registry.ranking("self", "Moi", 900);
+        assert!(rows.iter().all(|row| row.clicks_per_hour == 7));
+        let rows = snapshot(&registry, 900).rows;
         assert_eq!(rows[0].instance_id, "self");
         assert!(rows[0].is_self);
     }
@@ -2148,35 +2946,101 @@ mod tests {
     }
 
     #[test]
+    fn pseudo_update_persists_and_updates_next_announcement() {
+        let dir = temp_dir("pseudo-update");
+        let config = LocalConfig {
+            instance_id: "self".to_string(),
+            pseudo: "Avant".to_string(),
+        };
+        save_config(&dir, &config).unwrap();
+        let identity = Arc::new(Mutex::new(LocalIdentity {
+            instance_id: config.instance_id.clone(),
+            pseudo: config.pseudo.clone(),
+        }));
+        let service = Arc::new(Mutex::new(local_service(
+            &config,
+            Ipv4Addr::LOCALHOST,
+            4001,
+        )));
+
+        persist_pseudo(&dir, &identity, &service, "Après").unwrap();
+        assert_eq!(load_config(&dir).unwrap().unwrap().pseudo, "Après");
+        assert_eq!(lock_unpoison(&identity).pseudo, "Après");
+        let announcement = lock_unpoison(&service).clone();
+        let records = parse_packet(&build_announcement(&announcement, ANNOUNCE_TTL)).unwrap();
+        let update = aggregate_records(&records);
+        assert_eq!(update.discovered[0].pseudo, "Après");
+        assert_eq!(update.discovered[0].protocol_version, 2);
+
+        assert!(persist_pseudo(&dir, &identity, &service, " invalide ").is_err());
+        assert_eq!(load_config(&dir).unwrap().unwrap().pseudo, "Après");
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn config_replace_leaves_no_temporary_file() {
+        let dir = temp_dir("config-replace");
+        let mut config = LocalConfig {
+            instance_id: "self".to_string(),
+            pseudo: "Avant".to_string(),
+        };
+        save_config(&dir, &config).unwrap();
+        config.pseudo = "Après".to_string();
+        save_config(&dir, &config).unwrap();
+        assert_eq!(load_config(&dir).unwrap(), Some(config));
+        let temporary_leftovers = std::fs::read_dir(&dir)
+            .unwrap()
+            .filter_map(Result::ok)
+            .filter(|entry| entry.file_name().to_string_lossy().ends_with(".tmp"))
+            .count();
+        assert_eq!(temporary_leftovers, 0);
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn local_state_comes_from_domain_without_exposing_real_clicks() {
+        let mut domain = DomainState::new(7);
+        domain.click(RateTime::new(1, 1)).unwrap();
+        domain.click(RateTime::new(1, 1)).unwrap();
+        let local = LocalState::from_domain(&domain).unwrap();
+        let identity = LocalIdentity {
+            instance_id: "self".to_string(),
+            pseudo: "Moi".to_string(),
+        };
+        let response = StateResponse::from_local(&identity, &local).unwrap();
+        assert_eq!(response.clicks, 2);
+        assert_eq!(response.epoch, epoch(7));
+        let value = serde_json::to_value(response).unwrap();
+        assert!(value.get("real").is_none());
+        assert!(value.get("counters").is_none());
+        assert_eq!(value.get("clicks").unwrap(), 2);
+    }
+
+    #[test]
     fn http_state_server_answers_the_polling_client() {
-        let shared = Arc::new(Mutex::new(SharedState::new(Snapshot {
-            epoch: 1,
-            sequence: 0,
-            total: 42,
-        })));
         let identity = Arc::new(Mutex::new(LocalIdentity {
             instance_id: "self".to_string(),
             pseudo: "Moi".to_string(),
         }));
-        let server = StateServer::spawn(Arc::clone(&shared), Arc::clone(&identity)).unwrap();
-        let response =
-            fetch_state(Ipv4Addr::LOCALHOST, server.port(), Duration::from_secs(2)).unwrap();
+        let local = Arc::new(Mutex::new(LocalState::new(1, epoch(1), 1, 42, 7)));
+        let server = StateServer::spawn(Arc::clone(&identity), Arc::clone(&local)).unwrap();
+        let response = compatible(
+            fetch_state(Ipv4Addr::LOCALHOST, server.port(), Duration::from_secs(2)).unwrap(),
+        );
         assert_eq!(response.clicks, 42);
+        assert_eq!(response.clicks_per_hour, 7);
         assert_eq!(response.pseudo, "Moi");
         assert_eq!(response.instance_id, "self");
         assert_eq!(response.protocol_version, PROTOCOL_VERSION);
     }
+
     fn test_server(instance_id: &str, pseudo: &str, total: u64) -> StateServer {
-        let shared = Arc::new(Mutex::new(SharedState::new(Snapshot {
-            epoch: 1,
-            sequence: 0,
-            total,
-        })));
         let identity = Arc::new(Mutex::new(LocalIdentity {
             instance_id: instance_id.to_string(),
             pseudo: pseudo.to_string(),
         }));
-        StateServer::spawn(shared, identity).unwrap()
+        let local = Arc::new(Mutex::new(LocalState::new(1, epoch(1), 1, total, 7)));
+        StateServer::spawn(identity, local).unwrap()
     }
 
     fn raw_http(port: u16, request: &[u8]) -> Vec<u8> {
@@ -2252,7 +3116,6 @@ mod tests {
         assert!(update.discovered.is_empty());
         assert!(update.removed.contains(&service.instance_name));
 
-        // Les anciens SRV/TXT/A ne doivent pas ressusciter le service sans PTR.
         let stale: Vec<Record> = records
             .iter()
             .filter_map(|record| match record {
@@ -2331,19 +3194,6 @@ mod tests {
         .unwrap();
         assert!(matches!(load_config(&dir), Err(NetError::InvalidJson(_))));
         std::fs::remove_dir_all(&dir).ok();
-    }
-
-    #[test]
-    fn poll_backoff_is_bounded() {
-        let base = Duration::from_secs(1);
-        let first = poll_backoff("peer-1", 1, base);
-        assert!(first >= base && first <= Duration::from_millis(1_250));
-        let second = poll_backoff("peer-1", 2, base);
-        assert!(second >= Duration::from_secs(2));
-        assert!(second <= Duration::from_millis(2_250));
-        let capped = poll_backoff("peer-1", 20, base);
-        assert!(capped >= MAX_POLL_BACKOFF);
-        assert!(capped <= Duration::from_millis(5_250));
     }
 
     #[test]
