@@ -1011,10 +1011,7 @@ mod tests {
         assert_eq!(state.snapshot(), before);
 
         state.begin_reset(8, at(2)).unwrap();
-        assert_eq!(
-            state.validate_event(&sound),
-            Err(DomainError::StaleEvent)
-        );
+        assert_eq!(state.validate_event(&sound), Err(DomainError::StaleEvent));
     }
 
     #[test]
@@ -1025,10 +1022,7 @@ mod tests {
         future.revision += 1;
         let before = state.snapshot();
 
-        assert_eq!(
-            state.validate_event(&future),
-            Err(DomainError::StaleEvent)
-        );
+        assert_eq!(state.validate_event(&future), Err(DomainError::StaleEvent));
         assert_eq!(state.snapshot(), before);
     }
 

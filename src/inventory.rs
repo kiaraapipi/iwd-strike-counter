@@ -358,10 +358,7 @@ fn validate_definition(definition: &ItemDefinition) -> Result<(), InventoryError
     }
 }
 
-fn validate_origin(
-    category: ItemCategory,
-    origin: ItemOrigin,
-) -> Result<(), InventoryError> {
+fn validate_origin(category: ItemCategory, origin: ItemOrigin) -> Result<(), InventoryError> {
     match (category, origin) {
         (ItemCategory::Badge, ItemOrigin::BadgeThreshold)
         | (ItemCategory::Object, ItemOrigin::Generic) => Ok(()),
