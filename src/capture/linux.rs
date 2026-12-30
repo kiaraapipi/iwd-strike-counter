@@ -120,7 +120,10 @@ fn read_udev_properties(path: &Path) -> io::Result<HashMap<String, String>> {
             Err(error) => return Err(error),
         }
     }
-    Err(io::Error::new(io::ErrorKind::NotFound, "entrée udev introuvable"))
+    Err(io::Error::new(
+        io::ErrorKind::NotFound,
+        "entrée udev introuvable",
+    ))
 }
 
 fn parse_udev_properties(content: &str) -> HashMap<String, String> {
@@ -138,9 +141,9 @@ fn classification_from_udev(
     let keyboard = properties
         .get("ID_INPUT_KEYBOARD")
         .is_some_and(|value| value == "1");
-    let pointer = POINTER_PROPERTIES.iter().any(|key| {
-        properties.get(*key).is_some_and(|value| value == "1")
-    });
+    let pointer = POINTER_PROPERTIES
+        .iter()
+        .any(|key| properties.get(*key).is_some_and(|value| value == "1"));
 
     if pointer {
         Some(if keyboard {
@@ -170,8 +173,8 @@ fn read_sysfs_key_bitmap(path: &Path) -> io::Result<String> {
 /// transformer un clavier mixte en source.
 fn classification_from_key_bitmap(bitmap: &str) -> Option<ClickSourceClassification> {
     let words = parse_hex_bitmap(bitmap)?;
-    let has_click = bitmap_contains(&words, Key::BTN_LEFT.0)
-        || bitmap_contains(&words, Key::BTN_RIGHT.0);
+    let has_click =
+        bitmap_contains(&words, Key::BTN_LEFT.0) || bitmap_contains(&words, Key::BTN_RIGHT.0);
     if !has_click || bitmap_has_non_button_key(&words) {
         Some(ClickSourceClassification::Excluded)
     } else {
@@ -749,8 +752,14 @@ mod tests {
             merge_click_source_classifications(Some(Excluded), Some(Candidate)),
             Excluded
         );
-        assert_eq!(merge_click_source_classifications(Some(Candidate), None), Candidate);
-        assert_eq!(merge_click_source_classifications(None, Some(Candidate)), Candidate);
+        assert_eq!(
+            merge_click_source_classifications(Some(Candidate), None),
+            Candidate
+        );
+        assert_eq!(
+            merge_click_source_classifications(None, Some(Candidate)),
+            Candidate
+        );
         assert_eq!(merge_click_source_classifications(None, None), Unknown);
     }
 
@@ -763,8 +772,14 @@ mod tests {
             "N:event42\n"
         );
         let parsed = parse_udev_properties(database);
-        assert_eq!(parsed.get("ID_INPUT_TOUCHPAD").map(String::as_str), Some("1"));
-        assert_eq!(parsed.get("ID_INPUT_KEYBOARD").map(String::as_str), Some("0"));
+        assert_eq!(
+            parsed.get("ID_INPUT_TOUCHPAD").map(String::as_str),
+            Some("1")
+        );
+        assert_eq!(
+            parsed.get("ID_INPUT_KEYBOARD").map(String::as_str),
+            Some("0")
+        );
         assert!(!parsed.contains_key("N"));
     }
 
@@ -793,9 +808,10 @@ mod tests {
     }
 
     fn key_bitmap(codes: &[u16]) -> String {
-        let word_count = codes.iter().max().map_or(1, |maximum| {
-            usize::from(*maximum) / u64::BITS as usize + 1
-        });
+        let word_count = codes
+            .iter()
+            .max()
+            .map_or(1, |maximum| usize::from(*maximum) / u64::BITS as usize + 1);
         let mut words = vec![0_u64; word_count];
         for code in codes {
             let bit = usize::from(*code);
@@ -822,10 +838,7 @@ mod tests {
             Some(ClickSourceClassification::Candidate)
         );
         assert_eq!(
-            classification_from_key_bitmap(&key_bitmap(&[
-                Key::BTN_LEFT.0,
-                Key::KEY_A.0,
-            ])),
+            classification_from_key_bitmap(&key_bitmap(&[Key::BTN_LEFT.0, Key::KEY_A.0,])),
             Some(ClickSourceClassification::Excluded)
         );
         assert_eq!(
