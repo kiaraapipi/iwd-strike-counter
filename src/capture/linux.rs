@@ -52,6 +52,168 @@ struct ActiveDevice {
     display_name: String,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum ClickSourceClassification {
+    Candidate,
+    Excluded,
+    Unknown,
+}
+
+const FIRST_BUTTON_CODE: u16 = 0x100;
+const POINTER_PROPERTIES: [&str; 3] = [
+    "ID_INPUT_MOUSE",
+    "ID_INPUT_TOUCHPAD",
+    "ID_INPUT_POINTINGSTICK",
+];
+
+/// Classe le nœud avant de l'ouvrir. Une exclusion udev ou sysfs l'emporte ;
+/// sans exclusion, une source candidate dans l'une des deux bases suffit. Si
+/// les deux sont indisponibles, l'ouverture evdev effectuera le contrôle final.
+fn classify_click_source(path: &Path) -> ClickSourceClassification {
+    let udev = read_udev_properties(path)
+        .ok()
+        .and_then(|properties| classification_from_udev(&properties));
+    let sysfs = read_sysfs_key_bitmap(path)
+        .ok()
+        .and_then(|bitmap| classification_from_key_bitmap(&bitmap));
+    merge_click_source_classifications(udev, sysfs)
+}
+
+fn merge_click_source_classifications(
+    udev: Option<ClickSourceClassification>,
+    sysfs: Option<ClickSourceClassification>,
+) -> ClickSourceClassification {
+    use ClickSourceClassification::{Candidate, Excluded, Unknown};
+
+    match (udev, sysfs) {
+        (Some(Excluded), _) | (_, Some(Excluded)) => Excluded,
+        (Some(Candidate), _) | (_, Some(Candidate)) => Candidate,
+        _ => Unknown,
+    }
+}
+
+fn event_name(path: &Path) -> io::Result<&str> {
+    let name = path
+        .file_name()
+        .and_then(|name| name.to_str())
+        .ok_or_else(|| {
+            io::Error::new(
+                io::ErrorKind::InvalidInput,
+                format!("nœud evdev sans nom : {}", path.display()),
+            )
+        })?;
+    if !is_event_path(path) {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            format!("nœud evdev invalide : {}", path.display()),
+        ));
+    }
+    Ok(name)
+}
+
+fn read_udev_properties(path: &Path) -> io::Result<HashMap<String, String>> {
+    let relative = format!("+input:{}", event_name(path)?);
+    for root in ["/run/udev/data", "/var/run/udev/data"] {
+        match fs::read_to_string(Path::new(root).join(&relative)) {
+            Ok(content) => return Ok(parse_udev_properties(&content)),
+            Err(error) if error.kind() == io::ErrorKind::NotFound => {}
+            Err(error) => return Err(error),
+        }
+    }
+    Err(io::Error::new(io::ErrorKind::NotFound, "entrée udev introuvable"))
+}
+
+fn parse_udev_properties(content: &str) -> HashMap<String, String> {
+    content
+        .lines()
+        .filter_map(|line| line.strip_prefix("E:"))
+        .filter_map(|entry| entry.split_once('='))
+        .map(|(key, value)| (key.to_string(), value.to_string()))
+        .collect()
+}
+
+fn classification_from_udev(
+    properties: &HashMap<String, String>,
+) -> Option<ClickSourceClassification> {
+    let keyboard = properties
+        .get("ID_INPUT_KEYBOARD")
+        .is_some_and(|value| value == "1");
+    let pointer = POINTER_PROPERTIES.iter().any(|key| {
+        properties.get(*key).is_some_and(|value| value == "1")
+    });
+
+    if pointer {
+        Some(if keyboard {
+            ClickSourceClassification::Excluded
+        } else {
+            ClickSourceClassification::Candidate
+        })
+    } else if keyboard {
+        Some(ClickSourceClassification::Excluded)
+    } else {
+        None
+    }
+}
+
+fn sysfs_key_bitmap_path(path: &Path) -> io::Result<PathBuf> {
+    let root = Path::new("/sys/class/input").join(event_name(path)?);
+    Ok(root.join("device").join("capabilities/key"))
+}
+
+fn read_sysfs_key_bitmap(path: &Path) -> io::Result<String> {
+    fs::read_to_string(sysfs_key_bitmap_path(path)?)
+}
+
+/// Les capabilities sysfs sont des groupes hexadécimaux de 64 bits, du plus
+/// significatif au moins significatif, avec les zéros de tête omis. Le repli
+/// exclut tout nœud exposant aussi des touches hors plage BTN_*, afin de ne pas
+/// transformer un clavier mixte en source.
+fn classification_from_key_bitmap(bitmap: &str) -> Option<ClickSourceClassification> {
+    let words = parse_hex_bitmap(bitmap)?;
+    let has_click = bitmap_contains(&words, Key::BTN_LEFT.0)
+        || bitmap_contains(&words, Key::BTN_RIGHT.0);
+    if !has_click || bitmap_has_non_button_key(&words) {
+        Some(ClickSourceClassification::Excluded)
+    } else {
+        Some(ClickSourceClassification::Candidate)
+    }
+}
+
+fn parse_hex_bitmap(bitmap: &str) -> Option<Vec<u64>> {
+    let words: Vec<u64> = bitmap
+        .split_whitespace()
+        .map(|word| u64::from_str_radix(word, 16).ok())
+        .collect::<Option<_>>()?;
+    if words.is_empty() {
+        None
+    } else {
+        Some(words)
+    }
+}
+
+fn bitmap_contains(words: &[u64], code: u16) -> bool {
+    let bit = usize::from(code);
+    let from_right = bit / u64::BITS as usize;
+    let Some(index) = words.len().checked_sub(from_right + 1) else {
+        return false;
+    };
+    words[index] & (1_u64 << (bit % u64::BITS as usize)) != 0
+}
+
+fn bitmap_has_non_button_key(words: &[u64]) -> bool {
+    let word_count = usize::from(FIRST_BUTTON_CODE) / u64::BITS as usize;
+    words
+        .iter()
+        .rev()
+        .take(word_count)
+        .enumerate()
+        .any(|(index, word)| {
+            // KEY_RESERVED (bit 0) ne suffit pas à identifier un clavier.
+            let mask = if index == 0 { u64::MAX & !1 } else { u64::MAX };
+            word & mask != 0
+        })
+}
+
 fn set_nonblocking(fd: RawFd, nonblocking: bool) -> io::Result<()> {
     let current = fcntl(fd, FcntlArg::F_GETFL)?;
     let mut flags = OFlag::from_bits_truncate(current);
@@ -125,12 +287,6 @@ fn publish_status(
         .collect();
     if let Some(error) = directory_error {
         errors.push(error);
-    }
-    if devices.is_empty() {
-        errors.push(
-            "Aucun périphérique de clic accessible. La détection à chaud et les réessais restent actifs."
-                .into(),
-        );
     }
     errors.sort();
     errors.dedup();
@@ -219,7 +375,6 @@ fn run_manager(
     stop_read: FdGuard,
 ) {
     let mut devices: HashMap<PathBuf, ActiveDevice> = HashMap::new();
-    let mut ignored: HashSet<PathBuf> = HashSet::new();
     let mut failures: HashMap<PathBuf, String> = HashMap::new();
     let mut last_scan: Option<Instant> = None;
     let mut directory_error = None;
@@ -229,9 +384,6 @@ fn run_manager(
             match command {
                 CaptureCommand::Retry => {
                     failures.clear();
-                    // Réévaluer aussi les nœuds autrefois lisibles mais sans
-                    // bouton détecté : leurs capacités peuvent avoir changé.
-                    ignored.clear();
                     last_scan = None;
                     eprintln!("iWD Strike Counter : réessai evdev demandé depuis Paramètres");
                 }
@@ -239,12 +391,7 @@ fn run_manager(
         }
 
         if last_scan.map_or(true, |last| last.elapsed() >= SCAN_INTERVAL) {
-            directory_error = scan_devices(
-                Path::new(INPUT_DIRECTORY),
-                &mut devices,
-                &mut ignored,
-                &mut failures,
-            );
+            directory_error = scan_devices(Path::new(INPUT_DIRECTORY), &mut devices, &mut failures);
             publish_status(&status, &devices, &failures, directory_error.clone());
             last_scan = Some(Instant::now());
         }
@@ -329,7 +476,6 @@ fn run_manager(
         if !stopped.is_empty() {
             for (path, error) in stopped {
                 devices.remove(&path);
-                ignored.remove(&path);
                 remember_failure(&mut failures, &path, error);
             }
             publish_status(&status, &devices, &failures, directory_error.clone());
@@ -342,7 +488,6 @@ fn run_manager(
 fn scan_devices(
     directory: &Path,
     devices: &mut HashMap<PathBuf, ActiveDevice>,
-    ignored: &mut HashSet<PathBuf>,
     failures: &mut HashMap<PathBuf, String>,
 ) -> Option<String> {
     let paths = match event_paths(directory) {
@@ -371,11 +516,19 @@ fn scan_devices(
             path.display()
         );
     }
-    ignored.retain(|path| present.contains(path));
     failures.retain(|path, _| present.contains(path));
 
     for path in present {
-        if devices.contains_key(&path) || ignored.contains(&path) {
+        if devices.contains_key(&path) {
+            continue;
+        }
+
+        // Ne jamais ouvrir un nœud explicitement non candidat : cela évite les
+        // erreurs non pertinentes et ne change pas son ACL ou ses propriétés.
+        // L'absence de cache négatif permet de détecter une réutilisation du même
+        // numéro event après débranchement/rebranchement.
+        if classify_click_source(&path) == ClickSourceClassification::Excluded {
+            failures.remove(&path);
             continue;
         }
 
@@ -391,7 +544,6 @@ fn scan_devices(
         };
         if !is_click_source(&device) {
             failures.remove(&path);
-            ignored.insert(path);
             continue;
         }
 
@@ -438,11 +590,19 @@ fn is_event_path(path: &Path) -> bool {
 
 fn is_click_source(device: &Device) -> bool {
     // Les boutons et les axes peuvent être exposés sur des nœuds différents.
-    device.supported_keys().is_some_and(has_click_button)
+    // Le second contrôle conserve l'exclusion des périphériques mixtes même si
+    // les propriétés udev sont absentes ou incomplètes.
+    device
+        .supported_keys()
+        .is_some_and(|keys| has_click_button(&keys) && !has_non_button_key(&keys))
 }
 
 fn has_click_button(keys: &AttributeSetRef<Key>) -> bool {
     keys.contains(Key::BTN_LEFT) || keys.contains(Key::BTN_RIGHT)
+}
+
+fn has_non_button_key(keys: &AttributeSetRef<Key>) -> bool {
+    (1..FIRST_BUTTON_CODE).any(|code| keys.contains(Key(code)))
 }
 
 fn is_click(event: &InputEvent) -> bool {
@@ -511,7 +671,7 @@ mod tests {
     }
 
     #[test]
-    fn empty_status_is_visible_and_retryable() {
+    fn empty_status_is_neutral_and_retryable() {
         let status = shared_capture_status(CaptureStatus::default());
         publish_status(&status, &HashMap::new(), &HashMap::new(), None);
         let snapshot = status.read().unwrap().clone();
@@ -519,7 +679,7 @@ mod tests {
         assert!(!snapshot.active);
         assert!(snapshot.can_retry);
         assert!(snapshot.devices.is_empty());
-        assert!(!snapshot.errors.is_empty());
+        assert!(snapshot.errors.is_empty());
     }
 
     #[test]
@@ -530,10 +690,150 @@ mod tests {
         assert!(!has_click_button(&keys));
         keys.insert(Key::BTN_LEFT);
         assert!(has_click_button(&keys));
+        assert!(has_non_button_key(&keys));
 
         let mut right_only = AttributeSet::<Key>::new();
         right_only.insert(Key::BTN_RIGHT);
         assert!(has_click_button(&right_only));
+        assert!(!has_non_button_key(&right_only));
+    }
+
+    fn properties(entries: &[(&str, &str)]) -> HashMap<String, String> {
+        entries
+            .iter()
+            .map(|(key, value)| ((*key).to_string(), (*value).to_string()))
+            .collect()
+    }
+
+    #[test]
+    fn udev_classification_is_dynamic_and_excludes_mixed_keyboards() {
+        assert_eq!(
+            classification_from_udev(&properties(&[("ID_INPUT_MOUSE", "1")])),
+            Some(ClickSourceClassification::Candidate)
+        );
+        assert_eq!(
+            classification_from_udev(&properties(&[("ID_INPUT_TOUCHPAD", "1")])),
+            Some(ClickSourceClassification::Candidate)
+        );
+        let pointingstick = properties(&[("ID_INPUT_POINTINGSTICK", "1")]);
+        assert_eq!(
+            classification_from_udev(&pointingstick),
+            Some(ClickSourceClassification::Candidate)
+        );
+        assert_eq!(
+            classification_from_udev(&properties(&[
+                ("ID_INPUT_MOUSE", "1"),
+                ("ID_INPUT_KEYBOARD", "1"),
+            ])),
+            Some(ClickSourceClassification::Excluded)
+        );
+        assert_eq!(
+            classification_from_udev(&properties(&[("ID_INPUT_KEYBOARD", "1")])),
+            Some(ClickSourceClassification::Excluded)
+        );
+        assert_eq!(
+            classification_from_udev(&properties(&[("ID_INPUT_MOUSE", "0")])),
+            None
+        );
+    }
+
+    #[test]
+    fn classification_merge_is_conservative_and_keeps_unknown_retryable() {
+        use ClickSourceClassification::{Candidate, Excluded, Unknown};
+
+        assert_eq!(
+            merge_click_source_classifications(Some(Candidate), Some(Excluded)),
+            Excluded
+        );
+        assert_eq!(
+            merge_click_source_classifications(Some(Excluded), Some(Candidate)),
+            Excluded
+        );
+        assert_eq!(merge_click_source_classifications(Some(Candidate), None), Candidate);
+        assert_eq!(merge_click_source_classifications(None, Some(Candidate)), Candidate);
+        assert_eq!(merge_click_source_classifications(None, None), Unknown);
+    }
+
+    #[test]
+    fn udev_database_properties_are_parsed_without_device_names() {
+        let database = concat!(
+            "P: /devices/virtual/input/input42\n",
+            "E:ID_INPUT_TOUCHPAD=1\n",
+            "E:ID_INPUT_KEYBOARD=0\n",
+            "N:event42\n"
+        );
+        let parsed = parse_udev_properties(database);
+        assert_eq!(parsed.get("ID_INPUT_TOUCHPAD").map(String::as_str), Some("1"));
+        assert_eq!(parsed.get("ID_INPUT_KEYBOARD").map(String::as_str), Some("0"));
+        assert!(!parsed.contains_key("N"));
+    }
+
+    #[test]
+    fn sysfs_path_uses_the_input_device_capabilities() {
+        assert_eq!(
+            sysfs_key_bitmap_path(Path::new("/dev/input/event42")).unwrap(),
+            PathBuf::from("/sys/class/input/event42/device/capabilities/key")
+        );
+    }
+
+    #[test]
+    fn hexadecimal_bitmap_parser_accepts_short_and_full_64_bit_groups() {
+        let bitmap = concat!(
+            "402000000 3803078f800d001 ",
+            "feffffdfffefffff fffffffffffffffe"
+        );
+        let expected = vec![
+            0x402000000_u64,
+            0x3803078f800d001,
+            0xfeffffdfffefffff,
+            0xfffffffffffffffe,
+        ];
+        assert_eq!(parse_hex_bitmap(bitmap), Some(expected));
+        assert_eq!(parse_hex_bitmap("10000000000000000"), None);
+    }
+
+    fn key_bitmap(codes: &[u16]) -> String {
+        let word_count = codes.iter().max().map_or(1, |maximum| {
+            usize::from(*maximum) / u64::BITS as usize + 1
+        });
+        let mut words = vec![0_u64; word_count];
+        for code in codes {
+            let bit = usize::from(*code);
+            words[bit / u64::BITS as usize] |= 1_u64 << (bit % u64::BITS as usize);
+        }
+        words
+            .iter()
+            .rev()
+            .map(|word| format!("{word:x}"))
+            .collect::<Vec<_>>()
+            .join(" ")
+    }
+
+    #[test]
+    fn sysfs_bitmap_classification_handles_buttons_and_mixed_keys() {
+        let left_only = key_bitmap(&[Key::BTN_LEFT.0]);
+        assert_eq!(parse_hex_bitmap(&left_only).unwrap().len(), 5);
+        assert_eq!(
+            classification_from_key_bitmap(&left_only),
+            Some(ClickSourceClassification::Candidate)
+        );
+        assert_eq!(
+            classification_from_key_bitmap(&key_bitmap(&[Key::BTN_RIGHT.0])),
+            Some(ClickSourceClassification::Candidate)
+        );
+        assert_eq!(
+            classification_from_key_bitmap(&key_bitmap(&[
+                Key::BTN_LEFT.0,
+                Key::KEY_A.0,
+            ])),
+            Some(ClickSourceClassification::Excluded)
+        );
+        assert_eq!(
+            classification_from_key_bitmap(&key_bitmap(&[Key::KEY_A.0])),
+            Some(ClickSourceClassification::Excluded)
+        );
+        assert_eq!(classification_from_key_bitmap("not hexadecimal"), None);
+        assert_eq!(classification_from_key_bitmap(""), None);
     }
 
     #[test]

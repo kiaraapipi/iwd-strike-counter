@@ -101,9 +101,11 @@ cargo metadata --locked --format-version 1 > /dev/null
 
 cargo fmt --all -- --check
 python3 scripts/check_render_shaders.py
+python3 scripts/check_input_access_packaging.py
 python3 -m py_compile \
   scripts/package_test_release.py \
   scripts/check_render_shaders.py \
+  scripts/check_input_access_packaging.py \
   scripts/check_msrv_metadata.py
 bash -n \
   scripts/build-bazzite.sh \

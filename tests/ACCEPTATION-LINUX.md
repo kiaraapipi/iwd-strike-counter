@@ -67,8 +67,10 @@ bash scripts/build-bazzite.sh
 
 ## C. Capture evdev et continuité du comptage
 
-- [ ] La règle udev est installée avec le script fourni, la souris reconnectée et la session Plasma rouverte.
-- [ ] Le terminal journalise chaque nœud capturé. Si aucun clic n’est compté, relever le message exact d’ouverture refusée et les propriétés `udevadm` de la souris avant de conclure à un défaut applicatif.
+La recette doit couvrir dynamiquement le Touchpad seul, une souris seule, plusieurs souris, le Bluetooth, le débranchement/rebranchement et le changement de port USB, sans adapter le code à un nom ou à un numéro `eventX`. Ces scénarios matériels restent à exécuter.
+
+- [ ] L’installateur fourni installe la règle `72`, traite l’éventuelle ancienne règle `99` seulement après accord explicite, puis le Diagnostic est actualisé avec **Réessayer la détection**.
+- [ ] Le Diagnostic distingue capture active, partielle et inactive. Il ne liste que les erreurs des pointeurs candidats, sans ouvrir les nœuds explicitement exclus.
 - [ ] Un nœud qui expose `BTN_LEFT` ou `BTN_RIGHT` sans axes `REL_X`/`REL_Y` ou `ABS_X`/`ABS_Y` sur le même nœud est bien capturé.
 - [ ] Un appui gauche ajoute exactement 1.
 - [ ] Un appui droit ajoute exactement 1 au même total.

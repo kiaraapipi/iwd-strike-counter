@@ -103,8 +103,8 @@ def main() -> None:
                 (root / "scripts" / "uninstall-input-access.sh", Path("scripts/uninstall-input-access.sh")),
                 (root / "scripts" / "measure-process.sh", Path("scripts/measure-process.sh")),
                 (
-                    root / "packaging" / "99-iwd-clicker-counter.rules",
-                    Path("packaging/99-iwd-clicker-counter.rules"),
+                    root / "packaging" / "72-iwd-clicker-counter.rules",
+                    Path("packaging/72-iwd-clicker-counter.rules"),
                 ),
             ]
         )

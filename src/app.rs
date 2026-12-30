@@ -2833,15 +2833,18 @@ fn show_diagnostic_ui(
                         "Backend configuré"
                     };
                     diagnostic_text(ui, &format!("{backend} : {}", status.backend), TEXT);
-                    diagnostic_text(
-                        ui,
-                        if status.active {
-                            "État : capture active."
+                    let (state, state_color) = if status.active {
+                        if status.errors.is_empty() {
+                            ("État : capture active.", HAIR)
                         } else {
-                            "État : inactive ou aucun périphérique accessible."
-                        },
-                        if status.active { HAIR } else { ERROR },
-                    );
+                            ("État : capture partielle. Un pointeur est inaccessible.", ERROR)
+                        }
+                    } else if status.errors.is_empty() {
+                        ("État : surveillance à chaud active, aucun pointeur détecté.", MUTED)
+                    } else {
+                        ("État : inactive. Aucun pointeur candidat accessible.", ERROR)
+                    };
+                    diagnostic_text(ui, state, state_color);
                     diagnostic_text(
                         ui,
                         "Règle du domaine : 1 clic physique = +1 réel et +1 virtuel, sans clic d’IHM ajouté.",

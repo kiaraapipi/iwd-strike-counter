@@ -1,4 +1,3 @@
-# iWD Strike Counter : pointeurs seulement, jamais les claviers.
-# L'application ne fait aucun EVIOCGRAB : la lecture reste passive.
-ACTION=="add", SUBSYSTEM=="input", KERNEL=="event*", ENV{ID_INPUT_MOUSE}=="1", ENV{ID_INPUT_KEYBOARD}!="1", TAG+="uaccess"
-ACTION=="change", SUBSYSTEM=="input", KERNEL=="event*", ENV{ID_INPUT_MOUSE}=="1", ENV{ID_INPUT_KEYBOARD}!="1", TAG+="uaccess"
+# Ancienne règle neutralisée : ne pas installer ce fichier.
+# Utiliser packaging/72-iwd-clicker-counter.rules, livrée dans le ZIP.
+# Ce fichier ne contient volontairement aucune instruction udev active.
