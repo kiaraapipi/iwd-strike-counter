@@ -96,96 +96,82 @@ fn paint_polyline(painter: &egui::Painter, points: &[Pos2], stroke: Stroke) {
     }
 }
 
+fn bag_body_points(rect: Rect) -> [Pos2; 4] {
+    let left = rect.left();
+    let right = rect.right();
+    let top = rect.top();
+    let bottom = rect.bottom();
+    [
+        Pos2::new(left + 5.0, top + 10.0),
+        Pos2::new(right - 5.0, top + 10.0),
+        Pos2::new(right - 3.0, bottom - 3.0),
+        Pos2::new(left + 3.0, bottom - 3.0),
+    ]
+}
+
+fn bag_short_handles(rect: Rect) -> [[Pos2; 5]; 2] {
+    let left = rect.left();
+    let right = rect.right();
+    let top = rect.top();
+    [
+        [
+            Pos2::new(left + 9.0, top + 12.0),
+            Pos2::new(left + 9.0, top + 7.0),
+            Pos2::new(left + 11.0, top + 4.0),
+            Pos2::new(left + 14.0, top + 4.0),
+            Pos2::new(left + 14.0, top + 12.0),
+        ],
+        [
+            Pos2::new(right - 14.0, top + 12.0),
+            Pos2::new(right - 14.0, top + 4.0),
+            Pos2::new(right - 11.0, top + 4.0),
+            Pos2::new(right - 9.0, top + 7.0),
+            Pos2::new(right - 9.0, top + 12.0),
+        ],
+    ]
+}
+
 fn paint_bag(ui: &mut egui::Ui, rect: Rect, color: Color32) {
     let painter = ui.painter();
-    let stroke = Stroke::new(1.8_f32, color);
-    let detail = Stroke::new(1.25_f32, color);
+    let stroke = Stroke::new(1.7_f32, color);
+    let handle_stroke = Stroke::new(1.5_f32, color);
+    let detail = Stroke::new(1.15_f32, color);
     let left = rect.left();
     let right = rect.right();
     let top = rect.top();
     let bottom = rect.bottom();
 
-    // Les bretelles passent derrière le corps : c'est elles, avec la poche
-    // avant et le rabat, qui distinguent un sac de randonnée d'une mallette.
-    paint_polyline(
-        painter,
-        &[
-            Pos2::new(left + 11.0, top + 9.0),
-            Pos2::new(left + 6.0, top + 12.0),
-            Pos2::new(left + 4.0, top + 20.0),
-            Pos2::new(left + 6.0, top + 28.0),
-            Pos2::new(left + 10.0, top + 31.0),
-        ],
-        detail,
-    );
-    paint_polyline(
-        painter,
-        &[
-            Pos2::new(right - 11.0, top + 9.0),
-            Pos2::new(right - 6.0, top + 12.0),
-            Pos2::new(right - 4.0, top + 20.0),
-            Pos2::new(right - 6.0, top + 28.0),
-            Pos2::new(right - 10.0, top + 31.0),
-        ],
-        detail,
-    );
-
-    let body = Rect::from_min_max(
-        Pos2::new(left + 9.0, top + 8.0),
-        Pos2::new(right - 9.0, bottom - 3.0),
-    );
-    painter.rect_filled(body, Rounding::same(5.0), color.gamma_multiply(0.14));
-    painter.rect_stroke(body, Rounding::same(5.0), stroke);
-
-    // Poignée supérieure et rabat de sac à dos.
-    paint_polyline(
-        painter,
-        &[
-            Pos2::new(left + 14.0, top + 8.0),
-            Pos2::new(left + 14.0, top + 5.0),
-            Pos2::new(rect.center().x, top + 2.0),
-            Pos2::new(right - 14.0, top + 5.0),
-            Pos2::new(right - 14.0, top + 8.0),
-        ],
-        detail,
-    );
-    let lid = Rect::from_min_max(
-        Pos2::new(left + 10.0, top + 7.0),
-        Pos2::new(right - 10.0, top + 14.0),
-    );
-    painter.rect_filled(lid, Rounding::same(3.0), color.gamma_multiply(0.20));
-    painter.rect_stroke(lid, Rounding::same(3.0), detail);
-
-    // Poches latérales et poche avant zippée.
-    for pocket in [
-        Rect::from_min_max(
-            Pos2::new(left + 5.0, top + 17.0),
-            Pos2::new(left + 10.0, top + 26.0),
-        ),
-        Rect::from_min_max(
-            Pos2::new(right - 10.0, top + 17.0),
-            Pos2::new(right - 5.0, top + 26.0),
-        ),
-    ] {
-        painter.rect_stroke(pocket, Rounding::same(2.0), detail);
+    // Deux petites poignées seulement : aucune bandoulière et aucune bretelle.
+    // Elles passent derrière le corps pour des attaches nettes et lisibles.
+    for handle in bag_short_handles(rect) {
+        paint_polyline(painter, &handle, handle_stroke);
     }
+
+    // Un corps légèrement évasé et une seule poche avant gardent l'icône simple
+    // à 34 px, sans les sangles et poches latérales qui la rendaient confuse.
+    painter.add(egui::Shape::convex_polygon(
+        bag_body_points(rect).to_vec(),
+        color.gamma_multiply(0.16),
+        stroke,
+    ));
+    painter.line_segment(
+        [
+            Pos2::new(left + 6.0, top + 15.0),
+            Pos2::new(right - 6.0, top + 15.0),
+        ],
+        detail,
+    );
+
     let front_pocket = Rect::from_min_max(
-        Pos2::new(left + 13.0, top + 19.0),
-        Pos2::new(right - 13.0, bottom - 6.0),
+        Pos2::new(left + 9.0, top + 19.0),
+        Pos2::new(right - 9.0, bottom - 7.0),
     );
     painter.rect_filled(
         front_pocket,
-        Rounding::same(2.0),
+        Rounding::same(2.5),
         color.gamma_multiply(0.10),
     );
-    painter.rect_stroke(front_pocket, Rounding::same(2.0), detail);
-    painter.line_segment(
-        [
-            Pos2::new(left + 11.0, top + 16.0),
-            Pos2::new(right - 11.0, top + 16.0),
-        ],
-        detail,
-    );
+    painter.rect_stroke(front_pocket, Rounding::same(2.5), detail);
     painter.line_segment(
         [
             Pos2::new(front_pocket.left() + 2.0, front_pocket.top() + 3.0),
@@ -193,16 +179,6 @@ fn paint_bag(ui: &mut egui::Ui, rect: Rect, color: Color32) {
         ],
         detail,
     );
-
-    // Deux sangles verticales avec leurs boucles, sans croix médicamenteuse.
-    for x in [rect.center().x - 4.0, rect.center().x + 4.0] {
-        painter.line_segment([Pos2::new(x, top + 14.0), Pos2::new(x, top + 19.0)], detail);
-        painter.rect_stroke(
-            Rect::from_center_size(Pos2::new(x, top + 16.5), Vec2::new(3.0, 2.0)),
-            Rounding::same(0.5),
-            detail,
-        );
-    }
 }
 
 fn paint_trophy(ui: &mut egui::Ui, rect: Rect, color: Color32) {
@@ -474,6 +450,24 @@ mod tests {
             compact_control_order(),
             [WidgetElement::Rank, WidgetElement::Gear]
         );
+    }
+
+    #[test]
+    fn bag_icon_has_only_short_handles_and_stays_inside_its_button() {
+        let rect = Rect::from_min_size(Pos2::ZERO, Vec2::splat(34.0));
+        let body = bag_body_points(rect);
+        assert!(body.iter().all(|point| rect.contains(*point)));
+        assert!(body[3].x < body[0].x);
+        assert!(body[2].x > body[1].x);
+
+        let handles = bag_short_handles(rect);
+        assert_eq!(handles.len(), 2);
+        for handle in handles {
+            assert!(handle.iter().all(|point| rect.contains(*point)));
+            assert!(handle
+                .iter()
+                .all(|point| point.y <= rect.top() + 12.0));
+        }
     }
 
     #[test]

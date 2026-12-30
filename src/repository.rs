@@ -435,12 +435,7 @@ impl<K: KeyStore> FileStateRepository<K> {
             }
             None => warnings.push("Fichier principal absent ; copie de secours restaurée.".into()),
         }
-        if restored.expired_buckets > 0 {
-            warnings.push(format!(
-                "{} case(s) du taux expirée(s) pendant le chargement.",
-                restored.expired_buckets
-            ));
-        }
+        trace_rate_pruning(&restored);
         if size == SizeStatus::Warning {
             warnings.push(size_warning(ciphertext_len));
         }
@@ -482,12 +477,7 @@ impl<K: KeyStore> StateRepository for FileStateRepository<K> {
             Ok((restored, ciphertext_len)) => {
                 let size = size_status(ciphertext_len);
                 let mut warnings = Vec::new();
-                if restored.expired_buckets > 0 {
-                    warnings.push(format!(
-                        "{} case(s) du taux expirée(s) pendant le chargement.",
-                        restored.expired_buckets
-                    ));
-                }
+                trace_rate_pruning(&restored);
                 if size == SizeStatus::Warning {
                     warnings.push(size_warning(ciphertext_len));
                 }
@@ -804,6 +794,17 @@ fn validate_reset_content(snapshot: &DomainSnapshot) -> Result<(), RepositoryErr
     Ok(())
 }
 
+fn trace_rate_pruning(restored: &DomainRestore) {
+    if restored.expired_buckets > 0 {
+        // Diagnostic console uniquement : ce fonctionnement normal ne doit pas
+        // remplacer le compteur par une alerte dans l'interface.
+        eprintln!(
+            "iWD Strike Counter : {} case(s) du taux élaguée(s) au chargement.",
+            restored.expired_buckets
+        );
+    }
+}
+
 fn size_warning(ciphertext_len: usize) -> String {
     format!(
         "Sauvegarde à {} octets : seuil d'alerte de {} octets atteint (limite {}).",
@@ -989,6 +990,25 @@ mod tests {
         assert_eq!(reloaded.state.counters().real, 2);
         assert_eq!(reloaded.state.metadata().sequence, 3);
         assert!(!reloaded.state.is_dirty());
+    }
+
+    #[test]
+    fn routine_rate_pruning_creates_no_load_warning() {
+        let dir = TestDir::new();
+        let repository = repository(&dir);
+        let mut state = repository.load_or_create(at(0)).unwrap().state;
+        state.click(at(0)).unwrap();
+        save_next(&repository, &mut state, at(0));
+
+        let reloaded = repository.load_or_create(at(3_600)).unwrap();
+        assert_eq!(reloaded.state.counters().real, 1);
+        assert_eq!(reloaded.state.clicks_per_hour(), 0);
+        assert!(reloaded.state.is_dirty());
+        assert!(
+            reloaded.warnings.is_empty(),
+            "alerte inattendue : {:?}",
+            reloaded.warnings
+        );
     }
 
     #[test]

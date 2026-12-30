@@ -264,6 +264,8 @@ struct MainView<'a> {
     badge_textures: &'a BadgeTextures,
     compact: bool,
     options_animation: f32,
+    settings_animation: f32,
+    settings_open: bool,
     options_locked: bool,
     badge_animation: f32,
     now: f64,
@@ -1122,6 +1124,7 @@ impl ClickerApp {
         ctx: &egui::Context,
         layout: Layout,
         options_animation: f32,
+        settings_animation: f32,
         panel_animation: f32,
         reset_tray_animation: f32,
         cover_linear: f32,
@@ -1152,6 +1155,8 @@ impl ClickerApp {
             badge_textures: &self.badge_textures,
             compact: self.mode == DisplayMode::Compact,
             options_animation,
+            settings_animation,
+            settings_open: settings_panel_selected(self.v2_ui.panel_state().destination()),
             options_locked: options_are_locked(self.reset_in_flight, self.total_edit_in_flight),
             badge_animation,
             now,
@@ -1356,6 +1361,7 @@ impl eframe::App for ClickerApp {
         // pendant CloseThenOpen. Le contenu suit open() pour conserver sa
         // fermeture de 180 ms, puis l'ouverture du panneau demandé.
         let options_target = self.v2_ui.panel_state().destination().is_some();
+        let settings_target = settings_panel_selected(self.v2_ui.panel_state().destination());
         let panel_target = self.v2_ui.panel_state().open().is_some();
         let reset_target = self.confirming;
         if options_target != self.last_options_target
@@ -1374,6 +1380,13 @@ impl eframe::App for ClickerApp {
             PANEL_ANIMATION_SECONDS,
         );
         let options_animation = rendering::css_ease(options_linear);
+        // La roue suit uniquement les Paramètres, pas l'ouverture d'un autre panneau.
+        let settings_linear = ctx.animate_bool_with_time(
+            Id::new("v03_settings_gear"),
+            settings_target,
+            PANEL_ANIMATION_SECONDS,
+        );
+        let settings_animation = rendering::css_ease(settings_linear);
         let panel_linear = ctx.animate_bool_with_time(
             Id::new("v03_panel_content"),
             panel_target,
@@ -1453,6 +1466,7 @@ impl eframe::App for ClickerApp {
             ctx,
             layout,
             options_animation,
+            settings_animation,
             panel_animation,
             reset_tray_animation,
             cover_linear,
@@ -1464,6 +1478,7 @@ impl eframe::App for ClickerApp {
         );
 
         let options_settled = options_linear == if options_target { 1.0 } else { 0.0 };
+        let settings_settled = settings_linear == if settings_target { 1.0 } else { 0.0 };
         let panel_settled = panel_linear == if panel_target { 1.0 } else { 0.0 };
         let reset_settled = reset_tray_linear == if reset_target { 1.0 } else { 0.0 };
         let mode_settled = mode_linear == if mode_target { 1.0 } else { 0.0 };
@@ -1476,6 +1491,7 @@ impl eframe::App for ClickerApp {
             .is_some_and(|started| now - started < BADGE_ANIMATION_SECONDS);
         let beacon_animating = self.cover_open;
         let fast_animation = !options_settled
+            || !settings_settled
             || !panel_settled
             || !reset_settled
             || !mode_settled
@@ -1718,7 +1734,8 @@ fn show_compact_counter(
     show_gear(
         ui,
         layout.gear_rect,
-        view.options_animation,
+        view.settings_animation,
+        view.settings_open,
         view.options_locked,
         &mut actions.toggle_options,
     );
@@ -1822,6 +1839,17 @@ fn normal_drag_rects(main_rect: Rect, has_badge: bool, inventory_non_empty: bool
     ]
 }
 
+fn normal_status_rect(main_rect: Rect, badge_rect: Option<Rect>) -> Rect {
+    if let Some(badge) = badge_rect {
+        // L'alerte remplace seulement le badge, jamais le compteur à sa droite.
+        return badge;
+    }
+    Rect::from_min_size(
+        Pos2::new(main_rect.left() + 16.0, main_rect.top() + 130.0),
+        Vec2::new((main_rect.width() - 32.0).max(0.0), 60.0),
+    )
+}
+
 fn show_normal_counter(
     ui: &mut egui::Ui,
     main_rect: Rect,
@@ -1867,7 +1895,8 @@ fn show_normal_counter(
     show_gear(
         ui,
         gear_rect,
-        view.options_animation,
+        view.settings_animation,
+        view.settings_open,
         view.options_locked,
         &mut actions.toggle_options,
     );
@@ -1952,23 +1981,7 @@ fn show_normal_counter(
     }
 
     if let Some(message) = view.status {
-        let status_rect = if has_badge {
-            Rect::from_min_size(
-                Pos2::new(
-                    main_rect.left() + NORMAL_BADGE_MARGIN_X,
-                    main_rect.top() + NORMAL_BADGE_TOP_OFFSET,
-                ),
-                Vec2::new(
-                    (main_rect.width() - 2.0 * NORMAL_BADGE_MARGIN_X).max(0.0),
-                    NORMAL_BADGE_SIZE,
-                ),
-            )
-        } else {
-            Rect::from_min_size(
-                Pos2::new(main_rect.left() + 16.0, main_rect.top() + 130.0),
-                Vec2::new((main_rect.width() - 32.0).max(0.0), 60.0),
-            )
-        };
+        let status_rect = normal_status_rect(main_rect, badge_rect);
         ui.painter().rect(
             status_rect,
             Rounding::same(12.0),
@@ -1978,7 +1991,7 @@ fn show_normal_counter(
         ui.painter().text(
             status_rect.center(),
             egui::Align2::CENTER_CENTER,
-            shorten(message, 58),
+            shorten(message, if has_badge { 18 } else { 58 }),
             font(11.0, 400),
             ERROR,
         );
@@ -2083,10 +2096,15 @@ fn normal_badge_rect(main_rect: Rect) -> Rect {
     )
 }
 
+fn settings_panel_selected(destination: Option<PanelKind>) -> bool {
+    destination == Some(PanelKind::Settings)
+}
+
 fn show_gear(
     ui: &mut egui::Ui,
     rect: Rect,
-    options_animation: f32,
+    settings_animation: f32,
+    settings_open: bool,
     options_locked: bool,
     toggle_options: &mut bool,
 ) {
@@ -2103,7 +2121,7 @@ fn show_gear(
             CursorIcon::PointingHand
         });
     *toggle_options |= response.clicked() && !options_locked;
-    let open = options_animation > 0.001;
+    let open = settings_open;
     let fill = if open {
         alpha(PINK, 0x28)
     } else {
@@ -2111,7 +2129,7 @@ fn show_gear(
     };
     let foreground = if open { PINK_LIGHT } else { HAIR };
     let border = if open { PINK_LIGHT } else { alpha(HAIR, 0x55) };
-    let angle = options_animation * GEAR_OPEN_ANGLE_DEGREES * std::f32::consts::PI / 180.0;
+    let angle = settings_animation * GEAR_OPEN_ANGLE_DEGREES * std::f32::consts::PI / 180.0;
     paint_solid_round_rect(
         ui,
         rect,
@@ -5196,6 +5214,14 @@ mod tests {
     }
 
     #[test]
+    fn gear_is_selected_only_when_settings_is_the_destination() {
+        assert!(!settings_panel_selected(None));
+        assert!(settings_panel_selected(Some(PanelKind::Settings)));
+        assert!(!settings_panel_selected(Some(PanelKind::Ranking)));
+        assert!(!settings_panel_selected(Some(PanelKind::Inventory)));
+    }
+
+    #[test]
     fn gear_teeth_are_eight_compact_radial_shapes() {
         assert_eq!(GEAR_TEETH, 8);
         for index in 0..GEAR_TEETH {
@@ -5205,6 +5231,24 @@ mod tests {
                 assert!((radius - 7.0).abs() < 0.001 || (radius - 10.0).abs() < 0.001);
             }
         }
+    }
+
+    #[test]
+    fn normal_status_never_covers_the_counter() {
+        let main = Rect::from_min_size(Pos2::ZERO, NORMAL_SIZE);
+        let badge = normal_badge_rect(main);
+        let counter = normal_badge_counter_rect(main, badge);
+        let status = normal_status_rect(main, Some(badge));
+        assert_eq!(status, badge);
+        assert!(!status.intersect(counter).is_positive());
+
+        let header_height = normal_header_rect(main, false).height();
+        let plain_counter = Rect::from_min_size(
+            Pos2::new(main.left(), main.top() + header_height),
+            Vec2::new(main.width(), 86.0),
+        );
+        let plain_status = normal_status_rect(main, None);
+        assert!(!plain_status.intersect(plain_counter).is_positive());
     }
 
     #[test]
