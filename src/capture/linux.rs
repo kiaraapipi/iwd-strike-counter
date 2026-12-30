@@ -212,7 +212,7 @@ fn bitmap_has_non_button_key(words: &[u64]) -> bool {
         .enumerate()
         .any(|(index, word)| {
             // KEY_RESERVED (bit 0) ne suffit pas à identifier un clavier.
-            let mask = if index == 0 { u64::MAX & !1 } else { u64::MAX };
+            let mask = if index == 0 { !1 } else { u64::MAX };
             word & mask != 0
         })
 }
@@ -597,7 +597,7 @@ fn is_click_source(device: &Device) -> bool {
     // les propriétés udev sont absentes ou incomplètes.
     device
         .supported_keys()
-        .is_some_and(|keys| has_click_button(&keys) && !has_non_button_key(&keys))
+        .is_some_and(|keys| has_click_button(keys) && !has_non_button_key(keys))
 }
 
 fn has_click_button(keys: &AttributeSetRef<Key>) -> bool {
