@@ -98,8 +98,14 @@ fn paint_polyline(painter: &egui::Painter, points: &[Pos2], stroke: Stroke) {
 
 fn chest_body_rect(rect: Rect) -> Rect {
     Rect::from_min_max(
-        Pos2::new(rect.left() + rect.width() * 0.14, rect.top() + rect.height() * 0.47),
-        Pos2::new(rect.right() - rect.width() * 0.14, rect.bottom() - rect.height() * 0.14),
+        Pos2::new(
+            rect.left() + rect.width() * 0.14,
+            rect.top() + rect.height() * 0.47,
+        ),
+        Pos2::new(
+            rect.right() - rect.width() * 0.14,
+            rect.bottom() - rect.height() * 0.14,
+        ),
     )
 }
 
@@ -109,7 +115,10 @@ fn chest_lid_points(rect: Rect) -> [Pos2; 17] {
     let radius_y = rect.height() * 0.32;
     std::array::from_fn(|index| {
         let angle = std::f32::consts::PI - index as f32 * std::f32::consts::PI / 16.0;
-        Pos2::new(rect.center().x + radius_x * angle.cos(), body.top() - radius_y * angle.sin())
+        Pos2::new(
+            rect.center().x + radius_x * angle.cos(),
+            body.top() - radius_y * angle.sin(),
+        )
     })
 }
 
@@ -183,7 +192,10 @@ fn paint_chest(ui: &mut egui::Ui, rect: Rect, color: Color32) {
     let keyhole = Pos2::new(lock.center().x, lock.top() + 3.0);
     painter.circle_filled(keyhole, 1.2, STITCH);
     painter.line_segment(
-        [keyhole + Vec2::new(0.0, 0.8), Pos2::new(keyhole.x, lock.bottom() - 1.4)],
+        [
+            keyhole + Vec2::new(0.0, 0.8),
+            Pos2::new(keyhole.x, lock.bottom() - 1.4),
+        ],
         Stroke::new(1.8_f32, STITCH),
     );
 }

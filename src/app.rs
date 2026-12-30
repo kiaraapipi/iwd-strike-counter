@@ -1020,12 +1020,13 @@ impl ClickerApp {
             self.pending_viewport_origin
         };
         if let Some(target) = target_to_check {
-            let origin_reached = viewport_rect(ctx)
-                .is_some_and(|rect| (rect.min - target).length() <= 2.0);
+            let origin_reached =
+                viewport_rect(ctx).is_some_and(|rect| (rect.min - target).length() <= 2.0);
             let size_reached = ctx.input(|input| {
-                input.viewport().inner_rect.is_some_and(|rect| {
-                    (rect.size() - layout.viewport_size).length() <= 1.0
-                })
+                input
+                    .viewport()
+                    .inner_rect
+                    .is_some_and(|rect| (rect.size() - layout.viewport_size).length() <= 1.0)
             });
             // Une commande ignorée ne doit laisser ni compensation ni réveil
             // de rendu actif indéfiniment.
@@ -4350,7 +4351,10 @@ fn viewport_command_timed_out(started_at: Option<f64>, now: f64) -> bool {
 }
 
 fn transition_origin(target_origin: Pos2, actual_origin: Pos2) -> Pos2 {
-    Pos2::new(target_origin.x - actual_origin.x, target_origin.y - actual_origin.y)
+    Pos2::new(
+        target_origin.x - actual_origin.x,
+        target_origin.y - actual_origin.y,
+    )
 }
 
 fn render_origin(ctx: &egui::Context, pending_origin: Option<Pos2>) -> Pos2 {
