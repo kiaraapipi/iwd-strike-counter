@@ -265,13 +265,16 @@ fn run_manager(
         if let Err(error) = wait_for_events(&mut descriptors, COMMAND_POLL_MILLIS) {
             if !ignore_clicks.load(Ordering::SeqCst) {
                 eprintln!("iWD Strike Counter : poll evdev impossible : {error}");
+                let message = format!(
+                    "Surveillance evdev arrêtée : {error}. Redémarrez l’application."
+                );
                 update_capture_status(&status, |current| {
                     current.active = false;
                     current.can_retry = false;
-                    current.errors.push(format!(
-                        "Surveillance evdev arrêtée : {error}. Redémarrez l’application."
-                    ));
+                    current.errors.push(message.clone());
                 });
+                let _ = events.send(AppEvent::CaptureStopped(message));
+                ctx.request_repaint();
             }
             return;
         }
