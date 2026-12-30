@@ -7,6 +7,7 @@ use egui::Context;
 use std::sync::{
     atomic::{AtomicBool, Ordering},
     mpsc::Sender,
+    RwLock,
 };
 
 #[cfg(target_os = "linux")]
@@ -76,40 +77,85 @@ pub(crate) fn notify_click(
     true
 }
 
-#[derive(Debug, Default)]
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct CaptureStatus {
+    /// Nom du seul backend autorisé à produire des clics physiques.
+    pub backend: String,
+    pub active: bool,
     pub devices: Vec<String>,
     pub errors: Vec<String>,
+    pub can_retry: bool,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum CaptureCommand {
+    Retry,
+}
+
+pub(crate) type SharedCaptureStatus = std::sync::Arc<RwLock<CaptureStatus>>;
+
+pub(crate) fn shared_capture_status(status: CaptureStatus) -> SharedCaptureStatus {
+    std::sync::Arc::new(RwLock::new(status))
+}
+
+pub(crate) fn update_capture_status(
+    status: &SharedCaptureStatus,
+    update: impl FnOnce(&mut CaptureStatus),
+) {
+    let mut guard = status
+        .write()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
+    update(&mut guard);
 }
 
 /// Propriétaire du backend de capture. Sa destruction arrête la capture avant
 /// que les canaux de l'application ne soient détruits.
 pub struct CaptureHandle {
-    status: CaptureStatus,
+    status: SharedCaptureStatus,
+    commands: Option<Sender<CaptureCommand>>,
     shutdown: Option<Box<dyn FnOnce() + Send + 'static>>,
 }
 
 impl CaptureHandle {
-    pub(crate) fn new<F>(status: CaptureStatus, shutdown: F) -> Self
+    pub(crate) fn with_shared_status<F>(
+        status: SharedCaptureStatus,
+        commands: Option<Sender<CaptureCommand>>,
+        shutdown: F,
+    ) -> Self
     where
         F: FnOnce() + Send + 'static,
     {
         Self {
             status,
+            commands,
             shutdown: Some(Box::new(shutdown)),
         }
     }
 
-    #[cfg(not(target_os = "linux"))]
+    #[cfg(not(any(target_os = "linux", windows)))]
     pub(crate) fn without_shutdown(status: CaptureStatus) -> Self {
         Self {
-            status,
+            status: shared_capture_status(status),
+            commands: None,
             shutdown: None,
         }
     }
 
-    pub fn status(&self) -> &CaptureStatus {
-        &self.status
+    pub fn status(&self) -> CaptureStatus {
+        self.status
+            .read()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .clone()
+    }
+
+    pub fn retry(&self) -> Result<(), String> {
+        let commands = self
+            .commands
+            .as_ref()
+            .ok_or_else(|| "Ce backend ne propose pas de réessai manuel".to_string())?;
+        commands
+            .send(CaptureCommand::Retry)
+            .map_err(|_| "Le thread de capture est arrêté".to_string())
     }
 
     pub fn shutdown(&mut self) {
@@ -152,7 +198,7 @@ mod tests {
     }
 
     #[test]
-    fn click_updates_shared_domain_without_any_ui() {
+    fn one_physical_click_adds_exactly_one_real_and_one_virtual_click() {
         let shared = clean_shared(41);
         let ignore = AtomicBool::new(false);
         let recorded = record_click(&shared, &ignore).unwrap().unwrap();
@@ -171,6 +217,7 @@ mod tests {
         let (events, _unread_receiver) = channel();
         let ctx = Context::default();
         assert!(notify_click(&ctx, &events, &shared, &ignore));
+        assert_eq!(shared.view().real, 1);
         assert_eq!(shared.view().virtual_clicks, 1);
     }
 

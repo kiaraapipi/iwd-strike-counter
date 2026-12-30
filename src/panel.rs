@@ -195,6 +195,22 @@ impl PanelState {
     }
 }
 
+/// Géométrie commune des panneaux attachés au-dessus du widget. Le rayon reste
+/// paramétrable pour préserver la maquette de Paramètres sans dupliquer la
+/// règle des coins inférieurs qui doivent rejoindre le compteur.
+pub fn attached_panel_rounding(radius: f32) -> Rounding {
+    Rounding {
+        nw: radius,
+        ne: radius,
+        sw: 0.0,
+        se: 0.0,
+    }
+}
+
+fn panel_rounding() -> Rounding {
+    attached_panel_rounding(PANEL_RADIUS)
+}
+
 pub fn panel_frame(detail_open: bool) -> egui::Frame {
     egui::Frame::none()
         .fill(if detail_open {
@@ -203,7 +219,7 @@ pub fn panel_frame(detail_open: bool) -> egui::Frame {
             NIGHT
         })
         .stroke(Stroke::new(1.0_f32, PINK.gamma_multiply(0.55)))
-        .rounding(Rounding::same(PANEL_RADIUS))
+        .rounding(panel_rounding())
         .inner_margin(egui::Margin {
             left: PANEL_MARGIN,
             right: PANEL_MARGIN,
@@ -315,6 +331,21 @@ mod tests {
         assert!(state.enter_compact());
         assert_eq!(state.open(), Some(PanelKind::Settings));
         assert!(!state.is_transitioning());
+    }
+
+    #[test]
+    fn attached_panel_has_square_bottom_corners() {
+        let rounding = panel_rounding();
+        assert_eq!(rounding.nw, PANEL_RADIUS);
+        assert_eq!(rounding.ne, PANEL_RADIUS);
+        assert_eq!(rounding.sw, 0.0);
+        assert_eq!(rounding.se, 0.0);
+
+        let settings = attached_panel_rounding(20.0);
+        assert_eq!(settings.nw, 20.0);
+        assert_eq!(settings.ne, 20.0);
+        assert_eq!(settings.sw, 0.0);
+        assert_eq!(settings.se, 0.0);
     }
 
     #[test]

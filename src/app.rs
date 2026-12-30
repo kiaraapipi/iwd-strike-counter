@@ -1,14 +1,17 @@
 use crate::{
     audio::SoundBoard,
     badges::BadgeTextures,
-    capture::CaptureHandle,
+    capture::{CaptureHandle, CaptureStatus},
     core::v2::DomainEvent,
     core::{Badge, BadgeRarity, BADGES},
     fonts::font,
     inventory_view::{self, OwnedBadge},
     message::{AppEvent, SaveCommand},
-    net::{LocalIdentity, NetworkHandle, PseudoPersistence, PseudoUpdateError, RegistrySnapshot},
-    panel::{PanelKind, EYES},
+    net::{
+        LocalIdentity, NetError, NetworkDiagnostic, NetworkHandle, PseudoPersistence,
+        PseudoUpdateError, RegistrySnapshot,
+    },
+    panel::{attached_panel_rounding, PanelKind, EYES},
     ranking_view,
     rendering::{self, GlassRenderer},
     runtime::SharedV2,
@@ -220,6 +223,10 @@ struct InterfaceActions {
     edit_pseudo: bool,
     apply_pseudo: bool,
     cancel_pseudo: bool,
+    open_diagnostic: bool,
+    close_diagnostic: bool,
+    retry_capture: bool,
+    add_manual_peer: bool,
 }
 
 impl InterfaceActions {
@@ -250,6 +257,10 @@ impl InterfaceActions {
         self.edit_pseudo |= other.edit_pseudo;
         self.apply_pseudo |= other.apply_pseudo;
         self.cancel_pseudo |= other.cancel_pseudo;
+        self.open_diagnostic |= other.open_diagnostic;
+        self.close_diagnostic |= other.close_diagnostic;
+        self.retry_capture |= other.retry_capture;
+        self.add_manual_peer |= other.add_manual_peer;
     }
 }
 
@@ -292,6 +303,15 @@ struct SettingsView {
     native_wayland: bool,
     allow_total_edit: bool,
     total_edit_in_flight: bool,
+}
+
+struct DiagnosticView<'a> {
+    capture: Option<CaptureStatus>,
+    network: Option<NetworkDiagnostic>,
+    manual_peer_value: &'a mut String,
+    diagnostic_error: Option<&'a str>,
+    diagnostic_notice: Option<&'a str>,
+    native_wayland: bool,
 }
 
 impl SettingsView {
@@ -361,9 +381,13 @@ pub struct NetworkSession {
 
 impl NetworkSession {
     fn network_available(&self) -> bool {
-        self.handle
-            .as_ref()
-            .is_some_and(NetworkHandle::is_available)
+        self.handle.as_ref().is_some_and(|handle| {
+            handle.is_available() || handle.has_manual_peers()
+        })
+    }
+
+    fn diagnostic(&self) -> Option<NetworkDiagnostic> {
+        self.handle.as_ref().map(NetworkHandle::diagnostic)
     }
 }
 
@@ -372,11 +396,20 @@ fn registry_with_local_fallback(
     network: &NetworkSession,
 ) -> Result<(RegistrySnapshot, Option<String>), String> {
     let network_error = match network.handle.as_ref() {
-        Some(handle) if handle.is_available() => match handle.registry_snapshot() {
-            Ok(registry) => return Ok((registry, None)),
+        Some(handle) => match handle.registry_snapshot() {
+            Ok(registry) => {
+                let warning = if handle.is_available() {
+                    None
+                } else {
+                    Some(
+                        "Classement réseau dégradé. Les pairs manuels validés et le joueur local restent visibles ; le comptage local continue.".to_string(),
+                    )
+                };
+                return Ok((registry, warning));
+            }
             Err(error) => error,
         },
-        _ => {
+        None => {
             return shared
                 .local_registry(&network.identity)
                 .map(|registry| (registry, None))
@@ -422,7 +455,6 @@ pub struct ClickerApp {
     badge_textures: BadgeTextures,
     audio: SoundBoard,
     played_sounds: HashSet<SoundKey>,
-    capture_error: Option<String>,
     confirming: bool,
     reset_in_flight: bool,
     confirmation_value: String,
@@ -452,6 +484,10 @@ pub struct ClickerApp {
     pseudo_edit_value: String,
     pseudo_edit_error: Option<String>,
     pseudo_edit_notice: Option<String>,
+    diagnostic_open: bool,
+    manual_peer_value: String,
+    diagnostic_error: Option<String>,
+    diagnostic_notice: Option<String>,
     last_update_time: Option<f64>,
     last_domain_sync: Option<f64>,
     last_registry_sync: Option<f64>,
@@ -496,18 +532,6 @@ impl ClickerApp {
             });
         }
         let pseudo_edit_value = network.identity.pseudo.clone();
-        let capture_error = capture.as_ref().and_then(|capture| {
-            let status = capture.status();
-            if status.errors.is_empty() {
-                None
-            } else {
-                Some(format!(
-                    "{} [{} périphérique(s) capturé(s)]",
-                    status.errors.join(" ; "),
-                    status.devices.len()
-                ))
-            }
-        });
         Self {
             shared,
             events,
@@ -526,7 +550,6 @@ impl ClickerApp {
             badge_textures,
             audio: SoundBoard::new(),
             played_sounds: HashSet::new(),
-            capture_error,
             confirming: false,
             reset_in_flight: false,
             confirmation_value: String::new(),
@@ -556,6 +579,10 @@ impl ClickerApp {
             pseudo_edit_value,
             pseudo_edit_error: None,
             pseudo_edit_notice: None,
+            diagnostic_open: false,
+            manual_peer_value: String::new(),
+            diagnostic_error: None,
+            diagnostic_notice: None,
             last_update_time: None,
             last_domain_sync: None,
             last_registry_sync: None,
@@ -616,6 +643,9 @@ impl ClickerApp {
         self.pseudo_editing = false;
         self.pseudo_edit_error = None;
         self.pseudo_edit_notice = None;
+        self.diagnostic_open = false;
+        self.diagnostic_error = None;
+        self.diagnostic_notice = None;
         if self.allow_total_edit {
             self.total_edit_error = None;
             self.total_edit_notice = None;
@@ -675,10 +705,73 @@ impl ClickerApp {
         // Modifier le pseudo est une action extérieure : elle annule la saisie
         // du Reset sans pouvoir la confirmer à la place de l'utilisateur.
         self.clear_reset_flow();
+        self.diagnostic_open = false;
+        self.diagnostic_error = None;
+        self.diagnostic_notice = None;
         self.pseudo_editing = true;
         self.pseudo_edit_value = self.network.identity.pseudo.clone();
         self.pseudo_edit_error = None;
         self.pseudo_edit_notice = None;
+    }
+
+    fn set_diagnostic_open(&mut self, open: bool) {
+        if self.reset_in_flight || self.total_edit_in_flight {
+            return;
+        }
+        if open {
+            self.clear_reset_flow();
+            self.pseudo_editing = false;
+            self.pseudo_edit_error = None;
+            self.pseudo_edit_notice = None;
+        }
+        self.diagnostic_open = open;
+        self.diagnostic_error = None;
+        self.diagnostic_notice = None;
+    }
+
+    fn retry_capture(&mut self) {
+        if !self.diagnostic_open {
+            return;
+        }
+        self.diagnostic_error = None;
+        self.diagnostic_notice = None;
+        let result = match self.capture.as_ref() {
+            Some(capture) => capture.retry(),
+            None => Err("Capture désactivée ou indisponible.".into()),
+        };
+        match result {
+            Ok(()) => {
+                self.diagnostic_notice =
+                    Some("Réessai demandé. Le statut va s’actualiser.".into());
+            }
+            Err(error) => self.diagnostic_error = Some(error),
+        }
+    }
+
+    fn add_manual_peer(&mut self) {
+        if !self.diagnostic_open {
+            return;
+        }
+        self.diagnostic_error = None;
+        self.diagnostic_notice = None;
+        let value = self.manual_peer_value.trim().to_string();
+        let result = match self.network.handle.as_ref() {
+            Some(handle) => handle.add_manual_peer(&value),
+            None => Err(NetError::ManualPeer(
+                "le runtime réseau local est indisponible".into(),
+            )),
+        };
+        match result {
+            Ok(pseudo) => {
+                // Ne pas attendre le prochain intervalle de classement pour
+                // rendre le pair manuel visible dans l’IHM.
+                self.refresh_registry();
+                self.diagnostic_notice = Some(format!(
+                    "{pseudo} est ajouté pour cette session. Le pair sera interrogé à nouveau automatiquement."
+                ));
+            }
+            Err(error) => self.diagnostic_error = Some(error.to_string()),
+        }
     }
 
     fn apply_pseudo(&mut self) {
@@ -756,6 +849,11 @@ impl ClickerApp {
         if !self.cover_open || self.confirming || self.total_edit_in_flight {
             return;
         }
+        // Le tiroir de confirmation remplace le contenu de Paramètres ;
+        // ne pas laisser le Diagnostic ouvert au-dessus de ce flux.
+        self.diagnostic_open = false;
+        self.diagnostic_error = None;
+        self.diagnostic_notice = None;
         self.confirming = true;
         self.reset_in_flight = false;
         self.confirmation_value.clear();
@@ -906,7 +1004,10 @@ impl ClickerApp {
         match event {
             AppEvent::DomainEvents(envelopes) => self.handle_domain_events(envelopes),
             AppEvent::CounterFailed(error) => self.status = Some(error),
-            AppEvent::CaptureStopped(error) => self.capture_error = Some(error),
+            AppEvent::CaptureStopped(_) => {
+                // Le backend publie déjà l'erreur dans CaptureStatus. Elle reste
+                // confinée à Paramètres > Diagnostic, jamais au widget principal.
+            }
             AppEvent::SaveFailed(error) => self.status = Some(error),
             AppEvent::SaveCompleted => {}
             AppEvent::SaveWarning(error) | AppEvent::NetworkWarning(error) => {
@@ -1046,6 +1147,7 @@ impl ClickerApp {
         // Coupe, coffre ou roue : l'action demandée est exécutée après l'annulation
         // de la confirmation, jamais à la place d'une validation du Reset.
         self.cancel_confirmation_for_outside_action();
+        self.diagnostic_open = false;
         let mode = match self.mode {
             DisplayMode::Compact => WidgetMode::Compact,
             DisplayMode::Normal => WidgetMode::Normal,
@@ -1090,6 +1192,18 @@ impl ClickerApp {
         if actions.cancel_pseudo {
             self.pseudo_editing = false;
             self.pseudo_edit_error = None;
+        }
+        if actions.open_diagnostic {
+            self.set_diagnostic_open(true);
+        }
+        if actions.close_diagnostic {
+            self.set_diagnostic_open(false);
+        }
+        if actions.retry_capture {
+            self.retry_capture();
+        }
+        if actions.add_manual_peer {
+            self.add_manual_peer();
         }
         if actions.toggle_ranking {
             self.toggle_v2_panel(PanelKind::Ranking);
@@ -1176,11 +1290,7 @@ impl ClickerApp {
         let origin = render_origin(ctx, self.pending_viewport_origin);
         let main_rect = main_rect_at(origin, layout);
         let panel_rect = panel_rect_at(origin, layout, panel_animation);
-        let status = self
-            .status
-            .clone()
-            .or_else(|| self.warning.clone())
-            .or_else(|| self.capture_error.clone());
+        let status = self.status.clone().or_else(|| self.warning.clone());
         let visible_rows =
             ranking_view::visible_rows(&self.registry, self.network.network_available());
         let rank = visible_rows
@@ -1235,6 +1345,19 @@ impl ClickerApp {
         let mut pseudo_edit_value = self.pseudo_edit_value.clone();
         let pseudo_edit_error = self.pseudo_edit_error.clone();
         let pseudo_edit_notice = self.pseudo_edit_notice.clone();
+        let mut manual_peer_value = self.manual_peer_value.clone();
+        let diagnostic_error = self.diagnostic_error.clone();
+        let diagnostic_notice = self.diagnostic_notice.clone();
+        let diagnostic_capture = if self.diagnostic_open {
+            self.capture.as_ref().map(CaptureHandle::status)
+        } else {
+            None
+        };
+        let diagnostic_network = if self.diagnostic_open {
+            self.network.diagnostic()
+        } else {
+            None
+        };
 
         egui::CentralPanel::default()
             .frame(egui::Frame::none())
@@ -1243,7 +1366,23 @@ impl ClickerApp {
                 // l'ait réellement appliquée à la viewport native.
                 ui.set_clip_rect(ctx.screen_rect());
                 if layout.panel_present {
-                    if displayed_panel == Some(PanelKind::Settings) && self.pseudo_editing {
+                    if displayed_panel == Some(PanelKind::Settings) && self.diagnostic_open {
+                        let view = DiagnosticView {
+                            capture: diagnostic_capture,
+                            network: diagnostic_network,
+                            manual_peer_value: &mut manual_peer_value,
+                            diagnostic_error: diagnostic_error.as_deref(),
+                            diagnostic_notice: diagnostic_notice.as_deref(),
+                            native_wayland: self.native_wayland,
+                        };
+                        let diagnostic_actions = ui
+                            .scope(|ui| {
+                                ui.set_opacity(panel_animation.clamp(0.0, 1.0));
+                                show_diagnostic_ui(ui, panel_rect, view)
+                            })
+                            .inner;
+                        actions.merge(diagnostic_actions);
+                    } else if displayed_panel == Some(PanelKind::Settings) && self.pseudo_editing {
                         let pseudo_actions = ui
                             .scope(|ui| {
                                 ui.set_opacity(panel_animation.clamp(0.0, 1.0));
@@ -1313,6 +1452,7 @@ impl ClickerApp {
                 if reset_tray_animation > 0.0
                     && displayed_panel == Some(PanelKind::Settings)
                     && !self.pseudo_editing
+                    && !self.diagnostic_open
                     && !switching_from_reset
                 {
                     let confirmation_actions = ui
@@ -1347,6 +1487,11 @@ impl ClickerApp {
             self.pseudo_edit_notice = None;
         }
         self.pseudo_edit_value = pseudo_edit_value;
+        if manual_peer_value != self.manual_peer_value {
+            self.diagnostic_error = None;
+            self.diagnostic_notice = None;
+        }
+        self.manual_peer_value = manual_peer_value;
         let filtered_value = sanitize_confirmation_value(&confirmation_value);
         if filtered_value != self.confirmation_value {
             self.confirmation_error = None;
@@ -1389,9 +1534,13 @@ impl eframe::App for ClickerApp {
             && !self.reset_in_flight
             && !self.total_edit_in_flight
         {
-            let settings_was_open = self.show_options();
-            if self.v2_ui.escape() && settings_was_open {
-                self.close_options();
+            if self.diagnostic_open {
+                self.set_diagnostic_open(false);
+            } else {
+                let settings_was_open = self.show_options();
+                if self.v2_ui.escape() && settings_was_open {
+                    self.close_options();
+                }
             }
         }
         self.configure_viewport_once(ctx);
@@ -1557,7 +1706,7 @@ impl eframe::App for ClickerApp {
         } else {
             // Le réseau et l'expiration du taux ne passent pas par un événement
             // egui : un réveil borné est nécessaire même sans clic utilisateur.
-            let delay = if self.v2_ui.ranking_polling_open() {
+            let delay = if self.v2_ui.ranking_polling_open() || self.diagnostic_open {
                 Duration::from_millis(250)
             } else {
                 Duration::from_secs(1)
@@ -2192,12 +2341,7 @@ fn show_settings_ui(
     renderer: &Arc<Mutex<GlassRenderer>>,
 ) -> InterfaceActions {
     let mut actions = InterfaceActions::default();
-    let rounding = Rounding {
-        nw: 20.0,
-        ne: 20.0,
-        sw: 0.0,
-        se: 0.0,
-    };
+    let rounding = attached_panel_rounding(20.0);
     let border = if view.cover_open { RED_BRIGHT } else { PINK };
 
     // Ombres du panneau dans la viewport partagée. Les ombres natives externes
@@ -2357,9 +2501,53 @@ fn show_settings_ui(
     );
     paint_focus(ui, pseudo_rect, &pseudo_response, Rounding::same(8.0));
 
+    let diagnostic_rect = Rect::from_center_size(
+        Pos2::new(pseudo_rect.left() - 8.0 - 39.0, header_rect.center().y),
+        Vec2::new(78.0, 28.0),
+    );
+    let diagnostic_sense = if view.interaction_locked() {
+        Sense::hover()
+    } else {
+        Sense::click()
+    };
+    let diagnostic_response = ui
+        .interact(
+            diagnostic_rect,
+            Id::new("v05_open_diagnostic"),
+            diagnostic_sense,
+        )
+        .on_hover_text("Capture et réseau local");
+    if diagnostic_response.clicked() && !view.interaction_locked() {
+        actions.open_diagnostic = true;
+    }
+    paint_solid_round_rect(
+        ui,
+        diagnostic_rect,
+        Rounding::same(8.0),
+        0.0,
+        alpha(Color32::from_rgb(34, 48, 77), 0xcc),
+        Stroke::new(1.0_f32, alpha(HAIR, 0x55)),
+    );
+    paint_text(
+        ui,
+        diagnostic_rect.center(),
+        egui::Align2::CENTER_CENTER,
+        "Diagnostic",
+        10.0,
+        750,
+        HAIR,
+        0.0,
+    );
+    paint_focus(
+        ui,
+        diagnostic_rect,
+        &diagnostic_response,
+        Rounding::same(8.0),
+    );
+
     let drag_rect = Rect::from_min_max(
         header_rect.min,
-        Pos2::new(pseudo_rect.left() - 8.0, header_rect.bottom()),
+        Pos2::new(diagnostic_rect.left() - 8.0, header_rect.bottom()),
     );
     let drag_sense = if view.native_wayland || view.interaction_locked() {
         Sense::hover()
@@ -2534,6 +2722,246 @@ fn show_settings_ui(
     actions
 }
 
+fn diagnostic_text(ui: &mut egui::Ui, text: &str, color: Color32) {
+    ui.add(
+        egui::Label::new(egui::RichText::new(text).size(12.0).color(color)).wrap(true),
+    );
+}
+
+fn diagnostic_heading(ui: &mut egui::Ui, text: &str) {
+    ui.add_space(4.0);
+    ui.add(
+        egui::Label::new(egui::RichText::new(text).size(11.0).color(HAIR).strong()).wrap(true),
+    );
+    ui.add_space(4.0);
+}
+
+#[allow(clippy::too_many_lines)]
+fn show_diagnostic_ui(
+    ui: &mut egui::Ui,
+    panel_rect: Rect,
+    view: DiagnosticView<'_>,
+) -> InterfaceActions {
+    let DiagnosticView {
+        capture,
+        network,
+        manual_peer_value,
+        diagnostic_error,
+        diagnostic_notice,
+        native_wayland,
+    } = view;
+    let mut actions = InterfaceActions::default();
+    let rounding = attached_panel_rounding(20.0);
+    ui.set_clip_rect(panel_rect);
+    paint_gradient_rect(
+        ui,
+        panel_rect,
+        rounding,
+        155.0,
+        &[
+            GradientStop {
+                at: 0.0,
+                color: PANEL_LIGHT,
+            },
+            GradientStop {
+                at: 1.0,
+                color: NAVY,
+            },
+        ],
+        None,
+        Stroke::new(1.0_f32, PINK),
+    );
+
+    let header_rect = Rect::from_min_size(
+        panel_rect.min + Vec2::new(1.0, 1.0),
+        Vec2::new(panel_rect.width() - 2.0, 44.0),
+    );
+    ui.painter().line_segment(
+        [header_rect.left_bottom(), header_rect.right_bottom()],
+        Stroke::new(1.0_f32, alpha(HAIR, 0x22)),
+    );
+    paint_text(
+        ui,
+        Pos2::new(header_rect.left() + 18.0, header_rect.center().y),
+        egui::Align2::LEFT_CENTER,
+        "Diagnostic",
+        17.0,
+        850,
+        WHITE,
+        0.0,
+    );
+    let close_rect = Rect::from_center_size(
+        Pos2::new(header_rect.right() - 30.0, header_rect.center().y),
+        Vec2::splat(32.0),
+    );
+    let close_response = ui
+        .interact(
+            close_rect,
+            Id::new("v05_close_diagnostic"),
+            Sense::click(),
+        )
+        .on_hover_text("Revenir aux Paramètres");
+    if close_response.clicked() {
+        actions.close_diagnostic = true;
+    }
+    paint_close_icon(ui, close_rect, MUTED);
+    paint_focus(ui, close_rect, &close_response, Rounding::same(8.0));
+
+    let drag_rect = Rect::from_min_max(
+        header_rect.min,
+        Pos2::new(close_rect.left() - 8.0, header_rect.bottom()),
+    );
+    let drag_response = ui.interact(
+        drag_rect,
+        Id::new("v05_diagnostic_drag"),
+        if native_wayland {
+            Sense::hover()
+        } else {
+            Sense::drag()
+        },
+    );
+    actions.start_drag = drag_response.drag_started() && !native_wayland;
+
+    let body_rect = Rect::from_min_max(
+        Pos2::new(panel_rect.left() + 19.0, header_rect.bottom() + 10.0),
+        Pos2::new(panel_rect.right() - 19.0, panel_rect.bottom() - 42.0),
+    );
+    ui.allocate_ui_at_rect(body_rect, |ui| {
+        egui::ScrollArea::vertical().show(ui, |ui| {
+            diagnostic_heading(ui, "CAPTURE PHYSIQUE");
+            match capture.as_ref() {
+                Some(status) => {
+                    let backend = if status.active {
+                        "Backend actif"
+                    } else {
+                        "Backend configuré"
+                    };
+                    diagnostic_text(ui, &format!("{backend} : {}", status.backend), TEXT);
+                    diagnostic_text(
+                        ui,
+                        if status.active {
+                            "État : capture active."
+                        } else {
+                            "État : inactive ou aucun périphérique accessible."
+                        },
+                        if status.active { HAIR } else { ERROR },
+                    );
+                    diagnostic_text(
+                        ui,
+                        "Règle du domaine : 1 clic physique = +1 réel et +1 virtuel, sans clic d’IHM ajouté.",
+                        MUTED,
+                    );
+                    if status.devices.is_empty() {
+                        diagnostic_text(ui, "Périphériques capturés : aucun.", MUTED);
+                    } else {
+                        diagnostic_text(ui, "Périphériques capturés :", TEXT);
+                        for device in &status.devices {
+                            diagnostic_text(ui, &format!("• {device}"), TEXT);
+                        }
+                    }
+                    for error in &status.errors {
+                        diagnostic_text(ui, error, ERROR);
+                    }
+                    ui.add_space(6.0);
+                    if ui
+                        .add_enabled(
+                            status.can_retry,
+                            egui::Button::new("Réessayer la détection"),
+                        )
+                        .clicked()
+                    {
+                        actions.retry_capture = true;
+                    }
+                }
+                None => {
+                    diagnostic_text(
+                        ui,
+                        "Capture désactivée ou indisponible. Aucun backend actif n’est déclaré.",
+                        ERROR,
+                    );
+                }
+            }
+
+            ui.add_space(10.0);
+            ui.separator();
+            diagnostic_heading(ui, "RÉSEAU LOCAL");
+            match network.as_ref() {
+                Some(diagnostic) => {
+                    diagnostic_text(
+                        ui,
+                        &format!(
+                            "Adresse HTTP locale : {}:{}",
+                            diagnostic.local_addr, diagnostic.local_port
+                        ),
+                        TEXT,
+                    );
+                    diagnostic_text(
+                        ui,
+                        &format!("Découverte : {}", diagnostic.mode.label()),
+                        TEXT,
+                    );
+                    if let Some(address) = diagnostic.mdns_local {
+                        diagnostic_text(ui, &format!("Socket mDNS local : {address}"), MUTED);
+                    }
+                    diagnostic_text(
+                        ui,
+                        if diagnostic.available {
+                            "Runtime réseau : disponible."
+                        } else {
+                            "Runtime réseau : dégradé ou arrêté. Le comptage local continue."
+                        },
+                        if diagnostic.available { HAIR } else { ERROR },
+                    );
+                    if let Some(reason) = diagnostic.fallback_reason.as_deref() {
+                        diagnostic_text(ui, &format!("Raison du repli : {reason}"), ERROR);
+                    }
+                    diagnostic_text(
+                        ui,
+                        &format!("Pairs manuels dans cette session : {}", diagnostic.manual_peers),
+                        MUTED,
+                    );
+                    diagnostic_text(
+                        ui,
+                        "Secours manuel : sur l’autre PC, relever son adresse HTTP locale ci-dessus, puis saisir IPv4:port ici. Validation HTTP et protocole requises. Pair non persisté.",
+                        MUTED,
+                    );
+                    ui.add_space(5.0);
+                    ui.add(
+                        egui::TextEdit::singleline(&mut *manual_peer_value)
+                            .desired_width((body_rect.width() - 12.0).max(80.0))
+                            .hint_text("192.168.1.20:43127"),
+                    );
+                    ui.add_space(5.0);
+                    if ui.add(egui::Button::new("Valider et ajouter")).clicked() {
+                        actions.add_manual_peer = true;
+                    }
+                }
+                None => {
+                    diagnostic_text(
+                        ui,
+                        "Runtime réseau indisponible. Le comptage et le classement local restent utilisables ; l’ajout manuel est désactivé.",
+                        ERROR,
+                    );
+                }
+            }
+        });
+    });
+
+    if let Some(message) = diagnostic_error.or(diagnostic_notice) {
+        paint_text(
+            ui,
+            Pos2::new(panel_rect.center().x, panel_rect.bottom() - 19.0),
+            egui::Align2::CENTER_CENTER,
+            &shorten(message, 82),
+            10.0,
+            500,
+            if diagnostic_error.is_some() { ERROR } else { HAIR },
+            0.0,
+        );
+    }
+    actions
+}
+
 fn show_pseudo_editor_ui(
     ui: &mut egui::Ui,
     panel_rect: Rect,
@@ -2543,12 +2971,7 @@ fn show_pseudo_editor_ui(
     native_wayland: bool,
 ) -> InterfaceActions {
     let mut actions = InterfaceActions::default();
-    let rounding = Rounding {
-        nw: 20.0,
-        ne: 20.0,
-        sw: 0.0,
-        se: 0.0,
-    };
+    let rounding = attached_panel_rounding(20.0);
     ui.set_clip_rect(panel_rect);
     paint_gradient_rect(
         ui,
@@ -4803,6 +5226,29 @@ mod tests {
         assert!(!interval_elapsed(Some(10.0), 10.249, DOMAIN_SYNC_INTERVAL));
         assert!(interval_elapsed(Some(10.0), 10.250, DOMAIN_SYNC_INTERVAL));
         assert!(interval_elapsed(Some(10.0), 11.0, REGISTRY_SYNC_CLOSED));
+    }
+
+    #[test]
+    fn diagnostic_actions_survive_interface_merge() {
+        let mut actions = InterfaceActions {
+            open_diagnostic: true,
+            ..InterfaceActions::default()
+        };
+        actions.merge(InterfaceActions {
+            retry_capture: true,
+            add_manual_peer: true,
+            ..InterfaceActions::default()
+        });
+        assert!(actions.open_diagnostic);
+        assert!(actions.retry_capture);
+        assert!(actions.add_manual_peer);
+        assert!(!actions.close_diagnostic);
+
+        actions.merge(InterfaceActions {
+            close_diagnostic: true,
+            ..InterfaceActions::default()
+        });
+        assert!(actions.close_diagnostic);
     }
 
     #[test]

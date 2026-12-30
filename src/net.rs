@@ -7,6 +7,9 @@
 //! `nix`, ajoutée pour l'arrêt non bloquant de la capture evdev, est documentée
 //! séparément dans `tests/LOT5-INTEGRATION.md`.
 
+#[cfg(target_os = "linux")]
+mod linux_socket;
+
 use rand::Rng;
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, HashMap, HashSet};
@@ -65,6 +68,8 @@ pub enum NetError {
     InvalidJson(#[from] serde_json::Error),
     #[error("configuration réseau invalide : {0}")]
     InvalidConfig(String),
+    #[error("pair manuel refusé : {0}")]
+    ManualPeer(String),
 }
 
 fn invalid(message: &str) -> NetError {
@@ -754,6 +759,8 @@ impl DiscoveryCache {
 pub struct DiscoverySocket {
     socket: UdpSocket,
     pub multicast: bool,
+    pub local_addr: SocketAddr,
+    pub fallback_reason: Option<String>,
 }
 
 #[derive(Debug)]
@@ -763,28 +770,59 @@ pub struct ReceivedPacket {
 }
 
 impl DiscoverySocket {
-    /// Écoute le multicast mDNS sur le port 5353. En cas d'échec (par exemple si
-    /// Avahi occupe déjà le port), repli sur un port éphémère : la découverte se
-    /// fait par requêtes actives en unicast (bit QU) et les départs sont détectés
-    /// par les échecs de polling HTTP.
-    pub fn bind() -> std::io::Result<Self> {
-        if let Ok(socket) = UdpSocket::bind((Ipv4Addr::UNSPECIFIED, MDNS_PORT)) {
-            if socket
-                .join_multicast_v4(&MDNS_GROUP, &Ipv4Addr::UNSPECIFIED)
-                .is_ok()
-            {
-                socket.set_read_timeout(Some(Duration::from_millis(250)))?;
-                return Ok(Self {
-                    socket,
-                    multicast: true,
-                });
+    /// Écoute le multicast mDNS sur le port 5353 avec réutilisation du socket.
+    /// Si le système refuse ce mode, un port éphémère conserve les requêtes QU ;
+    /// le Pair manuel reste alors disponible dans Paramètres > Diagnostic.
+    pub fn bind(interface: Ipv4Addr) -> std::io::Result<Self> {
+        #[cfg(target_os = "linux")]
+        let primary = linux_socket::bind_mdns_socket(interface, MDNS_GROUP, MDNS_PORT);
+        #[cfg(not(target_os = "linux"))]
+        let primary = UdpSocket::bind((Ipv4Addr::UNSPECIFIED, MDNS_PORT)).and_then(|socket| {
+            socket.join_multicast_v4(&MDNS_GROUP, &interface)?;
+            Ok(socket)
+        });
+
+        let (socket, multicast, fallback_reason) = match primary {
+            Ok(socket) => (socket, true, None),
+            Err(error) => {
+                let reason = error.to_string();
+                eprintln!(
+                    "iWD Strike Counter : network event=mdns_bind_fallback interface={interface} port={MDNS_PORT} error={reason:?}"
+                );
+                let socket = UdpSocket::bind((interface, 0))?;
+                let mut fallback_reason = reason;
+                #[cfg(target_os = "linux")]
+                if let Err(error) = linux_socket::configure_fallback_socket(&socket, interface) {
+                    eprintln!(
+                        "iWD Strike Counter : network event=mdns_fallback_interface_error interface={interface} error={error}"
+                    );
+                    fallback_reason.push_str(&format!(
+                        " ; configuration de l’interface du repli impossible : {error}"
+                    ));
+                }
+                #[cfg(not(target_os = "linux"))]
+                if let Err(error) = socket.join_multicast_v4(&MDNS_GROUP, &interface) {
+                    eprintln!(
+                        "iWD Strike Counter : network event=mdns_fallback_interface_error interface={interface} error={error}"
+                    );
+                    fallback_reason.push_str(&format!(
+                        " ; configuration de l’interface du repli impossible : {error}"
+                    ));
+                }
+                (socket, false, Some(fallback_reason))
             }
-        }
-        let socket = UdpSocket::bind((Ipv4Addr::UNSPECIFIED, 0))?;
+        };
         socket.set_read_timeout(Some(Duration::from_millis(250)))?;
+        let local_addr = socket.local_addr()?;
+        eprintln!(
+            "iWD Strike Counter : network event=mdns_bound interface={interface} local={local_addr} multicast={multicast} fallback={}",
+            fallback_reason.as_deref().unwrap_or("none")
+        );
         Ok(Self {
             socket,
-            multicast: false,
+            multicast,
+            local_addr,
+            fallback_reason,
         })
     }
 
@@ -792,12 +830,24 @@ impl DiscoverySocket {
         Ok(Self {
             socket: self.socket.try_clone()?,
             multicast: self.multicast,
+            local_addr: self.local_addr,
+            fallback_reason: self.fallback_reason.clone(),
         })
     }
 
     fn send_to(&self, packet: &[u8], target: SocketAddr) -> std::io::Result<()> {
-        self.socket.send_to(packet, target)?;
-        Ok(())
+        let result = self.socket.send_to(packet, target);
+        match &result {
+            Ok(sent) => eprintln!(
+                "iWD Strike Counter : network event=mdns_send local={} target={target} bytes={sent}",
+                self.local_addr
+            ),
+            Err(error) => eprintln!(
+                "iWD Strike Counter : network event=mdns_send_error local={} target={target} error={error}",
+                self.local_addr
+            ),
+        }
+        result.map(|_| ())
     }
 
     pub fn send_to_multicast(&self, packet: &[u8]) -> std::io::Result<()> {
@@ -830,10 +880,16 @@ impl DiscoverySocket {
     pub fn receive_packet(&self) -> Result<Option<ReceivedPacket>, NetError> {
         let mut buffer = [0u8; 9000];
         match self.socket.recv_from(&mut buffer) {
-            Ok((len, source)) => Ok(Some(ReceivedPacket {
-                bytes: buffer[..len].to_vec(),
-                source,
-            })),
+            Ok((len, source)) => {
+                eprintln!(
+                    "iWD Strike Counter : network event=mdns_receive local={} source={source} bytes={len}",
+                    self.local_addr
+                );
+                Ok(Some(ReceivedPacket {
+                    bytes: buffer[..len].to_vec(),
+                    source,
+                }))
+            }
             Err(error)
                 if error.kind() == std::io::ErrorKind::WouldBlock
                     || error.kind() == std::io::ErrorKind::TimedOut =>
@@ -1133,7 +1189,17 @@ fn write_http_response(
         "HTTP/1.0 {status}\r\nContent-Type: {content_type}\r\nContent-Length: {}\r\nCache-Control: no-store\r\nConnection: close\r\n\r\n{body}",
         body.len()
     );
-    stream.write_all(response.as_bytes())
+    let result = stream.write_all(response.as_bytes());
+    match &result {
+        Ok(()) => eprintln!(
+            "iWD Strike Counter : network event=http_response status={status:?} bytes={}",
+            response.len()
+        ),
+        Err(error) => eprintln!(
+            "iWD Strike Counter : network event=http_response_error status={status:?} error={error}"
+        ),
+    }
+    result
 }
 
 const MAX_CONSECUTIVE_DISCOVERY_ERRORS: u32 = 3;
@@ -1201,7 +1267,8 @@ impl StateServer {
                 break;
             }
             match listener.accept() {
-                Ok((mut stream, _)) => {
+                Ok((mut stream, peer)) => {
+                    eprintln!("iWD Strike Counter : network event=http_accept peer={peer}");
                     let _ = stream.set_read_timeout(Some(HTTP_TIMEOUT));
                     let _ = stream.set_write_timeout(Some(HTTP_TIMEOUT));
                     let request =
@@ -1393,6 +1460,29 @@ pub fn fetch_state(addr: Ipv4Addr, port: u16, timeout: Duration) -> Result<State
     parse_http_response(&raw)
 }
 
+/// Valide le repli manuel `IPv4:port` sans résoudre de nom ni accepter un port nul.
+pub fn parse_manual_peer(value: &str) -> Result<(Ipv4Addr, u16), NetError> {
+    let address = value.trim().parse::<SocketAddr>().map_err(|_| {
+        NetError::ManualPeer("format attendu : IPv4:port, par exemple 192.168.1.20:43127".into())
+    })?;
+    let SocketAddr::V4(address) = address else {
+        return Err(NetError::ManualPeer(
+            "une adresse IPv4 est requise, pas une adresse IPv6".into(),
+        ));
+    };
+    let addr = *address.ip();
+    let port = address.port();
+    if port == 0 {
+        return Err(NetError::ManualPeer("le port doit être non nul".into()));
+    }
+    if addr.is_unspecified() || addr.is_multicast() || addr.is_broadcast() {
+        return Err(NetError::ManualPeer(
+            "l'adresse doit être une adresse IPv4 unicast".into(),
+        ));
+    }
+    Ok((addr, port))
+}
+
 // ---------------------------------------------------------------------------
 // Registre des pairs : attente, compatibilité, ordre des états et présence
 // ---------------------------------------------------------------------------
@@ -1411,6 +1501,8 @@ pub struct Peer {
     pub state: Option<StateResponse>,
     pub missed_polls: u32,
     pub observed_version: u16,
+    /// Un pair manuel reste interrogé même sans annonce mDNS ou après un goodbye.
+    pub manual: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -1596,6 +1688,7 @@ impl PeerRegistry {
                         status,
                         state,
                         missed_polls: 0,
+                        manual: false,
                     },
                 );
             }
@@ -1604,7 +1697,9 @@ impl PeerRegistry {
         let removed_ids: Vec<String> = self
             .peers
             .iter()
-            .filter(|(_, peer)| update.removed.contains(&peer.info.instance_name))
+            .filter(|(_, peer)| {
+                !peer.manual && update.removed.contains(&peer.info.instance_name)
+            })
             .map(|(instance_id, _)| instance_id.clone())
             .collect();
         let mut removed = Vec::with_capacity(removed_ids.len());
@@ -1616,14 +1711,58 @@ impl PeerRegistry {
         removed
     }
 
+    fn insert_manual(&mut self, info: ServiceInfo) {
+        let instance_id = info.instance_id.clone();
+        let previous_state = self
+            .peers
+            .get(&instance_id)
+            .and_then(|peer| peer.state.clone());
+        self.peers.insert(
+            instance_id,
+            Peer {
+                observed_version: PROTOCOL_VERSION,
+                info,
+                status: PeerStatus::Pending,
+                state: previous_state,
+                missed_polls: 0,
+                manual: true,
+            },
+        );
+    }
+
+    /// Applique une validation manuelle comme une transaction. Une réponse
+    /// refusée restaure le pair précédent au lieu de le masquer ou de laisser
+    /// une nouvelle entrée fantôme dans le registre.
+    fn apply_manual_state(&mut self, info: ServiceInfo, state: StateResponse) -> PollOutcome {
+        let instance_id = info.instance_id.clone();
+        let previous = self.peers.get(&instance_id).cloned();
+        self.insert_manual(info);
+        let outcome = self.record_poll(&instance_id, Ok(StateReply::Compatible(state)));
+        if matches!(
+            outcome,
+            PollOutcome::Disordered | PollOutcome::Failed | PollOutcome::Incompatible { .. }
+        ) {
+            match previous {
+                Some(peer) => {
+                    self.peers.insert(instance_id, peer);
+                }
+                None => {
+                    self.peers.remove(&instance_id);
+                }
+            }
+        }
+        outcome
+    }
+
     /// Photographie les cibles sans garder le verrou pendant les entrées/sorties réseau.
     pub fn polling_targets(&self) -> Vec<(String, Ipv4Addr, u16)> {
         let mut targets: Vec<_> = self
             .peers
             .values()
             .filter(|peer| {
-                matches!(peer.status, PeerStatus::Pending | PeerStatus::Compatible)
-                    && peer.info.protocol_version == PROTOCOL_VERSION
+                peer.manual
+                    || (matches!(peer.status, PeerStatus::Pending | PeerStatus::Compatible)
+                        && peer.info.protocol_version == PROTOCOL_VERSION)
             })
             .map(|peer| {
                 (
@@ -1668,6 +1807,15 @@ impl PeerRegistry {
                 match ordering {
                     StateOrdering::Stale => {
                         peer.missed_polls = 0;
+                        // Une réponse périmée prouve malgré tout que le pair est
+                        // joignable. Si une découverte ou un ajout manuel a remis
+                        // ce pair en Pending tout en conservant un état valide,
+                        // ne pas le laisser invisible indéfiniment.
+                        if peer.state.is_some() {
+                            peer.status = PeerStatus::Compatible;
+                            peer.info.protocol_version = PROTOCOL_VERSION;
+                            peer.observed_version = PROTOCOL_VERSION;
+                        }
                         PollOutcome::Stale
                     }
                     StateOrdering::Disordered => {
@@ -1724,7 +1872,9 @@ impl PeerRegistry {
             .peers
             .iter()
             .filter(|(_, peer)| {
-                peer.status != PeerStatus::Incompatible && peer.missed_polls >= MAX_MISSED_POLLS
+                !peer.manual
+                    && peer.status != PeerStatus::Incompatible
+                    && peer.missed_polls >= MAX_MISSED_POLLS
             })
             .map(|(instance_id, _)| instance_id.clone())
             .collect();
@@ -1747,14 +1897,39 @@ impl PeerRegistry {
         self.peers.is_empty()
     }
 
+    pub fn manual_len(&self) -> usize {
+        self.peers.values().filter(|peer| peer.manual).count()
+    }
+
     /// Classement décroissant par total virtuel, départage stable par
     /// instance_id. Seuls les pairs ayant fourni un premier état V2 valide entrent.
     pub fn snapshot(&self, self_state: &StateResponse) -> Result<RegistrySnapshot, NetError> {
+        self.snapshot_filtered(self_state, true)
+    }
+
+    /// En cas de découverte dégradée, conserve uniquement les pairs manuels
+    /// validés au lieu d'afficher des pairs automatiques potentiellement périmés.
+    pub fn manual_snapshot(
+        &self,
+        self_state: &StateResponse,
+    ) -> Result<RegistrySnapshot, NetError> {
+        self.snapshot_filtered(self_state, false)
+    }
+
+    fn snapshot_filtered(
+        &self,
+        self_state: &StateResponse,
+        include_automatic: bool,
+    ) -> Result<RegistrySnapshot, NetError> {
         validate_state_response(self_state)?;
         let mut rows: Vec<(String, String, u64, u64, bool)> = self
             .peers
             .values()
-            .filter(|peer| peer.status == PeerStatus::Compatible)
+            .filter(|peer| {
+                (include_automatic || peer.manual)
+                    && peer.status == PeerStatus::Compatible
+                    && peer.missed_polls < MAX_MISSED_POLLS
+            })
             .filter_map(|peer| {
                 peer.state.as_ref().map(|state| {
                     (
@@ -1793,12 +1968,16 @@ impl PeerRegistry {
         let pending = self
             .peers
             .values()
-            .filter(|peer| peer.status == PeerStatus::Pending)
+            .filter(|peer| {
+                (include_automatic || peer.manual) && peer.status == PeerStatus::Pending
+            })
             .count();
         let mut incompatible: Vec<IncompatiblePeer> = self
             .peers
             .values()
-            .filter(|peer| peer.status == PeerStatus::Incompatible)
+            .filter(|peer| {
+                (include_automatic || peer.manual) && peer.status == PeerStatus::Incompatible
+            })
             .map(|peer| IncompatiblePeer {
                 instance_id: peer.info.instance_id.clone(),
                 pseudo: peer.info.pseudo.clone(),
@@ -2195,6 +2374,34 @@ fn announce_shared_to(
     socket.announce_to(&service, ttl, target)
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DiscoveryMode {
+    Multicast,
+    UnicastFallback,
+    Offline,
+}
+
+impl DiscoveryMode {
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Multicast => "mDNS multicast sur le port 5353",
+            Self::UnicastFallback => "Repli mDNS unicast sur port éphémère",
+            Self::Offline => "Réseau arrêté",
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct NetworkDiagnostic {
+    pub local_addr: Ipv4Addr,
+    pub local_port: u16,
+    pub mdns_local: Option<SocketAddr>,
+    pub mode: DiscoveryMode,
+    pub available: bool,
+    pub fallback_reason: Option<String>,
+    pub manual_peers: usize,
+}
+
 /// Possède les threads et les sockets. Sa fermeture envoie le goodbye mDNS puis
 /// arrête le serveur HTTP ; le `Drop` garantit ce nettoyage à la sortie d'eframe.
 pub struct NetworkHandle {
@@ -2214,7 +2421,8 @@ pub struct NetworkHandle {
 
 impl NetworkHandle {
     pub fn spawn(data_dir: &Path, local: Arc<Mutex<LocalState>>) -> Result<Self, NetError> {
-        let socket = DiscoverySocket::bind()?;
+        let interface = local_ipv4();
+        let socket = DiscoverySocket::bind(interface)?;
         let config = match load_config(data_dir)? {
             Some(config) => config,
             None => {
@@ -2240,11 +2448,7 @@ impl NetworkHandle {
             Arc::clone(&local),
             Arc::clone(&health),
         )?;
-        let service = Arc::new(Mutex::new(local_service(
-            &config,
-            local_ipv4(),
-            server.port(),
-        )));
+        let service = Arc::new(Mutex::new(local_service(&config, interface, server.port())));
         let registry = Arc::new(Mutex::new(PeerRegistry::new()));
         let shutdown = Arc::new(AtomicBool::new(false));
         let panel_open = Arc::new(AtomicBool::new(false));
@@ -2295,18 +2499,103 @@ impl NetworkHandle {
         !self.shutdown.load(Ordering::Acquire) && self.health.available()
     }
 
-    /// Instantané pour l'IHM, joueur local inclus.
+    /// Instantané pour l'IHM, joueur local inclus. Si la découverte est
+    /// dégradée, les pairs automatiques sont exclus et les pairs manuels
+    /// validés restent exploitables.
     pub fn registry_snapshot(&self) -> Result<RegistrySnapshot, NetError> {
+        if self.shutdown.load(Ordering::Acquire) {
+            return Err(NetError::InvalidConfig("runtime réseau arrêté".to_string()));
+        }
         let self_state = {
             let identity = lock_unpoison(&self.identity).clone();
             let local = lock_unpoison(&self.local).clone();
             StateResponse::from_local(&identity, &local)?
         };
-        lock_unpoison(&self.registry).snapshot(&self_state)
+        let registry = lock_unpoison(&self.registry);
+        if self.health.available() {
+            registry.snapshot(&self_state)
+        } else {
+            registry.manual_snapshot(&self_state)
+        }
+    }
+
+    pub fn has_manual_peers(&self) -> bool {
+        !self.shutdown.load(Ordering::Acquire) && lock_unpoison(&self.registry).manual_len() > 0
     }
 
     pub fn identity(&self) -> LocalIdentity {
         lock_unpoison(&self.identity).clone()
+    }
+
+    pub fn diagnostic(&self) -> NetworkDiagnostic {
+        let service = lock_unpoison(&self.service).clone();
+        let manual_peers = lock_unpoison(&self.registry).manual_len();
+        let (mode, mdns_local, fallback_reason) = match self.socket.as_ref() {
+            Some(socket) if socket.multicast => {
+                (DiscoveryMode::Multicast, Some(socket.local_addr), None)
+            }
+            Some(socket) => (
+                DiscoveryMode::UnicastFallback,
+                Some(socket.local_addr),
+                socket.fallback_reason.clone(),
+            ),
+            None => (DiscoveryMode::Offline, None, None),
+        };
+        NetworkDiagnostic {
+            local_addr: service.addr,
+            local_port: service.port,
+            mdns_local,
+            mode,
+            available: self.is_available(),
+            fallback_reason,
+            manual_peers,
+        }
+    }
+
+    /// Ajoute un pair après une validation HTTP complète de son identité V2.
+    /// Aucune donnée reçue ne mute le domaine local.
+    pub fn add_manual_peer(&self, value: &str) -> Result<String, NetError> {
+        let (addr, port) = parse_manual_peer(value)?;
+        let self_id = lock_unpoison(&self.identity).instance_id.clone();
+        let reply = fetch_state(addr, port, HTTP_TIMEOUT)?;
+        let state = match reply {
+            StateReply::Compatible(state) => state,
+            StateReply::Incompatible { protocol_version } => {
+                return Err(NetError::ManualPeer(format!(
+                    "protocole v{protocol_version} incompatible avec v{PROTOCOL_VERSION}"
+                )));
+            }
+        };
+        if state.instance_id == self_id {
+            return Err(NetError::ManualPeer(
+                "cette adresse correspond à la présente instance".into(),
+            ));
+        }
+
+        let instance_id = state.instance_id.clone();
+        let pseudo = state.pseudo.clone();
+        let info = ServiceInfo {
+            instance_id: instance_id.clone(),
+            pseudo: pseudo.clone(),
+            protocol_version: state.protocol_version,
+            instance_name: format!("{instance_id}.{SERVICE_TYPE}"),
+            host_name: format!("iwd-{instance_id}.local."),
+            addr,
+            port,
+        };
+        let outcome = lock_unpoison(&self.registry).apply_manual_state(info, state);
+        eprintln!(
+            "iWD Strike Counter : network event=manual_peer instance={instance_id} addr={addr} port={port} outcome={outcome:?}"
+        );
+        match outcome {
+            PollOutcome::Accepted { .. } | PollOutcome::Stale => Ok(pseudo),
+            PollOutcome::Disordered => Err(NetError::ManualPeer(
+                "un état local plus récent ou incohérent est déjà connu pour cette instance".into(),
+            )),
+            PollOutcome::Failed | PollOutcome::Incompatible { .. } => Err(NetError::ManualPeer(
+                "la validation du pair a échoué".into(),
+            )),
+        }
     }
 
     /// Persiste d'abord le pseudo, puis met à jour l'identité et envoie une
@@ -2428,22 +2717,49 @@ fn spawn_discovery(
                 match socket.receive_packet() {
                     Ok(Some(packet)) => {
                         record_success(true);
-                        if let Ok(Some(response)) = service_query_response(&packet.bytes) {
-                            let unicast = response == QueryResponse::Unicast
-                                || packet.source.port() != MDNS_PORT;
-                            let result = if unicast {
-                                announce_shared_to(&socket, &service, ANNOUNCE_TTL, packet.source)
-                            } else {
-                                announce_shared(&socket, &service, ANNOUNCE_TTL)
-                            };
-                            if let Err(error) = &result {
-                                eprintln!("iWD Strike Counter : réponse mDNS impossible : {error}");
+                        match service_query_response(&packet.bytes) {
+                            Ok(Some(response)) => {
+                                let unicast = response == QueryResponse::Unicast
+                                    || packet.source.port() != MDNS_PORT;
+                                let result = if unicast {
+                                    announce_shared_to(
+                                        &socket,
+                                        &service,
+                                        ANNOUNCE_TTL,
+                                        packet.source,
+                                    )
+                                } else {
+                                    announce_shared(&socket, &service, ANNOUNCE_TTL)
+                                };
+                                if let Err(error) = &result {
+                                    eprintln!(
+                                        "iWD Strike Counter : réponse mDNS impossible : {error}"
+                                    );
+                                }
+                                record_success(result.is_ok());
                             }
-                            record_success(result.is_ok());
+                            Ok(None) => {}
+                            Err(error) => eprintln!(
+                                "iWD Strike Counter : network event=mdns_query_error source={} error={error}",
+                                packet.source
+                            ),
                         }
-                        if let Ok(records) = parse_packet(&packet.bytes) {
-                            let update = cache.apply_records(&records, Instant::now());
-                            lock_unpoison(&registry).apply_discovery(update, &self_id);
+                        match parse_packet(&packet.bytes) {
+                            Ok(records) => {
+                                let update = cache.apply_records(&records, Instant::now());
+                                eprintln!(
+                                    "iWD Strike Counter : network event=mdns_records source={} records={} discovered={} removed={}",
+                                    packet.source,
+                                    records.len(),
+                                    update.discovered.len(),
+                                    update.removed.len()
+                                );
+                                lock_unpoison(&registry).apply_discovery(update, &self_id);
+                            }
+                            Err(error) => eprintln!(
+                                "iWD Strike Counter : network event=mdns_parse_error source={} error={error}",
+                                packet.source
+                            ),
                         }
                     }
                     Ok(None) => {
@@ -2476,20 +2792,33 @@ fn poll_targets(targets: Vec<PollingTarget>) -> Vec<(String, Result<StateReply, 
                 .map(|target| {
                     let target = target.clone();
                     let instance_id = target.instance_id.clone();
-                    let handle =
-                        scope.spawn(move || fetch_state(target.addr, target.port, HTTP_TIMEOUT));
-                    (instance_id, handle)
+                    let addr = target.addr;
+                    let port = target.port;
+                    let handle = scope.spawn(move || fetch_state(addr, port, HTTP_TIMEOUT));
+                    (instance_id, addr, port, handle)
                 })
                 .collect();
 
             handles
                 .into_iter()
-                .map(|(instance_id, handle)| {
+                .map(|(instance_id, addr, port, handle)| {
                     let result = handle.join().unwrap_or_else(|_| {
                         Err(NetError::InvalidHttp(
                             "thread de polling interrompu".to_string(),
                         ))
                     });
+                    let outcome = match &result {
+                        Ok(StateReply::Compatible(state)) => {
+                            format!("compatible revision={}", state.revision)
+                        }
+                        Ok(StateReply::Incompatible { protocol_version }) => {
+                            format!("incompatible v{protocol_version}")
+                        }
+                        Err(error) => format!("error={error}"),
+                    };
+                    eprintln!(
+                        "iWD Strike Counter : network event=http_poll instance={instance_id} addr={addr} port={port} outcome={outcome}"
+                    );
                     (instance_id, result)
                 })
                 .collect::<Vec<_>>()
@@ -3547,6 +3876,154 @@ mod tests {
         .unwrap();
         assert!(matches!(load_config(&dir), Err(NetError::InvalidJson(_))));
         std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn manual_peer_address_requires_unicast_ipv4_and_a_nonzero_port() {
+        assert_eq!(
+            parse_manual_peer(" 192.168.1.20:43127 ").unwrap(),
+            (Ipv4Addr::new(192, 168, 1, 20), 43_127)
+        );
+        assert_eq!(
+            parse_manual_peer("127.0.0.1:4001").unwrap(),
+            (Ipv4Addr::LOCALHOST, 4_001)
+        );
+        for invalid in [
+            "localhost:4001",
+            "192.168.1.20",
+            "192.168.1.20:0",
+            "0.0.0.0:4001",
+            "224.0.0.251:5353",
+            "255.255.255.255:4001",
+            "[::1]:4001",
+        ] {
+            assert!(parse_manual_peer(invalid).is_err(), "valeur acceptée : {invalid}");
+        }
+    }
+
+    #[test]
+    fn manual_peer_survives_goodbye_and_eviction_but_hidden_while_unreachable() {
+        let mut registry = PeerRegistry::new();
+        let service = fake_service("peer-1", "Alice", 4001);
+        let info = service_info(&service);
+        let instance_name = info.instance_name.clone();
+        registry.insert_manual(info);
+        let current = state("peer-1", "Alice", 12);
+        registry.record_poll("peer-1", reply(current.clone()));
+        assert_eq!(registry.manual_len(), 1);
+        assert_eq!(snapshot(&registry, 0).rows.len(), 2);
+
+        registry.apply_discovery(
+            DiscoveryUpdate {
+                discovered: Vec::new(),
+                removed: vec![instance_name],
+            },
+            "self",
+        );
+        assert_eq!(registry.len(), 1);
+        for _ in 0..MAX_MISSED_POLLS {
+            registry.record_poll(
+                "peer-1",
+                Err(NetError::InvalidHttp("test".to_string())),
+            );
+        }
+        registry.evict_unreachable();
+        assert_eq!(registry.len(), 1);
+        assert_eq!(snapshot(&registry, 0).rows.len(), 1);
+        assert_eq!(registry.polling_targets().len(), 1);
+
+        registry.record_poll("peer-1", reply(current));
+        assert_eq!(snapshot(&registry, 0).rows.len(), 2);
+    }
+
+    #[test]
+    fn refused_manual_state_restores_the_previous_validated_peer() {
+        let mut registry = PeerRegistry::new();
+        let info = service_info(&fake_service("peer-1", "Alice", 4001));
+        let current = state_with_metadata("peer-1", "Alice", 100, 1, 1, 5, 10);
+        registry.insert_manual(info.clone());
+        registry.record_poll("peer-1", reply(current.clone()));
+
+        let mut conflict = current.clone();
+        conflict.clicks = 101;
+        assert_eq!(
+            registry.apply_manual_state(info, conflict),
+            PollOutcome::Disordered
+        );
+        let peer = registry.peer("peer-1").unwrap();
+        assert_eq!(peer.status, PeerStatus::Compatible);
+        assert_eq!(peer.state.as_ref(), Some(&current));
+        assert!(peer.manual);
+        assert_eq!(snapshot(&registry, 0).rows.len(), 2);
+    }
+
+    #[test]
+    fn mismatched_manual_state_leaves_no_ghost_peer() {
+        let mut registry = PeerRegistry::new();
+        let info = service_info(&fake_service("peer-1", "Alice", 4001));
+        let other = state("peer-2", "Bob", 12);
+        assert_eq!(
+            registry.apply_manual_state(info, other),
+            PollOutcome::Failed
+        );
+        assert!(registry.is_empty());
+    }
+
+    #[test]
+    fn manual_peer_is_retried_even_after_an_incompatible_reply() {
+        let mut registry = PeerRegistry::new();
+        registry.insert_manual(service_info(&fake_service("peer-1", "Alice", 4001)));
+        registry.record_poll(
+            "peer-1",
+            Ok(StateReply::Incompatible { protocol_version: 9 }),
+        );
+        assert_eq!(registry.polling_targets().len(), 1);
+        assert_eq!(snapshot(&registry, 0).rows.len(), 1);
+    }
+
+    #[test]
+    fn stale_manual_reply_restores_a_previously_validated_peer() {
+        let mut registry = PeerRegistry::new();
+        let info = service_info(&fake_service("peer-1", "Alice", 4001));
+        let current = state_with_metadata("peer-1", "Alice", 100, 1, 1, 5, 10);
+        registry.insert_manual(info.clone());
+        registry.record_poll("peer-1", reply(current.clone()));
+        assert_eq!(snapshot(&registry, 0).rows.len(), 2);
+
+        // Une nouvelle validation manuelle conserve l'ancien état mais remet
+        // temporairement le pair en attente de sa réponse HTTP.
+        registry.insert_manual(info);
+        assert_eq!(snapshot(&registry, 0).rows.len(), 1);
+        let older = state_with_metadata("peer-1", "Alice", 1, 1, 1, 4, 0);
+        assert_eq!(
+            registry.record_poll("peer-1", reply(older)),
+            PollOutcome::Stale
+        );
+        assert_eq!(snapshot(&registry, 0).rows.len(), 2);
+        assert_eq!(registry.peer("peer-1").unwrap().state.as_ref(), Some(&current));
+    }
+
+    #[test]
+    fn manual_only_snapshot_excludes_automatic_peers() {
+        let mut registry = PeerRegistry::new();
+        let automatic = fake_service("automatic", "Auto", 4001);
+        discover(&mut registry, &automatic);
+        registry.record_poll("automatic", reply(state("automatic", "Auto", 20)));
+
+        let manual = service_info(&fake_service("manual", "Manuel", 4002));
+        registry.insert_manual(manual);
+        registry.record_poll("manual", reply(state("manual", "Manuel", 10)));
+        assert_eq!(snapshot(&registry, 0).rows.len(), 3);
+
+        let degraded = registry
+            .manual_snapshot(&state("self", "Moi", 0))
+            .unwrap();
+        assert_eq!(degraded.rows.len(), 2);
+        assert!(degraded.rows.iter().any(|row| row.instance_id == "manual"));
+        assert!(degraded
+            .rows
+            .iter()
+            .all(|row| row.instance_id != "automatic"));
     }
 
     #[test]

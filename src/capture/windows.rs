@@ -2,7 +2,10 @@
 // le lint `unsafe_code = "deny"` défini dans Cargo.toml.
 #![allow(unsafe_code)]
 
-use super::{notify_click, CaptureHandle, CaptureStatus};
+use super::{
+    notify_click, shared_capture_status, update_capture_status, CaptureHandle, CaptureStatus,
+    SharedCaptureStatus,
+};
 use crate::{message::AppEvent, runtime::SharedV2};
 use egui::Context;
 use std::{
@@ -42,10 +45,15 @@ pub fn spawn_capture(
     ignore_clicks: Arc<AtomicBool>,
 ) -> CaptureHandle {
     let (startup_tx, startup_rx) = mpsc::channel();
+    let status = shared_capture_status(CaptureStatus {
+        backend: "WH_MOUSE_LL (Windows)".into(),
+        ..CaptureStatus::default()
+    });
     let thread_events = events.clone();
     let thread_ctx = ctx.clone();
     let thread_shared = shared.clone();
     let thread_ignore_clicks = Arc::clone(&ignore_clicks);
+    let thread_status = status.clone();
     let spawned = thread::Builder::new()
         .name("capture-windows".into())
         .spawn(move || {
@@ -54,41 +62,47 @@ pub fn spawn_capture(
                 thread_ctx,
                 thread_shared,
                 thread_ignore_clicks,
+                thread_status,
                 startup_tx,
             )
         });
 
-    let mut status = CaptureStatus::default();
     let thread = match spawned {
         Ok(thread) => thread,
         Err(error) => {
-            status
-                .errors
-                .push(format!("Capture Windows : démarrage impossible : {error}"));
-            return CaptureHandle::without_shutdown(status);
+            update_capture_status(&status, |current| {
+                current.errors
+                    .push(format!("Capture Windows : démarrage impossible : {error}"));
+            });
+            return CaptureHandle::with_shared_status(status, None, || {});
         }
     };
 
     match startup_rx.recv() {
         Ok(Ok(thread_id)) => {
-            status.devices.push("Souris Windows (WH_MOUSE_LL)".into());
+            update_capture_status(&status, |current| {
+                current.active = true;
+                current.devices.push("Souris Windows (WH_MOUSE_LL)".into());
+            });
             let shutdown_ignore = Arc::clone(&ignore_clicks);
-            CaptureHandle::new(status, move || {
+            CaptureHandle::with_shared_status(status, None, move || {
                 shutdown_ignore.store(true, Ordering::SeqCst);
                 stop_hook_thread(thread_id, thread);
             })
         }
         Ok(Err(error)) => {
             let _ = thread.join();
-            status.errors.push(error);
-            CaptureHandle::without_shutdown(status)
+            update_capture_status(&status, |current| current.errors.push(error));
+            CaptureHandle::with_shared_status(status, None, || {})
         }
         Err(error) => {
             let _ = thread.join();
-            status.errors.push(format!(
-                "Capture Windows : initialisation interrompue : {error}"
-            ));
-            CaptureHandle::without_shutdown(status)
+            update_capture_status(&status, |current| {
+                current.errors.push(format!(
+                    "Capture Windows : initialisation interrompue : {error}"
+                ));
+            });
+            CaptureHandle::with_shared_status(status, None, || {})
         }
     }
 }
@@ -98,6 +112,7 @@ fn run_hook(
     ctx: Context,
     shared: SharedV2,
     ignore_clicks: Arc<AtomicBool>,
+    status: SharedCaptureStatus,
     startup: Sender<Result<u32, String>>,
 ) {
     // SAFETY: GetCurrentThreadId ne prend aucun argument et ne peut pas
@@ -151,6 +166,10 @@ fn run_hook(
         let result = unsafe { GetMessageW(&mut message, ptr::null_mut(), 0, 0) };
         if result == -1 {
             let error = windows_error("Capture Windows : GetMessageW a échoué");
+            update_capture_status(&status, |current| {
+                current.active = false;
+                current.errors.push(error.clone());
+            });
             let _ = events.send(AppEvent::CaptureStopped(error));
             ctx.request_repaint();
             break;
@@ -176,6 +195,7 @@ fn run_hook(
         );
     }
     clear_context();
+    update_capture_status(&status, |current| current.active = false);
 }
 
 fn stop_hook_thread(thread_id: u32, thread: JoinHandle<()>) {
