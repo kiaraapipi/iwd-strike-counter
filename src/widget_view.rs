@@ -464,9 +464,7 @@ mod tests {
         assert_eq!(handles.len(), 2);
         for handle in handles {
             assert!(handle.iter().all(|point| rect.contains(*point)));
-            assert!(handle
-                .iter()
-                .all(|point| point.y <= rect.top() + 12.0));
+            assert!(handle.iter().all(|point| point.y <= rect.top() + 12.0));
         }
     }
 
