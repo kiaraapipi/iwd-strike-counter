@@ -47,7 +47,6 @@ impl Drop for FdGuard {
     }
 }
 
-#[derive(Debug)]
 struct ActiveDevice {
     device: Device,
     display_name: String,
@@ -384,7 +383,7 @@ fn scan_devices(
             Err(error) => {
                 // Un nœud refusé est réessayé au scan suivant et sur commande,
                 // car une ACL de session peut changer sans changer son nom.
-                remember_failure(&mut failures, &path, error.to_string());
+                remember_failure(failures, &path, error.to_string());
                 continue;
             }
         };
@@ -397,11 +396,12 @@ fn scan_devices(
         let device_name = device.name().unwrap_or("Périphérique sans nom").to_string();
         let display_name = format!("{device_name} ({})", path.display());
         if let Err(error) = set_nonblocking(device.as_raw_fd(), true) {
-            remember_failure(&mut failures, &path, format!("mode non bloquant : {error}"));
+            remember_failure(failures, &path, format!("mode non bloquant : {error}"));
             continue;
         }
 
         eprintln!("iWD Strike Counter : capture passive active sur {display_name}");
+        failures.remove(&path);
         devices.insert(
             path,
             ActiveDevice {
@@ -409,7 +409,6 @@ fn scan_devices(
                 display_name,
             },
         );
-        failures.remove(&path);
     }
     None
 }
