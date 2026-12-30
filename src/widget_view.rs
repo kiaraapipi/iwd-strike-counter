@@ -96,88 +96,95 @@ fn paint_polyline(painter: &egui::Painter, points: &[Pos2], stroke: Stroke) {
     }
 }
 
-fn bag_body_points(rect: Rect) -> [Pos2; 4] {
-    let left = rect.left();
-    let right = rect.right();
-    let top = rect.top();
-    let bottom = rect.bottom();
-    [
-        Pos2::new(left + 5.0, top + 10.0),
-        Pos2::new(right - 5.0, top + 10.0),
-        Pos2::new(right - 3.0, bottom - 3.0),
-        Pos2::new(left + 3.0, bottom - 3.0),
-    ]
+fn chest_body_rect(rect: Rect) -> Rect {
+    Rect::from_min_max(
+        Pos2::new(rect.left() + rect.width() * 0.14, rect.top() + rect.height() * 0.47),
+        Pos2::new(rect.right() - rect.width() * 0.14, rect.bottom() - rect.height() * 0.14),
+    )
 }
 
-fn bag_short_handles(rect: Rect) -> [[Pos2; 5]; 2] {
-    let left = rect.left();
-    let right = rect.right();
-    let top = rect.top();
-    [
-        [
-            Pos2::new(left + 9.0, top + 12.0),
-            Pos2::new(left + 9.0, top + 7.0),
-            Pos2::new(left + 11.0, top + 4.0),
-            Pos2::new(left + 14.0, top + 4.0),
-            Pos2::new(left + 14.0, top + 12.0),
-        ],
-        [
-            Pos2::new(right - 14.0, top + 12.0),
-            Pos2::new(right - 14.0, top + 4.0),
-            Pos2::new(right - 11.0, top + 4.0),
-            Pos2::new(right - 9.0, top + 7.0),
-            Pos2::new(right - 9.0, top + 12.0),
-        ],
-    ]
+fn chest_lid_points(rect: Rect) -> [Pos2; 17] {
+    let body = chest_body_rect(rect);
+    let radius_x = body.width() * 0.5;
+    let radius_y = rect.height() * 0.32;
+    std::array::from_fn(|index| {
+        let angle = std::f32::consts::PI - index as f32 * std::f32::consts::PI / 16.0;
+        Pos2::new(rect.center().x + radius_x * angle.cos(), body.top() - radius_y * angle.sin())
+    })
 }
 
-fn paint_bag(ui: &mut egui::Ui, rect: Rect, color: Color32) {
+fn chest_lock_rect(rect: Rect) -> Rect {
+    let body = chest_body_rect(rect);
+    Rect::from_center_size(
+        Pos2::new(rect.center().x, body.top()),
+        Vec2::new(rect.width() * 0.20, rect.height() * 0.24),
+    )
+}
+
+fn chest_star_points(rect: Rect) -> [Pos2; 10] {
+    let body = chest_body_rect(rect);
+    let center = Pos2::new(rect.center().x, body.bottom() - rect.height() * 0.14);
+    let outer_radius = rect.width() * 0.12;
+    std::array::from_fn(|index| {
+        let angle = -std::f32::consts::FRAC_PI_2 + index as f32 * std::f32::consts::PI / 5.0;
+        let radius = if index % 2 == 0 {
+            outer_radius
+        } else {
+            outer_radius * 0.45
+        };
+        center + Vec2::new(angle.cos(), angle.sin()) * radius
+    })
+}
+
+fn paint_chest(ui: &mut egui::Ui, rect: Rect, color: Color32) {
     let painter = ui.painter();
-    let stroke = Stroke::new(1.7_f32, color);
-    let handle_stroke = Stroke::new(1.5_f32, color);
+    let stroke = Stroke::new(1.6_f32, color);
     let detail = Stroke::new(1.15_f32, color);
-    let left = rect.left();
-    let right = rect.right();
-    let top = rect.top();
-    let bottom = rect.bottom();
+    let body = chest_body_rect(rect);
 
-    // Deux petites poignées seulement : aucune bandoulière et aucune bretelle.
-    // Elles passent derrière le corps pour des attaches nettes et lisibles.
-    for handle in bag_short_handles(rect) {
-        paint_polyline(painter, &handle, handle_stroke);
+    painter.rect_filled(body, Rounding::same(1.5), color.gamma_multiply(0.14));
+    painter.rect_stroke(body, Rounding::same(1.5), stroke);
+    painter.add(egui::Shape::Path(egui::epaint::PathShape {
+        points: chest_lid_points(rect).to_vec(),
+        closed: true,
+        fill: color.gamma_multiply(0.10),
+        stroke,
+    }));
+
+    // Un seul renfort de chaque côté reste lisible à 34 px.
+    for x in [
+        body.left() + body.width() * 0.22,
+        body.right() - body.width() * 0.22,
+    ] {
+        painter.line_segment(
+            [
+                Pos2::new(x, body.top() + 3.0),
+                Pos2::new(x, body.bottom() - 2.0),
+            ],
+            detail,
+        );
     }
 
-    // Un corps légèrement évasé et une seule poche avant gardent l'icône simple
-    // à 34 px, sans les sangles et poches latérales qui la rendaient confuse.
-    painter.add(egui::Shape::convex_polygon(
-        bag_body_points(rect).to_vec(),
-        color.gamma_multiply(0.16),
-        stroke,
-    ));
-    painter.line_segment(
-        [
-            Pos2::new(left + 6.0, top + 15.0),
-            Pos2::new(right - 6.0, top + 15.0),
-        ],
-        detail,
-    );
+    painter.add(egui::Shape::Path(egui::epaint::PathShape {
+        points: chest_star_points(rect).to_vec(),
+        closed: true,
+        fill: HAIR,
+        stroke: Stroke::new(0.5_f32, HAIR),
+    }));
 
-    let front_pocket = Rect::from_min_max(
-        Pos2::new(left + 9.0, top + 19.0),
-        Pos2::new(right - 9.0, bottom - 7.0),
+    // Le verrou chevauche la charnière, avec une clé sombre sur plaque claire.
+    let lock = chest_lock_rect(rect);
+    painter.rect_filled(lock, Rounding::same(1.4), color);
+    let lock_inner = Rect::from_min_max(
+        Pos2::new(lock.left() + 1.2, lock.top() + 1.2),
+        Pos2::new(lock.right() - 1.2, lock.bottom() - 1.2),
     );
-    painter.rect_filled(
-        front_pocket,
-        Rounding::same(2.5),
-        color.gamma_multiply(0.10),
-    );
-    painter.rect_stroke(front_pocket, Rounding::same(2.5), detail);
+    painter.rect_filled(lock_inner, Rounding::same(0.8), HAIR);
+    let keyhole = Pos2::new(lock.center().x, lock.top() + 3.0);
+    painter.circle_filled(keyhole, 1.2, STITCH);
     painter.line_segment(
-        [
-            Pos2::new(front_pocket.left() + 2.0, front_pocket.top() + 3.0),
-            Pos2::new(front_pocket.right() - 2.0, front_pocket.top() + 3.0),
-        ],
-        detail,
+        [keyhole + Vec2::new(0.0, 0.8), Pos2::new(keyhole.x, lock.bottom() - 1.4)],
+        Stroke::new(1.8_f32, STITCH),
     );
 }
 
@@ -286,12 +293,12 @@ pub fn show_absolute_control(
     match kind {
         PanelKind::Settings => paint_gear(ui, rect, PINK),
         PanelKind::Ranking => paint_trophy(ui, rect, PINK),
-        PanelKind::Inventory => paint_bag(ui, rect, PINK),
+        PanelKind::Inventory => paint_chest(ui, rect, PINK),
     }
     response.clicked()
 }
 
-/// Bande de contrôles seule. En Normal : logo, sac conditionnel, espace,
+/// Bande de contrôles seule. En Normal : logo, coffre conditionnel, espace,
 /// rang, coupe, roue. En Compact : rang et roue uniquement.
 pub fn show_controls(ui: &mut egui::Ui, controls: &WidgetControls) -> Option<PanelKind> {
     let visibility = control_visibility(controls.mode, controls.inventory_non_empty);
@@ -304,7 +311,7 @@ pub fn show_controls(ui: &mut egui::Ui, controls: &WidgetControls) -> Option<Pan
                     ui,
                     "Inventaire",
                     controls.open_panel == Some(PanelKind::Inventory),
-                    paint_bag,
+                    paint_chest,
                 )
             {
                 action = Some(PanelKind::Inventory);
@@ -453,19 +460,28 @@ mod tests {
     }
 
     #[test]
-    fn bag_icon_has_only_short_handles_and_stays_inside_its_button() {
+    fn chest_icon_keeps_dome_lock_and_star_inside_its_button() {
         let rect = Rect::from_min_size(Pos2::ZERO, Vec2::splat(34.0));
-        let body = bag_body_points(rect);
-        assert!(body.iter().all(|point| rect.contains(*point)));
-        assert!(body[3].x < body[0].x);
-        assert!(body[2].x > body[1].x);
+        let body = chest_body_rect(rect);
+        assert!(rect.contains(body.min));
+        assert!(rect.contains(body.max));
 
-        let handles = bag_short_handles(rect);
-        assert_eq!(handles.len(), 2);
-        for handle in handles {
-            assert!(handle.iter().all(|point| rect.contains(*point)));
-            assert!(handle.iter().all(|point| point.y <= rect.top() + 12.0));
-        }
+        let lid = chest_lid_points(rect);
+        assert_eq!(lid.len(), 17);
+        assert!(lid.iter().all(|point| rect.contains(*point)));
+        assert!((lid[0].y - body.top()).abs() < 0.001);
+        assert!((lid[16].y - body.top()).abs() < 0.001);
+        assert!(lid[8].y < body.top() - 8.0);
+
+        let lock = chest_lock_rect(rect);
+        assert!(rect.contains(lock.min));
+        assert!(rect.contains(lock.max));
+        assert!(lock.top() < body.top() && lock.bottom() > body.top());
+
+        let star = chest_star_points(rect);
+        assert_eq!(star.len(), 10);
+        assert!(star.iter().all(|point| body.contains(*point)));
+        assert!(star[0].y > lock.bottom());
     }
 
     #[test]

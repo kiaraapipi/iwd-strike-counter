@@ -75,6 +75,7 @@ const HINGE_SCREW_OFFSETS: [f32; 2] = [9.5, 32.5];
 const HINGE_SCREW_CENTER_Y: f32 = 8.5;
 
 const PANEL_ANIMATION_SECONDS: f32 = 0.18;
+const VIEWPORT_COMMAND_TIMEOUT_SECONDS: f64 = 0.5;
 const DOMAIN_SYNC_INTERVAL: Duration = Duration::from_millis(250);
 const REGISTRY_SYNC_OPEN: Duration = Duration::from_millis(250);
 const REGISTRY_SYNC_CLOSED: Duration = Duration::from_secs(1);
@@ -434,6 +435,8 @@ pub struct ClickerApp {
     always_on_top: bool,
     applied_layout: Option<Layout>,
     main_anchor: Option<MainAnchor>,
+    pending_viewport_origin: Option<Pos2>,
+    pending_viewport_started_at: Option<f64>,
     last_options_target: bool,
     last_reset_target: bool,
     last_mode: DisplayMode,
@@ -536,6 +539,8 @@ impl ClickerApp {
             always_on_top: DEFAULT_ALWAYS_ON_TOP,
             applied_layout: None,
             main_anchor: None,
+            pending_viewport_origin: None,
+            pending_viewport_started_at: None,
             last_options_target: false,
             last_reset_target: false,
             last_mode: DisplayMode::Normal,
@@ -977,7 +982,8 @@ impl ClickerApp {
         let Some(rect) = viewport_rect(ctx) else {
             return;
         };
-        let main = main_rect_at(rect.min, layout);
+        let origin = render_origin(ctx, self.pending_viewport_origin);
+        let main = main_rect_at(rect.min + Vec2::new(origin.x, origin.y), layout);
         self.main_anchor = Some(MainAnchor {
             center_x: main.center().x,
             bottom_y: main.bottom(),
@@ -986,6 +992,7 @@ impl ClickerApp {
 
     fn sync_viewport(&mut self, ctx: &egui::Context, layout: Layout) {
         let previous = self.applied_layout;
+        let now = ctx.input(|input| input.time);
         // Un changement de panneau peut conserver la même destination logique
         // tout en changeant de hauteur. Dans ce cas, aucun changement de cible
         // d'animation ne capture l'ancre : on la capture ici avant le resize.
@@ -995,11 +1002,37 @@ impl ClickerApp {
         if previous.map(|value| value.viewport_size) != Some(layout.viewport_size) {
             ctx.send_viewport_cmd(ViewportCommand::InnerSize(layout.viewport_size));
         }
+        let mut position_command_sent = false;
         if !self.native_wayland && previous != Some(layout) {
             if let Some(anchor) = self.main_anchor {
-                ctx.send_viewport_cmd(ViewportCommand::OuterPosition(viewport_origin(
-                    anchor, layout,
-                )));
+                let target = viewport_origin(anchor, layout);
+                if self.pending_viewport_origin != Some(target) {
+                    self.pending_viewport_started_at = Some(now);
+                }
+                self.pending_viewport_origin = Some(target);
+                ctx.send_viewport_cmd(ViewportCommand::OuterPosition(target));
+                position_command_sent = true;
+            }
+        }
+        let target_to_check = if position_command_sent {
+            None
+        } else {
+            self.pending_viewport_origin
+        };
+        if let Some(target) = target_to_check {
+            let origin_reached = viewport_rect(ctx)
+                .is_some_and(|rect| (rect.min - target).length() <= 2.0);
+            let size_reached = ctx.input(|input| {
+                input.viewport().inner_rect.is_some_and(|rect| {
+                    (rect.size() - layout.viewport_size).length() <= 1.0
+                })
+            });
+            // Une commande ignorée ne doit laisser ni compensation ni réveil
+            // de rendu actif indéfiniment.
+            let timed_out = viewport_command_timed_out(self.pending_viewport_started_at, now);
+            if timed_out || (origin_reached && size_reached) {
+                self.pending_viewport_origin = None;
+                self.pending_viewport_started_at = None;
             }
         }
         self.applied_layout = Some(layout);
@@ -1009,7 +1042,7 @@ impl ClickerApp {
         if self.total_edit_in_flight || self.reset_in_flight {
             return;
         }
-        // Coupe, sac ou roue : l'action demandée est exécutée après l'annulation
+        // Coupe, coffre ou roue : l'action demandée est exécutée après l'annulation
         // de la confirmation, jamais à la place d'une validation du Reset.
         self.cancel_confirmation_for_outside_action();
         let mode = match self.mode {
@@ -1040,6 +1073,11 @@ impl ClickerApp {
     fn apply_actions(&mut self, ctx: &egui::Context, actions: InterfaceActions) {
         if actions.start_drag && !self.native_wayland {
             self.cancel_confirmation_for_outside_action();
+            // Le déplacement manuel devient la nouvelle référence : ne pas
+            // compenser une ancienne cible pendant le glissement natif.
+            self.pending_viewport_origin = None;
+            self.pending_viewport_started_at = None;
+            self.main_anchor = None;
             ctx.send_viewport_cmd(ViewportCommand::StartDrag);
         }
         if actions.edit_pseudo {
@@ -1134,7 +1172,7 @@ impl ClickerApp {
         now: f64,
         elapsed: Duration,
     ) {
-        let origin = Pos2::ZERO;
+        let origin = render_origin(ctx, self.pending_viewport_origin);
         let main_rect = main_rect_at(origin, layout);
         let panel_rect = panel_rect_at(origin, layout, panel_animation);
         let status = self
@@ -1200,7 +1238,9 @@ impl ClickerApp {
         egui::CentralPanel::default()
             .frame(egui::Frame::none())
             .show(ctx, |ui| {
-                ui.set_clip_rect(Rect::from_min_size(origin, layout.viewport_size));
+                // Ne jamais peindre dans la taille cible avant que le backend
+                // l'ait réellement appliquée à la viewport native.
+                ui.set_clip_rect(ctx.screen_rect());
                 if layout.panel_present {
                     if displayed_panel == Some(PanelKind::Settings) && self.pseudo_editing {
                         let pseudo_actions = ui
@@ -1495,6 +1535,7 @@ impl eframe::App for ClickerApp {
             || !panel_settled
             || !reset_settled
             || !mode_settled
+            || self.pending_viewport_origin.is_some()
             || (0.0..1.0).contains(&cover_linear)
             || (0.0..1.0).contains(&toggle_animation)
             || (0.0..1.0).contains(&tier_sounds_linear)
@@ -1817,15 +1858,15 @@ fn normal_drag_rects(main_rect: Rect, has_badge: bool, inventory_non_empty: bool
     let rank = normal_rank_rect(main_rect, has_badge);
     let right = (rank.left() - 8.0).max(header.left());
     if !inventory_non_empty {
-        // Logo et espace flexible restent prenables lorsqu'il n'y a pas de sac.
+        // Logo et espace flexible restent prenables sans coffre d'inventaire.
         return vec![Rect::from_min_max(
             header.min,
             Pos2::new(right, header.bottom()),
         )];
     }
 
-    // Le sac est à gauche, juste après le logo. Deux zones de glissement
-    // contiguës évitent tout chevauchement avec le sac et les commandes à droite.
+    // Le coffre est à gauche, juste après le logo. Deux zones de glissement
+    // contiguës évitent tout chevauchement avec lui et les commandes à droite.
     let bag = normal_bag_rect(main_rect, has_badge);
     vec![
         Rect::from_min_max(
@@ -4304,6 +4345,24 @@ fn viewport_origin(anchor: MainAnchor, layout: Layout) -> Pos2 {
     )
 }
 
+fn viewport_command_timed_out(started_at: Option<f64>, now: f64) -> bool {
+    started_at.is_some_and(|started| now - started >= VIEWPORT_COMMAND_TIMEOUT_SECONDS)
+}
+
+fn transition_origin(target_origin: Pos2, actual_origin: Pos2) -> Pos2 {
+    Pos2::new(target_origin.x - actual_origin.x, target_origin.y - actual_origin.y)
+}
+
+fn render_origin(ctx: &egui::Context, pending_origin: Option<Pos2>) -> Pos2 {
+    let (Some(target), Some(actual)) = (pending_origin, viewport_rect(ctx)) else {
+        return Pos2::ZERO;
+    };
+    // eframe 0.27 applique les commandes natives après le dessin de cette frame.
+    // Compenser l'écart évite de dessiner le compteur hors de l'ancienne viewport,
+    // ce qui peut produire un bref flash noir ou transparent.
+    transition_origin(target, actual.min)
+}
+
 fn viewport_rect(ctx: &egui::Context) -> Option<Rect> {
     ctx.input(|input| input.viewport().outer_rect.or(input.viewport().inner_rect))
 }
@@ -4838,6 +4897,37 @@ mod tests {
         assert_eq!(normal.viewport_size, Vec2::new(488.0, 944.0));
         assert_eq!(normal.main_offset, Vec2::new(64.0, 678.0));
         assert_eq!(normal.panel_offset, Vec2::new(64.0, 64.0));
+    }
+
+    #[test]
+    fn viewport_compensation_expires_if_native_command_is_ignored() {
+        assert!(!viewport_command_timed_out(None, 10.0));
+        assert!(!viewport_command_timed_out(Some(10.0), 10.49));
+        assert!(viewport_command_timed_out(Some(10.0), 10.5));
+    }
+
+    #[test]
+    fn viewport_command_lag_does_not_move_the_counter() {
+        let closed = Layout::compute(1.0, false);
+        let opened = Layout::compute(1.0, true);
+        let closed_origin = Pos2::new(500.0, 798.0);
+        let closed_main = main_rect_at(closed_origin, closed);
+        let anchor = MainAnchor {
+            center_x: closed_main.center().x,
+            bottom_y: closed_main.bottom(),
+        };
+        let opened_origin = viewport_origin(anchor, opened);
+
+        let opening = transition_origin(opened_origin, closed_origin);
+        assert_eq!(opening, Pos2::new(0.0, -SETTINGS_SIZE.y));
+        let during_open = main_rect_at(closed_origin + Vec2::new(opening.x, opening.y), opened);
+        assert_eq!(during_open, closed_main);
+
+        let closing = transition_origin(closed_origin, opened_origin);
+        assert_eq!(closing, Pos2::new(0.0, SETTINGS_SIZE.y));
+        let during_close = main_rect_at(opened_origin + Vec2::new(closing.x, closing.y), closed);
+        assert_eq!(during_close, closed_main);
+        assert_eq!(transition_origin(opened_origin, opened_origin), Pos2::ZERO);
     }
 
     #[test]
