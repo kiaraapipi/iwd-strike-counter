@@ -161,7 +161,9 @@ pub fn spawn_capture(
         Ok(pipe) => pipe,
         Err(error) => {
             update_capture_status(&status, |current| {
-                current.errors.push(format!("Signal d'arrêt impossible : {error}"));
+                current
+                    .errors
+                    .push(format!("Signal d'arrêt impossible : {error}"));
                 current.can_retry = false;
             });
             return CaptureHandle::with_shared_status(status, None, || {});
@@ -197,7 +199,9 @@ pub fn spawn_capture(
         }
         Err(error) => {
             update_capture_status(&status, |current| {
-                current.errors.push(format!("Démarrage evdev impossible : {error}"));
+                current
+                    .errors
+                    .push(format!("Démarrage evdev impossible : {error}"));
                 current.can_retry = false;
             });
             CaptureHandle::with_shared_status(status, None, || {})

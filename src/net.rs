@@ -1697,9 +1697,7 @@ impl PeerRegistry {
         let removed_ids: Vec<String> = self
             .peers
             .iter()
-            .filter(|(_, peer)| {
-                !peer.manual && update.removed.contains(&peer.info.instance_name)
-            })
+            .filter(|(_, peer)| !peer.manual && update.removed.contains(&peer.info.instance_name))
             .map(|(instance_id, _)| instance_id.clone())
             .collect();
         let mut removed = Vec::with_capacity(removed_ids.len());
@@ -1807,11 +1805,11 @@ impl PeerRegistry {
                 match ordering {
                     StateOrdering::Stale => {
                         peer.missed_polls = 0;
-                        // Une réponse périmée prouve malgré tout que le pair est
-                        // joignable. Si une découverte ou un ajout manuel a remis
-                        // ce pair en Pending tout en conservant un état valide,
-                        // ne pas le laisser invisible indéfiniment.
-                        if peer.state.is_some() {
+                        // Un ajout manuel conserve son dernier état validé même
+                        // si la réponse est périmée. Pour un pair automatique,
+                        // une reconnexion exige au contraire un état courant :
+                        // l'ancienne réponse ne doit pas le rendre visible.
+                        if peer.manual && peer.state.is_some() {
                             peer.status = PeerStatus::Compatible;
                             peer.info.protocol_version = PROTOCOL_VERSION;
                             peer.observed_version = PROTOCOL_VERSION;
@@ -1968,9 +1966,7 @@ impl PeerRegistry {
         let pending = self
             .peers
             .values()
-            .filter(|peer| {
-                (include_automatic || peer.manual) && peer.status == PeerStatus::Pending
-            })
+            .filter(|peer| (include_automatic || peer.manual) && peer.status == PeerStatus::Pending)
             .count();
         let mut incompatible: Vec<IncompatiblePeer> = self
             .peers
@@ -3897,7 +3893,10 @@ mod tests {
             "255.255.255.255:4001",
             "[::1]:4001",
         ] {
-            assert!(parse_manual_peer(invalid).is_err(), "valeur acceptée : {invalid}");
+            assert!(
+                parse_manual_peer(invalid).is_err(),
+                "valeur acceptée : {invalid}"
+            );
         }
     }
 
@@ -3922,10 +3921,7 @@ mod tests {
         );
         assert_eq!(registry.len(), 1);
         for _ in 0..MAX_MISSED_POLLS {
-            registry.record_poll(
-                "peer-1",
-                Err(NetError::InvalidHttp("test".to_string())),
-            );
+            registry.record_poll("peer-1", Err(NetError::InvalidHttp("test".to_string())));
         }
         registry.evict_unreachable();
         assert_eq!(registry.len(), 1);
@@ -3975,7 +3971,9 @@ mod tests {
         registry.insert_manual(service_info(&fake_service("peer-1", "Alice", 4001)));
         registry.record_poll(
             "peer-1",
-            Ok(StateReply::Incompatible { protocol_version: 9 }),
+            Ok(StateReply::Incompatible {
+                protocol_version: 9,
+            }),
         );
         assert_eq!(registry.polling_targets().len(), 1);
         assert_eq!(snapshot(&registry, 0).rows.len(), 1);
@@ -4000,7 +3998,10 @@ mod tests {
             PollOutcome::Stale
         );
         assert_eq!(snapshot(&registry, 0).rows.len(), 2);
-        assert_eq!(registry.peer("peer-1").unwrap().state.as_ref(), Some(&current));
+        assert_eq!(
+            registry.peer("peer-1").unwrap().state.as_ref(),
+            Some(&current)
+        );
     }
 
     #[test]
@@ -4015,9 +4016,7 @@ mod tests {
         registry.record_poll("manual", reply(state("manual", "Manuel", 10)));
         assert_eq!(snapshot(&registry, 0).rows.len(), 3);
 
-        let degraded = registry
-            .manual_snapshot(&state("self", "Moi", 0))
-            .unwrap();
+        let degraded = registry.manual_snapshot(&state("self", "Moi", 0)).unwrap();
         assert_eq!(degraded.rows.len(), 2);
         assert!(degraded.rows.iter().any(|row| row.instance_id == "manual"));
         assert!(degraded

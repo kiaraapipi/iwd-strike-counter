@@ -381,9 +381,9 @@ pub struct NetworkSession {
 
 impl NetworkSession {
     fn network_available(&self) -> bool {
-        self.handle.as_ref().is_some_and(|handle| {
-            handle.is_available() || handle.has_manual_peers()
-        })
+        self.handle
+            .as_ref()
+            .is_some_and(|handle| handle.is_available() || handle.has_manual_peers())
     }
 
     fn diagnostic(&self) -> Option<NetworkDiagnostic> {
@@ -741,8 +741,7 @@ impl ClickerApp {
         };
         match result {
             Ok(()) => {
-                self.diagnostic_notice =
-                    Some("Réessai demandé. Le statut va s’actualiser.".into());
+                self.diagnostic_notice = Some("Réessai demandé. Le statut va s’actualiser.".into());
             }
             Err(error) => self.diagnostic_error = Some(error),
         }
@@ -1004,9 +1003,14 @@ impl ClickerApp {
         match event {
             AppEvent::DomainEvents(envelopes) => self.handle_domain_events(envelopes),
             AppEvent::CounterFailed(error) => self.status = Some(error),
-            AppEvent::CaptureStopped(_) => {
-                // Le backend publie déjà l'erreur dans CaptureStatus. Elle reste
-                // confinée à Paramètres > Diagnostic, jamais au widget principal.
+            AppEvent::CaptureStopped(error) => {
+                // Le backend publie aussi l'erreur dans CaptureStatus. Si le
+                // Diagnostic est ouvert, l'afficher immédiatement sans jamais
+                // la propager au widget principal.
+                if self.diagnostic_open {
+                    self.diagnostic_error = Some(error);
+                    self.diagnostic_notice = None;
+                }
             }
             AppEvent::SaveFailed(error) => self.status = Some(error),
             AppEvent::SaveCompleted => {}
@@ -2723,16 +2727,12 @@ fn show_settings_ui(
 }
 
 fn diagnostic_text(ui: &mut egui::Ui, text: &str, color: Color32) {
-    ui.add(
-        egui::Label::new(egui::RichText::new(text).size(12.0).color(color)).wrap(true),
-    );
+    ui.add(egui::Label::new(egui::RichText::new(text).size(12.0).color(color)).wrap(true));
 }
 
 fn diagnostic_heading(ui: &mut egui::Ui, text: &str) {
     ui.add_space(4.0);
-    ui.add(
-        egui::Label::new(egui::RichText::new(text).size(11.0).color(HAIR).strong()).wrap(true),
-    );
+    ui.add(egui::Label::new(egui::RichText::new(text).size(11.0).color(HAIR).strong()).wrap(true));
     ui.add_space(4.0);
 }
 
@@ -2795,11 +2795,7 @@ fn show_diagnostic_ui(
         Vec2::splat(32.0),
     );
     let close_response = ui
-        .interact(
-            close_rect,
-            Id::new("v05_close_diagnostic"),
-            Sense::click(),
-        )
+        .interact(close_rect, Id::new("v05_close_diagnostic"), Sense::click())
         .on_hover_text("Revenir aux Paramètres");
     if close_response.clicked() {
         actions.close_diagnostic = true;
@@ -2955,7 +2951,11 @@ fn show_diagnostic_ui(
             &shorten(message, 82),
             10.0,
             500,
-            if diagnostic_error.is_some() { ERROR } else { HAIR },
+            if diagnostic_error.is_some() {
+                ERROR
+            } else {
+                HAIR
+            },
             0.0,
         );
     }

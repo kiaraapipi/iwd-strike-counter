@@ -71,7 +71,8 @@ pub fn spawn_capture(
         Ok(thread) => thread,
         Err(error) => {
             update_capture_status(&status, |current| {
-                current.errors
+                current
+                    .errors
                     .push(format!("Capture Windows : démarrage impossible : {error}"));
             });
             return CaptureHandle::with_shared_status(status, None, || {});

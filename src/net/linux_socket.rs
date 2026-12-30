@@ -5,7 +5,7 @@
 use nix::libc;
 use std::{
     io,
-    mem::{size_of, forget},
+    mem::{forget, size_of},
     net::{Ipv4Addr, UdpSocket},
     os::unix::io::{AsRawFd, FromRawFd, RawFd},
 };
@@ -117,11 +117,7 @@ pub fn configure_fallback_socket(socket: &UdpSocket, interface: Ipv4Addr) -> io:
 
 /// Lie un socket UDP mDNS partagé et le joint sur l'interface IPv4 choisie.
 /// Le port reste paramétré pour permettre des tests sans toucher au port 5353.
-pub fn bind_mdns_socket(
-    interface: Ipv4Addr,
-    group: Ipv4Addr,
-    port: u16,
-) -> io::Result<UdpSocket> {
+pub fn bind_mdns_socket(interface: Ipv4Addr, group: Ipv4Addr, port: u16) -> io::Result<UdpSocket> {
     if interface.is_unspecified() || !group.is_multicast() {
         return Err(io::Error::new(
             io::ErrorKind::InvalidInput,
@@ -234,12 +230,7 @@ mod tests {
 
     #[test]
     fn invalid_interface_or_group_is_rejected_before_any_socket_call() {
-        assert!(bind_mdns_socket(
-            Ipv4Addr::UNSPECIFIED,
-            Ipv4Addr::new(224, 0, 0, 251),
-            0
-        )
-        .is_err());
+        assert!(bind_mdns_socket(Ipv4Addr::UNSPECIFIED, Ipv4Addr::new(224, 0, 0, 251), 0).is_err());
         assert!(bind_mdns_socket(Ipv4Addr::LOCALHOST, Ipv4Addr::LOCALHOST, 0).is_err());
     }
 }
