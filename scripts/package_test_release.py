@@ -8,6 +8,9 @@ import hashlib
 import json
 import re
 import stat
+import subprocess
+import tempfile
+import sys
 import zipfile
 from pathlib import Path
 
@@ -97,12 +100,16 @@ def main() -> None:
     badge_acceptance = root / "tests" / "ACCEPTATION-V1-BADGES.md"
     if badge_acceptance.is_file():
         sources.append((badge_acceptance, Path("tests") / badge_acceptance.name))
+    if args.platform != ("windows" if sys.platform == "win32" else "linux"):
+        raise SystemExit("Construire le gestionnaire sur la plateforme cible")
+    helper_dir = tempfile.TemporaryDirectory(prefix="iwd-package-")
+    manager = Path(helper_dir.name) / ("Gestion-iWD.exe" if args.platform == "windows" else "Gestion-iWD")
+    subprocess.run(
+        ["rustc", "--edition=2021", "-O", str(root / "packaging/manager.rs"), "-o", str(manager)],
+        check=True,
+    )
+    sources.append((manager, Path(manager.name)))
     if args.platform == "linux":
-        import subprocess
-
-        import tempfile
-
-        helper_dir = tempfile.TemporaryDirectory(prefix="iwd-package-")
         helper = Path(helper_dir.name) / "iwd-input-access"
         subprocess.run(
             ["rustc", "--edition=2021", "-O", str(root / "packaging/input-access.rs"), "-o", str(helper)],
@@ -187,8 +194,7 @@ def main() -> None:
             info.compress_type = zipfile.ZIP_DEFLATED
             archive.writestr(info, source.read_bytes(), compress_type=zipfile.ZIP_DEFLATED, compresslevel=9)
 
-    if args.platform == "linux":
-        helper_dir.cleanup()
+    helper_dir.cleanup()
     sums_path.unlink()
     with zipfile.ZipFile(zip_path) as archive:
         corrupt_entry = archive.testzip()
