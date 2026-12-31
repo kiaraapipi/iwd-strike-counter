@@ -808,7 +808,10 @@ mod tests {
         let missing = io::Error::from(io::ErrorKind::NotFound);
         assert!(describe_open_error(Candidate, &denied).contains("Pointeur détecté"));
         assert!(describe_open_error(Unknown, &denied).contains("indéterminé"));
-        assert_eq!(describe_open_error(Candidate, &missing), missing.to_string());
+        assert_eq!(
+            describe_open_error(Candidate, &missing),
+            missing.to_string()
+        );
     }
 
     #[test]

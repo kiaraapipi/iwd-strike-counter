@@ -99,7 +99,10 @@ def main() -> None:
     if args.platform == "linux":
         import subprocess
 
-        helper = binary.with_name("iwd-input-access")
+        import tempfile
+
+        helper_dir = tempfile.TemporaryDirectory(prefix="iwd-package-")
+        helper = Path(helper_dir.name) / "iwd-input-access"
         subprocess.run(
             ["rustc", "--edition=2021", "-O", str(root / "packaging/input-access.rs"), "-o", str(helper)],
             check=True,
@@ -183,6 +186,8 @@ def main() -> None:
             info.compress_type = zipfile.ZIP_DEFLATED
             archive.writestr(info, source.read_bytes(), compress_type=zipfile.ZIP_DEFLATED, compresslevel=9)
 
+    if args.platform == "linux":
+        helper_dir.cleanup()
     sums_path.unlink()
     with zipfile.ZipFile(zip_path) as archive:
         corrupt_entry = archive.testzip()
