@@ -5,7 +5,7 @@ on:
     branches:
       - main
       - develop
-      - feature/p02-lan-auto
+      - feature/p1-panel-interactions
       - 'release/*'
   pull_request:
     types: [opened, synchronize, reopened, ready_for_review, labeled]
@@ -184,7 +184,7 @@ jobs:
       - name: Prepare Fedora development package metadata
         id: dev_metadata
         if: >-
-          ((github.event_name == 'push' && github.ref_name == 'feature/p02-lan-auto' && contains(github.event.head_commit.message, '[zip-p02]')) || (github.event_name == 'pull_request' && startsWith(github.event.pull_request.head.ref, 'feature/') && contains(github.event.pull_request.labels.*.name, 'build-dev')) || (github.event_name == 'workflow_dispatch' && inputs.package_dev && startsWith(github.ref_name, 'feature/'))) &&
+          ((github.event_name == 'push' && github.ref_name == 'feature/p1-panel-interactions' && contains(github.event.head_commit.message, '[zip-p1]')) || (github.event_name == 'pull_request' && startsWith(github.event.pull_request.head.ref, 'feature/') && contains(github.event.pull_request.labels.*.name, 'build-dev')) || (github.event_name == 'workflow_dispatch' && inputs.package_dev && startsWith(github.ref_name, 'feature/'))) &&
           steps.checks.outcome == 'success'
         shell: bash
         env:
@@ -200,7 +200,7 @@ jobs:
           echo "stem=$stem" >> "$GITHUB_OUTPUT"
       - name: Check out exact feature head for Fedora development package
         if: >-
-          ((github.event_name == 'push' && github.ref_name == 'feature/p02-lan-auto' && contains(github.event.head_commit.message, '[zip-p02]')) || (github.event_name == 'pull_request' && startsWith(github.event.pull_request.head.ref, 'feature/') && contains(github.event.pull_request.labels.*.name, 'build-dev')) || (github.event_name == 'workflow_dispatch' && inputs.package_dev && startsWith(github.ref_name, 'feature/'))) &&
+          ((github.event_name == 'push' && github.ref_name == 'feature/p1-panel-interactions' && contains(github.event.head_commit.message, '[zip-p1]')) || (github.event_name == 'pull_request' && startsWith(github.event.pull_request.head.ref, 'feature/') && contains(github.event.pull_request.labels.*.name, 'build-dev')) || (github.event_name == 'workflow_dispatch' && inputs.package_dev && startsWith(github.ref_name, 'feature/'))) &&
           steps.dev_metadata.outcome == 'success'
         uses: actions/checkout@v4
         with:
@@ -210,7 +210,7 @@ jobs:
         id: package_dev
         continue-on-error: true
         if: >-
-          ((github.event_name == 'push' && github.ref_name == 'feature/p02-lan-auto' && contains(github.event.head_commit.message, '[zip-p02]')) || (github.event_name == 'pull_request' && startsWith(github.event.pull_request.head.ref, 'feature/') && contains(github.event.pull_request.labels.*.name, 'build-dev')) || (github.event_name == 'workflow_dispatch' && inputs.package_dev && startsWith(github.ref_name, 'feature/'))) &&
+          ((github.event_name == 'push' && github.ref_name == 'feature/p1-panel-interactions' && contains(github.event.head_commit.message, '[zip-p1]')) || (github.event_name == 'pull_request' && startsWith(github.event.pull_request.head.ref, 'feature/') && contains(github.event.pull_request.labels.*.name, 'build-dev')) || (github.event_name == 'workflow_dispatch' && inputs.package_dev && startsWith(github.ref_name, 'feature/'))) &&
           steps.dev_metadata.outcome == 'success'
         shell: bash
         env:
@@ -230,8 +230,8 @@ jobs:
             registry.fedoraproject.org/fedora-toolbox:45 \
             bash scripts/build-feature-fedora.sh \
             2>&1 | tee "$RUNNER_TEMP/package-dev.log"
-      - name: Verify P0.1 package and executable permissions
-        if: steps.package_dev.outcome == 'success' && github.ref_name == 'feature/p02-lan-auto'
+      - name: Verify P1 package and executable permissions
+        if: steps.package_dev.outcome == 'success' && github.ref_name == 'feature/p1-panel-interactions'
         shell: bash
         env:
           STEM: ${{ steps.dev_metadata.outputs.stem }}
@@ -252,7 +252,7 @@ jobs:
           PYTHON
       - name: Upload Fedora 45 development ZIP
         if: >-
-          ((github.event_name == 'push' && github.ref_name == 'feature/p02-lan-auto' && contains(github.event.head_commit.message, '[zip-p02]')) || (github.event_name == 'pull_request' && startsWith(github.event.pull_request.head.ref, 'feature/') && contains(github.event.pull_request.labels.*.name, 'build-dev')) || (github.event_name == 'workflow_dispatch' && inputs.package_dev && startsWith(github.ref_name, 'feature/'))) &&
+          ((github.event_name == 'push' && github.ref_name == 'feature/p1-panel-interactions' && contains(github.event.head_commit.message, '[zip-p1]')) || (github.event_name == 'pull_request' && startsWith(github.event.pull_request.head.ref, 'feature/') && contains(github.event.pull_request.labels.*.name, 'build-dev')) || (github.event_name == 'workflow_dispatch' && inputs.package_dev && startsWith(github.ref_name, 'feature/'))) &&
           steps.package_dev.outcome == 'success'
         uses: actions/upload-artifact@v4
         with:

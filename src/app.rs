@@ -1,5 +1,6 @@
 #[cfg(target_os = "linux")]
 mod input_access;
+mod pointer_frame;
 
 use crate::{
     audio::SoundBoard,
@@ -223,9 +224,7 @@ struct InterfaceActions {
     apply_total: bool,
     toggle_ranking: bool,
     toggle_inventory: bool,
-    edit_pseudo: bool,
     apply_pseudo: bool,
-    cancel_pseudo: bool,
     open_diagnostic: bool,
     close_diagnostic: bool,
     retry_capture: bool,
@@ -258,9 +257,7 @@ impl InterfaceActions {
         self.apply_total |= other.apply_total;
         self.toggle_ranking |= other.toggle_ranking;
         self.toggle_inventory |= other.toggle_inventory;
-        self.edit_pseudo |= other.edit_pseudo;
         self.apply_pseudo |= other.apply_pseudo;
-        self.cancel_pseudo |= other.cancel_pseudo;
         self.open_diagnostic |= other.open_diagnostic;
         self.close_diagnostic |= other.close_diagnostic;
         self.retry_capture |= other.retry_capture;
@@ -466,6 +463,7 @@ pub struct ClickerApp {
     confirmation_error: Option<String>,
     cover_open: bool,
     positioned: bool,
+    pointer_frame: pointer_frame::PointerFrame,
     viewport_configured: bool,
     native_wayland: bool,
     mode: DisplayMode,
@@ -485,7 +483,6 @@ pub struct ClickerApp {
     total_edit_error: Option<String>,
     total_edit_notice: Option<String>,
     total_edit_in_flight: bool,
-    pseudo_editing: bool,
     pseudo_edit_value: String,
     pseudo_edit_error: Option<String>,
     pseudo_edit_notice: Option<String>,
@@ -562,6 +559,7 @@ impl ClickerApp {
             confirmation_error: None,
             cover_open: false,
             positioned: false,
+            pointer_frame: pointer_frame::PointerFrame::default(),
             viewport_configured: false,
             native_wayland,
             mode: DisplayMode::Normal,
@@ -581,7 +579,6 @@ impl ClickerApp {
             total_edit_error: None,
             total_edit_notice: None,
             total_edit_in_flight: false,
-            pseudo_editing: false,
             pseudo_edit_value,
             pseudo_edit_error: None,
             pseudo_edit_notice: None,
@@ -647,7 +644,7 @@ impl ClickerApp {
             let _ = self.v2_ui.request_panel(PanelKind::Settings);
         }
         self.clear_reset_flow();
-        self.pseudo_editing = false;
+        self.pseudo_edit_value = self.network.identity.pseudo.clone();
         self.pseudo_edit_error = None;
         self.pseudo_edit_notice = None;
         self.diagnostic_open = false;
@@ -705,29 +702,12 @@ impl ClickerApp {
         }
     }
 
-    fn start_pseudo_edit(&mut self) {
-        if self.reset_in_flight || self.total_edit_in_flight {
-            return;
-        }
-        // Modifier le pseudo est une action extérieure : elle annule la saisie
-        // du Reset sans pouvoir la confirmer à la place de l'utilisateur.
-        self.clear_reset_flow();
-        self.diagnostic_open = false;
-        self.diagnostic_error = None;
-        self.diagnostic_notice = None;
-        self.pseudo_editing = true;
-        self.pseudo_edit_value = self.network.identity.pseudo.clone();
-        self.pseudo_edit_error = None;
-        self.pseudo_edit_notice = None;
-    }
-
     fn set_diagnostic_open(&mut self, open: bool) {
         if self.reset_in_flight || self.total_edit_in_flight {
             return;
         }
         if open {
             self.clear_reset_flow();
-            self.pseudo_editing = false;
             self.pseudo_edit_error = None;
             self.pseudo_edit_notice = None;
         }
@@ -798,9 +778,10 @@ impl ClickerApp {
     }
 
     fn apply_pseudo(&mut self) {
-        if !self.pseudo_editing {
+        if self.reset_in_flight || self.total_edit_in_flight {
             return;
         }
+        self.clear_reset_flow();
         let pseudo = self.pseudo_edit_value.trim().to_string();
         let current_identity = self.network.identity.clone();
         let result = match self.network.handle.as_mut() {
@@ -825,7 +806,6 @@ impl ClickerApp {
             Ok(identity) => {
                 self.network.identity = identity;
                 self.pseudo_edit_value = self.network.identity.pseudo.clone();
-                self.pseudo_editing = false;
                 self.pseudo_edit_error = None;
                 self.pseudo_edit_notice = Some(if self.network.persistent {
                     "Pseudo enregistré dans network.json.".into()
@@ -1111,7 +1091,7 @@ impl ClickerApp {
         let Some(rect) = viewport_rect(ctx) else {
             return;
         };
-        let origin = render_origin(ctx, self.pending_viewport_origin);
+        let origin = pointer_frame::canvas_origin(ctx.screen_rect(), layout.viewport_size);
         let main = main_rect_at(rect.min + Vec2::new(origin.x, origin.y), layout);
         self.main_anchor = Some(MainAnchor {
             center_x: main.center().x,
@@ -1130,6 +1110,7 @@ impl ClickerApp {
         }
         if previous.map(|value| value.viewport_size) != Some(layout.viewport_size) {
             ctx.send_viewport_cmd(ViewportCommand::InnerSize(layout.viewport_size));
+            ctx.request_repaint();
         }
         let mut position_command_sent = false;
         if !self.native_wayland && previous != Some(layout) {
@@ -1211,15 +1192,8 @@ impl ClickerApp {
             self.main_anchor = None;
             ctx.send_viewport_cmd(ViewportCommand::StartDrag);
         }
-        if actions.edit_pseudo {
-            self.start_pseudo_edit();
-        }
         if actions.apply_pseudo {
             self.apply_pseudo();
-        }
-        if actions.cancel_pseudo {
-            self.pseudo_editing = false;
-            self.pseudo_edit_error = None;
         }
         if actions.open_diagnostic {
             self.set_diagnostic_open(true);
@@ -1318,7 +1292,7 @@ impl ClickerApp {
         now: f64,
         elapsed: Duration,
     ) {
-        let origin = render_origin(ctx, self.pending_viewport_origin);
+        let origin = pointer_frame::canvas_origin(ctx.screen_rect(), layout.viewport_size);
         let main_rect = main_rect_at(origin, layout);
         let panel_rect = panel_rect_at(origin, layout, panel_animation);
         let status = self.status.clone().or_else(|| self.warning.clone());
@@ -1397,6 +1371,10 @@ impl ClickerApp {
                 // l'ait réellement appliquée à la viewport native.
                 ui.set_clip_rect(ctx.screen_rect());
                 if layout.panel_present {
+                    let screen = ui.clip_rect();
+                    let mut clip = screen;
+                    clip.max.y = clip.max.y.min(main_rect.top());
+                    ui.set_clip_rect(clip);
                     if displayed_panel == Some(PanelKind::Settings) && self.diagnostic_open {
                         let view = DiagnosticView {
                             capture: diagnostic_capture,
@@ -1413,21 +1391,6 @@ impl ClickerApp {
                             })
                             .inner;
                         actions.merge(diagnostic_actions);
-                    } else if displayed_panel == Some(PanelKind::Settings) && self.pseudo_editing {
-                        let pseudo_actions = ui
-                            .scope(|ui| {
-                                ui.set_opacity(panel_animation.clamp(0.0, 1.0));
-                                show_pseudo_editor_ui(
-                                    ui,
-                                    panel_rect,
-                                    &mut pseudo_edit_value,
-                                    pseudo_edit_error.as_deref(),
-                                    pseudo_edit_notice.as_deref(),
-                                    self.native_wayland,
-                                )
-                            })
-                            .inner;
-                        actions.merge(pseudo_actions);
                     } else if matches!(
                         displayed_panel,
                         Some(PanelKind::Ranking) | Some(PanelKind::Inventory)
@@ -1450,7 +1413,21 @@ impl ClickerApp {
                         let settings_actions = ui
                             .scope(|ui| {
                                 ui.set_opacity(panel_animation.clamp(0.0, 1.0));
-                                show_settings_ui(ui, panel_rect, settings_view, &self.renderer)
+                                let mut settings = show_settings_ui(
+                                    ui,
+                                    panel_rect,
+                                    settings_view,
+                                    &self.renderer,
+                                );
+                                settings.apply_pseudo = show_pseudo_row(
+                                    ui,
+                                    panel_rect,
+                                    &mut pseudo_edit_value,
+                                    pseudo_edit_error.as_deref(),
+                                    pseudo_edit_notice.as_deref(),
+                                    settings_view.interaction_locked(),
+                                );
+                                settings
                             })
                             .inner;
                         actions.merge(settings_actions);
@@ -1477,12 +1454,12 @@ impl ClickerApp {
                             actions.merge(total_edit_actions);
                         }
                     }
+                    ui.set_clip_rect(screen);
                 }
                 let main_actions = show_main_ui(ui, main_rect, main_view);
                 actions.merge(main_actions);
                 if reset_tray_animation > 0.0
                     && displayed_panel == Some(PanelKind::Settings)
-                    && !self.pseudo_editing
                     && !self.diagnostic_open
                     && !switching_from_reset
                 {
@@ -1533,6 +1510,11 @@ impl ClickerApp {
 }
 
 impl eframe::App for ClickerApp {
+    fn raw_input_hook(&mut self, _ctx: &egui::Context, input: &mut egui::RawInput) {
+        self.pointer_frame
+            .reconcile(input, self.pending_viewport_origin.is_some());
+    }
+
     fn clear_color(&self, _visuals: &egui::Visuals) -> [f32; 4] {
         egui::Rgba::TRANSPARENT.to_array()
     }
@@ -2401,7 +2383,7 @@ fn show_settings_ui(
 
     // Le panneau CSS utilise overflow:hidden : son contenu et le couvercle sont
     // clippés ici, tandis que son ombre externe vient d'être peinte.
-    ui.set_clip_rect(panel_rect);
+    ui.set_clip_rect(ui.clip_rect().intersect(panel_rect));
     let base_radial = view.cover_open.then_some(RadialGradient {
         center_x: 0.5,
         center_y: 0.9,
@@ -2498,43 +2480,8 @@ fn show_settings_ui(
     paint_close_icon(ui, close_rect, MUTED);
     paint_focus(ui, close_rect, &close_response, Rounding::same(8.0));
 
-    let pseudo_rect = Rect::from_center_size(
-        Pos2::new(close_rect.left() - 8.0 - 33.0, header_rect.center().y),
-        Vec2::new(66.0, 28.0),
-    );
-    let pseudo_sense = if view.interaction_locked() {
-        Sense::hover()
-    } else {
-        Sense::click()
-    };
-    let pseudo_response = ui
-        .interact(pseudo_rect, Id::new("v03_edit_pseudo"), pseudo_sense)
-        .on_hover_text("Modifier le pseudo réseau");
-    if pseudo_response.clicked() && !view.interaction_locked() {
-        actions.edit_pseudo = true;
-    }
-    paint_solid_round_rect(
-        ui,
-        pseudo_rect,
-        Rounding::same(8.0),
-        0.0,
-        alpha(Color32::from_rgb(34, 48, 77), 0xcc),
-        Stroke::new(1.0_f32, alpha(HAIR, 0x55)),
-    );
-    paint_text(
-        ui,
-        pseudo_rect.center(),
-        egui::Align2::CENTER_CENTER,
-        "Pseudo",
-        11.0,
-        750,
-        HAIR,
-        0.0,
-    );
-    paint_focus(ui, pseudo_rect, &pseudo_response, Rounding::same(8.0));
-
     let diagnostic_rect = Rect::from_center_size(
-        Pos2::new(pseudo_rect.left() - 8.0 - 39.0, header_rect.center().y),
+        Pos2::new(close_rect.left() - 8.0 - 39.0, header_rect.center().y),
         Vec2::new(78.0, 28.0),
     );
     let diagnostic_sense = if view.interaction_locked() {
@@ -2597,8 +2544,8 @@ fn show_settings_ui(
     let body_x = panel_rect.left() + 19.0;
     let body_width = panel_rect.width() - 38.0;
     let always_rect = Rect::from_min_size(
-        Pos2::new(body_x, header_rect.bottom() + 16.0),
-        Vec2::new(body_width, 42.0),
+        Pos2::new(body_x, header_rect.bottom() + 59.0),
+        Vec2::new(body_width, 34.0),
     );
     paint_text(
         ui,
@@ -2636,7 +2583,7 @@ fn show_settings_ui(
     paint_toggle(ui, toggle_rect, view.toggle_animation);
     paint_focus(ui, toggle_rect, &toggle_response, Rounding::same(14.0));
 
-    let mode_label_y = always_rect.bottom() + 12.0;
+    let mode_label_y = always_rect.bottom() + 5.0;
     let mode_label_height = measure_text(ui, "Mode d’affichage", 12.0, 750, 0.0).y;
     paint_text(
         ui,
@@ -2650,12 +2597,12 @@ fn show_settings_ui(
     );
     let mode_rect = Rect::from_min_size(
         Pos2::new(body_x, mode_label_y + mode_label_height + 7.0),
-        Vec2::new(body_width, 48.0),
+        Vec2::new(body_width, 42.0),
     );
     show_mode_switch(ui, mode_rect, view, &mut actions);
 
     let tier_sounds_rect = Rect::from_min_size(
-        Pos2::new(body_x, mode_rect.bottom() + 12.0),
+        Pos2::new(body_x, mode_rect.bottom() + 5.0),
         Vec2::new(body_width, 42.0),
     );
     let tier_toggle_rect = Rect::from_center_size(
@@ -2705,7 +2652,7 @@ fn show_settings_ui(
         0.0,
     );
 
-    let separator_y = tier_sounds_rect.bottom() + 12.0;
+    let separator_y = tier_sounds_rect.bottom() + 6.0;
     ui.painter().line_segment(
         [
             Pos2::new(body_x, separator_y),
@@ -2713,7 +2660,7 @@ fn show_settings_ui(
         ],
         Stroke::new(1.0_f32, alpha(HAIR, 0x22)),
     );
-    let reset_title_y = separator_y + 13.0;
+    let reset_title_y = separator_y + 6.0;
     let reset_title_height = measure_text(ui, "Reset sécurisé", 15.0, 850, 0.0).y;
     paint_text(
         ui,
@@ -2789,7 +2736,7 @@ fn show_diagnostic_ui(
     } = view;
     let mut actions = InterfaceActions::default();
     let rounding = attached_panel_rounding(20.0);
-    ui.set_clip_rect(panel_rect);
+    ui.set_clip_rect(ui.clip_rect().intersect(panel_rect));
     paint_gradient_rect(
         ui,
         panel_rect,
@@ -2860,7 +2807,15 @@ fn show_diagnostic_ui(
         Pos2::new(panel_rect.right() - 19.0, panel_rect.bottom() - 42.0),
     );
     ui.allocate_ui_at_rect(body_rect, |ui| {
-        egui::ScrollArea::vertical().show(ui, |ui| {
+        let visible = ui.clip_rect().intersect(body_rect);
+        ui.set_clip_rect(visible);
+        ui.set_max_size(body_rect.size());
+        let scroll = egui::ScrollArea::vertical()
+            .id_source("diagnostic_body")
+            .max_height(body_rect.height())
+            .auto_shrink([false, false]);
+        scroll.show(ui, |ui| {
+            ui.set_clip_rect(ui.clip_rect().intersect(visible));
             diagnostic_heading(ui, "CAPTURE PHYSIQUE");
             match capture.as_ref() {
                 Some(status) => {
@@ -3044,167 +2999,40 @@ fn show_diagnostic_ui(
     actions
 }
 
-fn show_pseudo_editor_ui(
+fn show_pseudo_row(
     ui: &mut egui::Ui,
-    panel_rect: Rect,
+    panel: Rect,
     value: &mut String,
     error: Option<&str>,
     notice: Option<&str>,
-    native_wayland: bool,
-) -> InterfaceActions {
-    let mut actions = InterfaceActions::default();
-    let rounding = attached_panel_rounding(20.0);
-    ui.set_clip_rect(panel_rect);
-    paint_gradient_rect(
-        ui,
-        panel_rect,
-        rounding,
-        155.0,
-        &[
-            GradientStop {
-                at: 0.0,
-                color: PANEL_LIGHT,
-            },
-            GradientStop {
-                at: 1.0,
-                color: NAVY,
-            },
-        ],
-        None,
-        Stroke::new(1.0_f32, PINK),
-    );
-    let header_rect = Rect::from_min_size(
-        panel_rect.min + Vec2::new(1.0, 1.0),
-        Vec2::new(panel_rect.width() - 2.0, 44.0),
-    );
-    ui.painter().line_segment(
-        [header_rect.left_bottom(), header_rect.right_bottom()],
-        Stroke::new(1.0_f32, alpha(HAIR, 0x22)),
-    );
-    paint_text(
-        ui,
-        Pos2::new(header_rect.left() + 18.0, header_rect.center().y),
-        egui::Align2::LEFT_CENTER,
-        "Pseudo réseau",
-        17.0,
-        850,
-        WHITE,
-        0.0,
-    );
-    let close_rect = Rect::from_center_size(
-        Pos2::new(header_rect.right() - 30.0, header_rect.center().y),
-        Vec2::splat(32.0),
-    );
-    let close_response = ui
-        .interact(close_rect, Id::new("v05_cancel_pseudo"), Sense::click())
-        .on_hover_text("Revenir aux Paramètres");
-    if close_response.clicked() {
-        actions.cancel_pseudo = true;
-    }
-    paint_close_icon(ui, close_rect, MUTED);
-    paint_focus(ui, close_rect, &close_response, Rounding::same(8.0));
-    let drag_rect = Rect::from_min_max(
-        header_rect.min,
-        Pos2::new(close_rect.left() - 8.0, header_rect.bottom()),
-    );
-    let drag_response = ui.interact(
-        drag_rect,
-        Id::new("v05_pseudo_drag"),
-        if native_wayland {
-            Sense::hover()
-        } else {
-            Sense::drag()
-        },
-    );
-    actions.start_drag = drag_response.drag_started() && !native_wayland;
-
-    let body_x = panel_rect.left() + 19.0;
-    let body_width = panel_rect.width() - 38.0;
-    paint_text(
-        ui,
-        Pos2::new(body_x, header_rect.bottom() + 28.0),
-        egui::Align2::LEFT_TOP,
-        "Pseudo affiché sur le LAN",
-        14.0,
-        750,
-        TEXT,
-        0.0,
-    );
-    let input_rect = Rect::from_min_size(
-        Pos2::new(body_x, header_rect.bottom() + 58.0),
-        Vec2::new(body_width, 42.0),
-    );
-    ui.allocate_ui_at_rect(input_rect, |ui| {
-        ui.add(
-            egui::TextEdit::singleline(value)
-                .desired_width(input_rect.width())
-                .hint_text("Votre pseudo"),
-        );
+    locked: bool,
+) -> bool {
+    let row = Rect::from_min_size(panel.min + Vec2::new(19.0, 53.0), Vec2::new(322.0, 28.0));
+    let mut save = false;
+    ui.allocate_ui_at_rect(row, |ui| {
+        ui.set_enabled(!locked);
+        ui.horizontal_centered(|ui| {
+            ui.label(egui::RichText::new("Pseudo").color(TEXT));
+            let field = ui.add(
+                egui::TextEdit::singleline(value)
+                    .id_source("settings_pseudo")
+                    .desired_width(155.0)
+                    .hint_text("Votre pseudo"),
+            );
+            let enter = field.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
+            save = ui.button("Appliquer").clicked() || enter;
+        });
     });
-    paint_text(
-        ui,
-        Pos2::new(body_x, input_rect.bottom() + 14.0),
-        egui::Align2::LEFT_TOP,
-        "1 à 64 octets, sans caractère de contrôle. Le pseudo est persisté dans network.json si possible.",
-        11.0,
-        400,
-        MUTED,
-        0.0,
-    );
-
-    let apply_rect = Rect::from_min_size(
-        Pos2::new(body_x, panel_rect.bottom() - 64.0),
-        Vec2::new((body_width - 12.0) * 0.5, 38.0),
-    );
-    let cancel_rect = Rect::from_min_size(
-        Pos2::new(apply_rect.right() + 12.0, apply_rect.top()),
-        apply_rect.size(),
-    );
-    let apply_response = ui.interact(apply_rect, Id::new("v05_apply_pseudo"), Sense::click());
-    let cancel_response = ui.interact(cancel_rect, Id::new("v05_back_pseudo"), Sense::click());
-    if apply_response.clicked() {
-        actions.apply_pseudo = true;
-    }
-    if cancel_response.clicked() {
-        actions.cancel_pseudo = true;
-    }
-    for (rect, response, label) in [
-        (apply_rect, &apply_response, "Appliquer"),
-        (cancel_rect, &cancel_response, "Retour"),
-    ] {
-        paint_solid_round_rect(
-            ui,
-            rect,
-            Rounding::same(9.0),
-            0.0,
-            if response.hovered() { PINK } else { EYES },
-            Stroke::new(1.0_f32, PINK),
-        );
-        paint_text(
-            ui,
-            rect.center(),
-            egui::Align2::CENTER_CENTER,
-            label,
-            13.0,
-            750,
-            WHITE,
-            0.0,
-        );
-        paint_focus(ui, rect, response, Rounding::same(9.0));
-    }
     if let Some(message) = error.or(notice) {
-        paint_text(
-            ui,
-            Pos2::new(panel_rect.center().x, panel_rect.bottom() - 20.0),
-            egui::Align2::CENTER_CENTER,
-            &shorten(message, 76),
-            10.0,
-            500,
-            if error.is_some() { ERROR } else { HAIR },
-            0.0,
-        );
+        let color = if error.is_some() { ERROR } else { HAIR };
+        let status = Rect::from_min_size(row.left_bottom(), Vec2::new(row.width(), 19.0));
+        let label = egui::RichText::new(shorten(message, 47))
+            .size(11.0)
+            .color(color);
+        ui.put(status, egui::Label::new(label).wrap(false))
+            .on_hover_text(message);
     }
-    actions
+    save && !locked
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -3254,7 +3082,7 @@ fn show_total_edit_ui(
     } = view;
     let mut actions = InterfaceActions::default();
     let layout = total_edit_layout(panel_rect);
-    ui.set_clip_rect(panel_rect);
+    ui.set_clip_rect(ui.clip_rect().intersect(panel_rect));
     paint_text(
         ui,
         Pos2::new(layout.input.left(), layout.label_y),
@@ -4855,21 +4683,12 @@ fn viewport_command_timed_out(started_at: Option<f64>, now: f64) -> bool {
     started_at.is_some_and(|started| now - started >= VIEWPORT_COMMAND_TIMEOUT_SECONDS)
 }
 
+#[cfg(test)]
 fn transition_origin(target_origin: Pos2, actual_origin: Pos2) -> Pos2 {
     Pos2::new(
         target_origin.x - actual_origin.x,
         target_origin.y - actual_origin.y,
     )
-}
-
-fn render_origin(ctx: &egui::Context, pending_origin: Option<Pos2>) -> Pos2 {
-    let (Some(target), Some(actual)) = (pending_origin, viewport_rect(ctx)) else {
-        return Pos2::ZERO;
-    };
-    // eframe 0.27 applique les commandes natives après le dessin de cette frame.
-    // Compenser l'écart évite de dessiner le compteur hors de l'ancienne viewport,
-    // ce qui peut produire un bref flash noir ou transparent.
-    transition_origin(target, actual.min)
 }
 
 fn viewport_rect(ctx: &egui::Context) -> Option<Rect> {
@@ -5445,6 +5264,75 @@ mod tests {
         assert_eq!(normal.viewport_size, Vec2::new(488.0, 944.0));
         assert_eq!(normal.main_offset, Vec2::new(64.0, 678.0));
         assert_eq!(normal.panel_offset, Vec2::new(64.0, 64.0));
+    }
+
+    #[test]
+    fn resize_keeps_widget_visible_even_when_only_size_has_arrived() {
+        for height in [220.0, 430.0, 614.0] {
+            let target = Layout::compute_with_panel_height(1.0, true, height);
+            let closed = Layout::compute(1.0, false);
+            for size in [closed.viewport_size, target.viewport_size] {
+                let screen = Rect::from_min_size(Pos2::ZERO, size);
+                for layout in [closed, target] {
+                    let origin = pointer_frame::canvas_origin(screen, layout.viewport_size);
+                    let main = main_rect_at(origin, layout);
+                    assert!(screen.contains_rect(main));
+                    assert_eq!(main.bottom(), screen.bottom() - SHADOW_MARGIN);
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn header_controls_receive_second_click_without_native_motion() {
+        for kind in [PanelKind::Inventory, PanelKind::Ranking, PanelKind::Settings] {
+            let ctx = egui::Context::default();
+            let mut tracker = pointer_frame::PointerFrame::default();
+            let mut clicks = 0;
+            let mut point = Pos2::ZERO;
+            for step in 0..8 {
+                let opened = step >= 4;
+                let layout = Layout::compute(1.0, opened);
+                let main = main_rect_at(Pos2::ZERO, layout);
+                let rect = match kind {
+                    PanelKind::Inventory => normal_bag_rect(main, true),
+                    PanelKind::Ranking => normal_trophy_rect(main, true),
+                    PanelKind::Settings => normal_gear_rect(main, true),
+                };
+                let mut input = egui::RawInput {
+                    screen_rect: Some(Rect::from_min_size(Pos2::ZERO, layout.viewport_size)),
+                    ..Default::default()
+                };
+                let pos = Pos2::new(0.0, 700.0 - layout.panel_size.y);
+                input.viewports.entry(input.viewport_id).or_default().inner_rect =
+                    Some(Rect::from_min_size(pos, layout.viewport_size));
+                if step == 1 {
+                    point = rect.center();
+                    input.events.push(egui::Event::PointerMoved(point));
+                }
+                if matches!(step, 2 | 3 | 6 | 7) {
+                    input.events.push(egui::Event::PointerButton {
+                        pos: point,
+                        button: egui::PointerButton::Primary,
+                        pressed: step == 2 || step == 6,
+                        modifiers: egui::Modifiers::NONE,
+                    });
+                }
+                tracker.reconcile(&mut input, step == 4);
+                let _ = ctx.run(input, |ctx| {
+                    egui::CentralPanel::default().show(ctx, |ui| {
+                        let mut clicked = false;
+                        if kind == PanelKind::Settings {
+                            show_gear(ui, rect, 0.0, opened, false, &mut clicked);
+                        } else {
+                            clicked = widget_view::show_absolute_control(ui, rect, kind, opened, "");
+                        }
+                        clicks += usize::from(clicked);
+                    });
+                });
+            }
+            assert_eq!(clicks, 2, "{kind:?}");
+        }
     }
 
     #[test]
