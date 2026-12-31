@@ -1633,11 +1633,13 @@ dependencies = [
  "keyring",
  "nix 0.23.2",
  "rand",
+ "raw-window-handle 0.6.0",
  "rodio",
  "serde",
  "serde_json",
  "thiserror",
  "windows-sys 0.59.0",
+ "x11rb",
 ]
 
 [[package]]

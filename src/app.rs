@@ -2,6 +2,7 @@ mod diagnostic;
 #[cfg(target_os = "linux")]
 mod input_access;
 mod pointer_frame;
+mod surface;
 
 use crate::{
     audio::SoundBoard,
@@ -465,6 +466,7 @@ pub struct ClickerApp {
     cover_open: bool,
     positioned: bool,
     pointer_frame: pointer_frame::PointerFrame,
+    surface: surface::Surface,
     viewport_configured: bool,
     native_wayland: bool,
     mode: DisplayMode,
@@ -561,6 +563,7 @@ impl ClickerApp {
             cover_open: false,
             positioned: false,
             pointer_frame: pointer_frame::PointerFrame::default(),
+            surface: surface::Surface::default(),
             viewport_configured: false,
             native_wayland,
             mode: DisplayMode::Normal,
@@ -1067,7 +1070,7 @@ impl ClickerApp {
         self.viewport_configured = true;
     }
 
-    fn position_once(&mut self, ctx: &egui::Context) {
+    fn position_once(&mut self, ctx: &egui::Context, native: Layout) {
         if self.positioned || !self.viewport_configured || self.native_wayland {
             return;
         }
@@ -1076,7 +1079,8 @@ impl ClickerApp {
             let initial = Layout::compute(1.0, false);
             // Conserver les 16 px entre le compteur visible et les bords de
             // l'écran. La marge transparente peut dépasser de l'écran.
-            let position = initial_viewport_origin(monitor_size, initial);
+            let position = initial_viewport_origin(monitor_size, initial)
+                - (native.main_offset - initial.main_offset);
             ctx.send_viewport_cmd(ViewportCommand::OuterPosition(position));
             self.positioned = true;
         }
@@ -1516,7 +1520,7 @@ impl eframe::App for ClickerApp {
         egui::Rgba::TRANSPARENT.to_array()
     }
 
-    fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
+    fn update(&mut self, ctx: &egui::Context, frame: &mut eframe::Frame) {
         let frame_now = ctx.input(|input| input.time);
         let elapsed = self.last_update_time.map_or(Duration::ZERO, |previous| {
             Duration::from_secs_f64((frame_now - previous).max(0.0))
@@ -1555,7 +1559,6 @@ impl eframe::App for ClickerApp {
             }
         }
         self.configure_viewport_once(ctx);
-        self.position_once(ctx);
 
         let displayed_panel = self.v2_ui.panel_state().displayed();
         // Le widget suit la destination pour ne jamais repasser à l'état fermé
@@ -1649,7 +1652,10 @@ impl eframe::App for ClickerApp {
             }
             None => Layout::compute_with_panel_height(mode_animation, false, 0.0),
         };
-        self.sync_viewport(ctx, layout);
+        let fixed = !self.native_wayland && self.surface.synchronize(ctx, frame, layout);
+        let native = surface::native_layout(layout, fixed);
+        self.position_once(ctx, native);
+        self.sync_viewport(ctx, native);
 
         let now = frame_now;
         if self.rendered_badge_key != self.badge_key {
