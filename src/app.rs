@@ -2,6 +2,7 @@ mod diagnostic;
 #[cfg(target_os = "linux")]
 mod input_access;
 mod pointer_frame;
+mod repaint;
 mod surface;
 
 use crate::{
@@ -1697,9 +1698,6 @@ impl eframe::App for ClickerApp {
             || !reset_settled
             || !mode_settled
             || self.pending_viewport_origin.is_some()
-            || (0.0..1.0).contains(&cover_linear)
-            || (0.0..1.0).contains(&toggle_animation)
-            || (0.0..1.0).contains(&tier_sounds_linear)
             || badge_animating
             || beacon_animating;
         let halo_animating = self
@@ -1708,22 +1706,12 @@ impl eframe::App for ClickerApp {
         if let Some(handle) = self.network.handle.as_ref() {
             handle.set_panel_open(self.v2_ui.ranking_polling_open());
         }
-        if fast_animation {
-            ctx.request_repaint_after(Duration::from_millis(16));
-        } else if halo_animating {
-            // Environ 30 images/s pour une lumière vivante, sans solliciter
-            // le GPU en continu pour les badges Classiques.
-            ctx.request_repaint_after(Duration::from_millis(33));
-        } else {
-            // Le réseau et l'expiration du taux ne passent pas par un événement
-            // egui : un réveil borné est nécessaire même sans clic utilisateur.
-            let delay = if self.v2_ui.ranking_polling_open() || self.diagnostic_open {
-                Duration::from_millis(250)
-            } else {
-                Duration::from_secs(1)
-            };
-            ctx.request_repaint_after(delay);
-        }
+        ctx.request_repaint_after(repaint::delay(
+            [cover_linear, toggle_linear, tier_sounds_linear],
+            fast_animation,
+            halo_animating,
+            self.v2_ui.ranking_polling_open() || self.diagnostic_open,
+        ));
     }
 
     fn on_exit(&mut self, gl: Option<&glow::Context>) {
