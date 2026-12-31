@@ -40,6 +40,10 @@ pub(super) struct Surface {
     disabled: bool,
     #[cfg(target_os = "linux")]
     connection: Option<x11rb::rust_connection::RustConnection>,
+    #[cfg(target_os = "linux")]
+    window: u32,
+    #[cfg(target_os = "linux")]
+    grab: Option<(i16, i16)>,
 }
 
 impl Surface {
@@ -80,6 +84,7 @@ impl Surface {
             RawWindowHandle::Xcb(h) => h.window.get(),
             _ => return false,
         };
+        self.window = window;
         if self.connection.is_none() {
             self.connection = x11rb::connect(None).ok().map(|(conn, _)| conn);
         }
@@ -106,6 +111,44 @@ impl Surface {
             &rects,
         );
         request.is_ok_and(|cookie| cookie.check().is_ok())
+    }
+
+    // Le déplacement interactif du gestionnaire contraint le haut de la
+    // surface transparente. Conserver le point saisi en pixels X11 et
+    // autoriser une origine négative, sans redimensionner la fenêtre.
+    #[cfg(target_os = "linux")]
+    pub(super) fn drag(&mut self, ctx: &egui::Context, start: bool) -> bool {
+        use x11rb::protocol::xproto::{ConfigureWindowAux, ConnectionExt, KeyButMask};
+
+        if self.disabled || (!start && self.grab.is_none()) {
+            return false;
+        }
+        let previous = self.grab.take();
+        let Some(conn) = self.connection.as_ref() else {
+            return false;
+        };
+        let Ok(request) = conn.query_pointer(self.window) else {
+            return false;
+        };
+        let Ok(pointer) = request.reply() else {
+            return false;
+        };
+        if !pointer.same_screen || !pointer.mask.contains(KeyButMask::BUTTON1) {
+            return false;
+        }
+        let local = (pointer.win_x, pointer.win_y);
+        let grab = previous.unwrap_or(local);
+        if local != grab {
+            let (x, y) = drag_origin((pointer.root_x, pointer.root_y), grab);
+            let position = ConfigureWindowAux::new().x(x).y(y);
+            let sent = conn.configure_window(self.window, &position);
+            if !sent.is_ok_and(|cookie| cookie.check().is_ok()) {
+                return false;
+            }
+        }
+        self.grab = Some(grab);
+        ctx.request_repaint_after(std::time::Duration::from_millis(16));
+        true
     }
 
     #[cfg(windows)]
@@ -152,6 +195,14 @@ impl Surface {
     }
 }
 
+#[cfg(target_os = "linux")]
+fn drag_origin(root: (i16, i16), grab: (i16, i16)) -> (i32, i32) {
+    (
+        i32::from(root.0) - i32::from(grab.0),
+        i32::from(root.1) - i32::from(grab.1),
+    )
+}
+
 pub(super) fn native_layout(layout: Layout, fixed: bool) -> Layout {
     if fixed {
         Layout::compute_with_reset(1.0, true, 1.0)
@@ -164,6 +215,24 @@ pub(super) fn native_layout(layout: Layout, fixed: bool) -> Layout {
 mod tests {
     use super::*;
     use egui::Pos2;
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn drag_reaches_top_in_both_modes_without_resizing() {
+        let native = native_layout(Layout::compute(1.0, false), true);
+        let screen = Rect::from_min_size(Pos2::ZERO, native.viewport_size);
+        for dpi in [1.0, 1.25, 1.5, 2.0] {
+            for mode in [0.0, 1.0] {
+                let widget = regions(screen, Layout::compute(mode, false), dpi)[0];
+                let grab = ((widget.x + 30) as i16, (widget.y + 12) as i16);
+                for top in [900, 600, 200, 0] {
+                    let (x, y) = drag_origin((-150, top + 12), grab);
+                    assert_eq!(y + widget.y, i32::from(top));
+                    assert_eq!(x + widget.x, -180);
+                }
+            }
+        }
+    }
 
     #[test]
     fn native_geometry_is_constant_from_closed_to_full_reset() {

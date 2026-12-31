@@ -1194,14 +1194,21 @@ impl ClickerApp {
     }
 
     fn apply_actions(&mut self, ctx: &egui::Context, actions: InterfaceActions) {
-        if actions.start_drag && !self.native_wayland {
+        let start = actions.start_drag && !self.native_wayland;
+        #[cfg(target_os = "linux")]
+        let handled = self.surface.drag(ctx, start);
+        #[cfg(not(target_os = "linux"))]
+        let handled = false;
+        if start {
             self.cancel_confirmation_for_outside_action();
             // Le déplacement manuel devient la nouvelle référence : ne pas
             // compenser une ancienne cible pendant le glissement natif.
             self.pending_viewport_origin = None;
             self.pending_viewport_started_at = None;
             self.main_anchor = None;
-            ctx.send_viewport_cmd(ViewportCommand::StartDrag);
+            if !handled {
+                ctx.send_viewport_cmd(ViewportCommand::StartDrag);
+            }
         }
         if actions.apply_pseudo {
             self.apply_pseudo();
