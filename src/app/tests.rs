@@ -227,8 +227,7 @@ fn header_controls_receive_second_click_without_native_motion() {
                     if kind == PanelKind::Settings {
                         show_gear(ui, rect, 0.0, opened, false, &mut clicked);
                     } else {
-                        clicked =
-                            widget_view::show_absolute_control(ui, rect, kind, opened, "");
+                        clicked = widget_view::show_absolute_control(ui, rect, kind, opened, "");
                     }
                     clicks += usize::from(clicked);
                 });
