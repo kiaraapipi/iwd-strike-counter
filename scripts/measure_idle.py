@@ -51,6 +51,39 @@ def measure(process, log):
             print(result, file=summary)
 
 
+def check_drag(process):
+    """Use only the disposable Xvfb display created by this CI job."""
+    def mouse(*args):
+        return subprocess.check_output(["xdotool", *map(str, args)], text=True).strip()
+
+    def fields(command, *args):
+        return dict(line.split("=", 1) for line in mouse(command, "--shell", *args).splitlines())
+
+    windows = mouse("search", "--onlyvisible", "--pid", process.pid).splitlines()
+    window = max(windows, key=lambda w: int(fields("getwindowgeometry", w)["WIDTH"]))
+    geometry = fields("getwindowgeometry", window)
+    x = int(geometry["X"]) + int(geometry["WIDTH"]) // 2
+    y = int(geometry["Y"]) + int(geometry["HEIGHT"]) - 64 - 202 + 22
+    mouse("mousemove", x, y)
+    time.sleep(0.3)
+    print("Starting drag", geometry, fields("getmouselocation"), flush=True)
+    assert fields("getmouselocation")["WINDOW"] == window
+    mouse("mousedown", 1)
+    try:
+        time.sleep(0.25)
+        for target in [y - 12, y - 45, 490, 250, 85]:
+            mouse("mousemove", x, target)
+            time.sleep(0.35)
+    finally:
+        mouse("mouseup", 1)
+    time.sleep(0.4)
+    mouse("mousemove", x, y)
+    assert fields("getmouselocation")["WINDOW"] != window, "old position still active"
+    mouse("mousemove", x, 85)
+    assert fields("getmouselocation")["WINDOW"] == window, "counter did not follow drag"
+    print("Drag to y=85 verified on Xvfb", fields("getwindowgeometry", window))
+
+
 if __name__ == "__main__":
     with tempfile.TemporaryDirectory() as temp:
         log = Path(temp) / "stderr.log"
@@ -63,6 +96,8 @@ if __name__ == "__main__":
             )
             try:
                 measure(app, log)
+                if os.getenv('IWD_XVFB_DRAG') == '1':
+                    check_drag(app)
             finally:
                 app.terminate()
                 try:

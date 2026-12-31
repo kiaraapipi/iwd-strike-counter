@@ -1390,7 +1390,11 @@ impl ClickerApp {
                 if layout.panel_present {
                     let screen = ui.clip_rect();
                     let mut clip = screen;
-                    clip.max.y = clip.max.y.min(main_rect.top());
+                    if panel_rect.top() >= main_rect.bottom() {
+                        clip.min.y = clip.min.y.max(main_rect.bottom());
+                    } else {
+                        clip.max.y = clip.max.y.min(main_rect.top());
+                    }
                     ui.set_clip_rect(clip);
                     if displayed_panel == Some(PanelKind::Settings) && self.diagnostic_open {
                         let view = DiagnosticView {
@@ -1659,6 +1663,8 @@ impl eframe::App for ClickerApp {
             }
             None => Layout::compute_with_panel_height(mode_animation, false, 0.0),
         };
+        #[cfg(target_os = "linux")]
+        let layout = self.surface.shifted(ctx, layout);
         let fixed = !self.native_wayland && self.surface.synchronize(ctx, frame, layout);
         let native = surface::native_layout(layout, fixed);
         self.position_once(ctx, native);

@@ -98,7 +98,7 @@ jobs:
         run: |
           exec > >(tee "$RUNNER_TEMP/native-deps.log") 2>&1
           sudo apt-get update
-          sudo apt-get install -y pkg-config libdbus-1-dev libasound2-dev libx11-dev libxcursor-dev libxrandr-dev libxi-dev libxinerama-dev libwayland-dev libxkbcommon-dev libxkbcommon-x11-dev libxcb-render0-dev libxcb-shape0-dev libxcb-xfixes0-dev glslang-tools xvfb xauth gnome-keyring dbus-x11 libgl1-mesa-dri
+          sudo apt-get install -y pkg-config libdbus-1-dev libasound2-dev libx11-dev libxcursor-dev libxrandr-dev libxi-dev libxinerama-dev libwayland-dev libxkbcommon-dev libxkbcommon-x11-dev libxcb-render0-dev libxcb-shape0-dev libxcb-xfixes0-dev glslang-tools xvfb xdotool xauth gnome-keyring dbus-x11 libgl1-mesa-dri
       - name: Validate OpenGL 3.30 shaders
         run: |
           python3 scripts/check_render_shaders.py
@@ -160,7 +160,7 @@ jobs:
           dbus-run-session -- bash -ec '
             export XDG_RUNTIME_DIR=$(mktemp -d)
             printf "ci-only" | gnome-keyring-daemon --unlock --components=secrets
-            xvfb-run -a python3 scripts/measure_idle.py
+            IWD_XVFB_DRAG=1 xvfb-run -a python3 scripts/measure_idle.py
           '
       - name: Probe compiled admin capability on Linux stable
         if: steps.release_build.outcome == 'success'

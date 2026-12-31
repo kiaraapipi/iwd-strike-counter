@@ -43,7 +43,9 @@ pub(super) struct Surface {
     #[cfg(target_os = "linux")]
     window: u32,
     #[cfg(target_os = "linux")]
-    grab: Option<(i16, i16)>,
+    grab: Option<(i32, i32)>,
+    #[cfg(target_os = "linux")]
+    lift: f32,
 }
 
 impl Surface {
@@ -113,9 +115,33 @@ impl Surface {
         request.is_ok_and(|cookie| cookie.check().is_ok())
     }
 
-    // Le déplacement interactif du gestionnaire contraint le haut de la
-    // surface transparente. Conserver le point saisi en pixels X11 et
-    // autoriser une origine négative, sans redimensionner la fenêtre.
+    // Déplacer d'abord le contenu dans la surface transparente. Le gestionnaire
+    // de fenêtres n'a plus à accepter une origine très au-dessus du bureau.
+    #[cfg(target_os = "linux")]
+    pub(super) fn shifted(&self, ctx: &egui::Context, mut layout: Layout) -> Layout {
+        if self.disabled || self.lift == 0.0 {
+            return layout;
+        }
+        let screen = ctx.screen_rect();
+        let origin = pointer_frame::canvas_origin(screen, layout.viewport_size);
+        let base = origin.y + layout.main_offset.y;
+        let height = layout.main_size.y;
+        let panel = layout.panel_size.y;
+        let bottom = (screen.bottom() - height).max(screen.top());
+        let mut top = (base - self.lift).clamp(screen.top(), bottom);
+        // Le panneau s'ouvre du côté le plus spacieux. Si la place manque,
+        // rapprocher temporairement le compteur du bord opposé.
+        if top - screen.top() < panel && bottom - top > top - screen.top() {
+            top = top.min((bottom - panel).max(screen.top()));
+            layout.panel_offset.y = top + height - origin.y;
+        } else {
+            top = top.max((screen.top() + panel).min(bottom));
+            layout.panel_offset.y = top - panel - origin.y;
+        }
+        layout.main_offset.y = top - origin.y;
+        layout
+    }
+
     #[cfg(target_os = "linux")]
     pub(super) fn drag(&mut self, ctx: &egui::Context, start: bool) -> bool {
         use x11rb::protocol::xproto::{ConfigureWindowAux, ConnectionExt, KeyButMask};
@@ -124,7 +150,7 @@ impl Surface {
             return false;
         }
         let previous = self.grab.take();
-        let Some(conn) = self.connection.as_ref() else {
+        let (Some(conn), Some((screen, layout, scale))) = (&self.connection, self.last) else {
             return false;
         };
         let Ok(request) = conn.query_pointer(self.window) else {
@@ -136,10 +162,20 @@ impl Surface {
         if !pointer.same_screen || !pointer.mask.contains(KeyButMask::BUTTON1) {
             return false;
         }
-        let local = (pointer.win_x, pointer.win_y);
-        let grab = previous.unwrap_or(local);
-        if local != grab {
-            let (x, y) = drag_origin((pointer.root_x, pointer.root_y), grab);
+        let local = (i32::from(pointer.win_x), i32::from(pointer.win_y));
+        let base = screen.bottom() - super::SHADOW_MARGIN - layout.main_size.y;
+        let grab = previous.unwrap_or_else(|| {
+            let press = ctx.input(|i| i.pointer.press_origin());
+            let x = press.map_or(local.0, |p| (p.x * scale).round() as i32);
+            let y = press.map_or(local.1, |p| (p.y * scale).round() as i32);
+            (x, y + (self.lift * scale).round() as i32)
+        });
+        let wanted = grab.1 - local.1;
+        let lift = wanted.clamp(0, (base.max(0.0) * scale).round() as i32);
+        self.lift = lift as f32 / scale;
+        if local.0 != grab.0 || wanted != lift {
+            let x = i32::from(pointer.root_x) - grab.0;
+            let y = i32::from(pointer.root_y) - grab.1 + lift;
             let position = ConfigureWindowAux::new().x(x).y(y);
             let sent = conn.configure_window(self.window, &position);
             if !sent.is_ok_and(|cookie| cookie.check().is_ok()) {
@@ -195,14 +231,6 @@ impl Surface {
     }
 }
 
-#[cfg(target_os = "linux")]
-fn drag_origin(root: (i16, i16), grab: (i16, i16)) -> (i32, i32) {
-    (
-        i32::from(root.0) - i32::from(grab.0),
-        i32::from(root.1) - i32::from(grab.1),
-    )
-}
-
 pub(super) fn native_layout(layout: Layout, fixed: bool) -> Layout {
     if fixed {
         Layout::compute_with_reset(1.0, true, 1.0)
@@ -219,19 +247,36 @@ mod tests {
     #[cfg(target_os = "linux")]
     #[test]
     fn drag_reaches_top_in_both_modes_without_resizing() {
+        let ctx = egui::Context::default();
         let native = native_layout(Layout::compute(1.0, false), true);
         let screen = Rect::from_min_size(Pos2::ZERO, native.viewport_size);
-        for dpi in [1.0, 1.25, 1.5, 2.0] {
+        let input = egui::RawInput {
+            screen_rect: Some(screen),
+            ..Default::default()
+        };
+        let _ = ctx.run(input, |ctx| {
             for mode in [0.0, 1.0] {
-                let widget = regions(screen, Layout::compute(mode, false), dpi)[0];
-                let grab = ((widget.x + 30) as i16, (widget.y + 12) as i16);
-                for top in [900, 600, 200, 0] {
-                    let (x, y) = drag_origin((-150, top + 12), grab);
-                    assert_eq!(y + widget.y, i32::from(top));
-                    assert_eq!(x + widget.x, -180);
+                let closed = Layout::compute(mode, false);
+                let base = regions(screen, closed, 1.0)[0].y;
+                for top in [600, 200, 0] {
+                    let surface = Surface {
+                        lift: (base - top) as f32,
+                        ..Default::default()
+                    };
+                    let shifted = surface.shifted(ctx, closed);
+                    assert_eq!(native_layout(shifted, true), native);
+                    for dpi in [1.0, 1.25, 1.5, 2.0] {
+                        let widget = regions(screen, shifted, dpi)[0];
+                        assert_eq!(widget.y, (top as f32 * dpi) as i32);
+                    }
+                    let open = surface.shifted(ctx, Layout::compute_with_reset(mode, true, 1.0));
+                    let parts = regions(screen, open, 1.0);
+                    assert!(parts[1].y >= 0);
+                    assert!(parts[1].bottom <= screen.height() as i32);
+                    assert!(parts[1].bottom <= parts[0].y || parts[0].bottom <= parts[1].y);
                 }
             }
-        }
+        });
     }
 
     #[test]
