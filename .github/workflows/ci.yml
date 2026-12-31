@@ -521,6 +521,23 @@ jobs:
             fi
             grep -F 'réservé' "$RUNNER_TEMP/forbidden-admin-windows.log"
           fi
+      - name: Test P1 Windows ZIP from an isolated directory
+        if: github.ref_name == 'feature/p1-panel-interactions' && steps.release_build.outcome == 'success'
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 scripts/package_test_release.py --version "$(tr -d '\r\n' < PACKAGE_VERSION)" \
+            --platform windows --binary target/release/iwd-clicker-counter.exe --output-dir dist-p1
+          python3 - <<'PYTHON'
+          from pathlib import Path
+          import subprocess, tempfile, zipfile
+          with tempfile.TemporaryDirectory() as dest:
+              with zipfile.ZipFile(next(Path("dist-p1").glob("*.zip"))) as archive:
+                  archive.extractall(dest)
+              exe = next(Path(dest).rglob("iwd-clicker-counter.exe"))
+              assert (exe.parent / "DEMARRAGE.txt").is_file()
+              subprocess.run([str(exe), "--help"], cwd=dest, check=True, timeout=20)
+          PYTHON
       - name: Package Windows test release
         id: package
         if: >-
