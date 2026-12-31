@@ -24,7 +24,9 @@ fn addresses() -> Vec<Ipv4Addr> {
     items
         .filter(|item| {
             item.flags.contains(
-                InterfaceFlags::IFF_UP | InterfaceFlags::IFF_RUNNING | InterfaceFlags::IFF_MULTICAST,
+                InterfaceFlags::IFF_UP
+                    | InterfaceFlags::IFF_RUNNING
+                    | InterfaceFlags::IFF_MULTICAST,
             )
         })
         .filter_map(|item| match item.address {
