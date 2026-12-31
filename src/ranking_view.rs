@@ -1,4 +1,4 @@
-//! Panneau Classement V2 natif, isolé du câblage vivant prévu au lot 5.
+//! Panneau Classement V2 natif, alimenté par l'instantané du registry fourni par l'IHM.
 
 use crate::{
     net::{RankedPeer, RegistrySnapshot},
@@ -20,10 +20,78 @@ pub const LIST_MAX_HEIGHT: f32 = 360.0;
 pub const PANEL_FIXED_HEIGHT: f32 = 170.0;
 pub const REORDER_ANIMATION: Duration = Duration::from_millis(280);
 
-const RANK_WIDTH: f32 = 28.0;
+const RANK_WIDTH: f32 = 40.0;
 const RATE_WIDTH: f32 = 64.0;
 const CLICKS_WIDTH: f32 = 72.0;
 const COLUMN_GAP: f32 = 8.0;
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+struct RankingColumns {
+    rank: Rect,
+    pseudo: Rect,
+    rate: Rect,
+    clicks: Rect,
+}
+
+/// Géométrie unique pour l'en-tête et les lignes. Les largeurs sont calculées
+/// depuis le bord droit afin que les nombres restent alignés quelle que soit la
+/// largeur disponible, y compris lorsqu'un ascenseur est présent.
+fn ranking_columns(rect: Rect) -> RankingColumns {
+    let rank = Rect::from_min_max(rect.min, Pos2::new(rect.left() + RANK_WIDTH, rect.bottom()));
+    let clicks = Rect::from_min_max(
+        Pos2::new(rect.right() - CLICKS_WIDTH, rect.top()),
+        rect.right_bottom(),
+    );
+    let rate = Rect::from_min_max(
+        Pos2::new(clicks.left() - COLUMN_GAP - RATE_WIDTH, rect.top()),
+        Pos2::new(clicks.left() - COLUMN_GAP, rect.bottom()),
+    );
+    let pseudo_left = rank.right() + COLUMN_GAP;
+    let pseudo_right = (rate.left() - COLUMN_GAP).max(pseudo_left);
+    let pseudo = Rect::from_min_max(
+        Pos2::new(pseudo_left, rect.top()),
+        Pos2::new(pseudo_right, rect.bottom()),
+    );
+    RankingColumns {
+        rank,
+        pseudo,
+        rate,
+        clicks,
+    }
+}
+
+fn paint_ranking_header(ui: &mut egui::Ui, rect: Rect) {
+    let columns = ranking_columns(rect);
+    let painter = ui.painter();
+    painter.text(
+        columns.rank.center(),
+        Align2::CENTER_CENTER,
+        "PLACE",
+        FontId::proportional(10.0),
+        LIPS,
+    );
+    painter.text(
+        Pos2::new(columns.pseudo.left(), rect.center().y),
+        Align2::LEFT_CENTER,
+        "PSEUDO",
+        FontId::proportional(10.0),
+        LIPS,
+    );
+    painter.text(
+        columns.rate.center(),
+        Align2::CENTER_CENTER,
+        "CLICS/H",
+        FontId::proportional(10.0),
+        LIPS,
+    );
+    painter.text(
+        columns.clicks.center(),
+        Align2::CENTER_CENTER,
+        "CLICS",
+        FontId::proportional(10.0),
+        LIPS,
+    );
+}
 
 pub fn ranking_list_height(player_count: usize) -> f32 {
     (player_count as f32 * ROW_PITCH).clamp(LIST_MIN_HEIGHT, LIST_MAX_HEIGHT)
@@ -288,7 +356,8 @@ fn paint_row(ui: &mut egui::Ui, rect: Rect, row: &AnimatedRankingRow) {
         ),
     );
 
-    let rank_center = Pos2::new(rect.left() + 18.0, rect.center().y);
+    let columns = ranking_columns(rect);
+    let rank_center = columns.rank.center();
     painter.circle_filled(
         rank_center,
         14.0,
@@ -303,32 +372,17 @@ fn paint_row(ui: &mut egui::Ui, rect: Rect, row: &AnimatedRankingRow) {
         rank_text_color.gamma_multiply(opacity),
     );
 
-    let clicks_rect = Rect::from_min_max(
-        Pos2::new(rect.right() - CLICKS_WIDTH, rect.top()),
-        rect.right_bottom(),
-    );
-    let rate_rect = Rect::from_min_max(
-        Pos2::new(clicks_rect.left() - COLUMN_GAP - RATE_WIDTH, rect.top()),
-        Pos2::new(clicks_rect.left() - COLUMN_GAP, rect.bottom()),
-    );
-    let pseudo_left = rect.left() + RANK_WIDTH + COLUMN_GAP;
-    let pseudo_right = rate_rect.left() - COLUMN_GAP;
-    let pseudo_rect = Rect::from_min_max(
-        Pos2::new(pseudo_left, rect.top()),
-        Pos2::new(pseudo_right.max(pseudo_left), rect.bottom()),
-    );
-
-    let pseudo_painter = ui.painter().with_clip_rect(pseudo_rect);
+    let pseudo_painter = ui.painter().with_clip_rect(columns.pseudo);
     pseudo_painter.text(
-        Pos2::new(pseudo_rect.left(), rect.center().y),
+        Pos2::new(columns.pseudo.left(), rect.center().y),
         Align2::LEFT_CENTER,
         &row.display_pseudo,
         FontId::proportional(if row.peer.is_self { 13.0 } else { 12.0 }),
         WHITE.gamma_multiply(opacity),
     );
-    if row.peer.is_self && pseudo_rect.width() > 54.0 {
+    if row.peer.is_self && columns.pseudo.width() > 54.0 {
         pseudo_painter.text(
-            Pos2::new(pseudo_rect.right(), rect.center().y),
+            Pos2::new(columns.pseudo.right(), rect.center().y),
             Align2::RIGHT_CENTER,
             "VOUS",
             FontId::proportional(8.0),
@@ -336,14 +390,14 @@ fn paint_row(ui: &mut egui::Ui, rect: Rect, row: &AnimatedRankingRow) {
         );
     }
     painter.text(
-        rate_rect.center(),
+        columns.rate.center(),
         Align2::CENTER_CENTER,
         format_integer(row.peer.clicks_per_hour),
         FontId::monospace(12.0),
         HAIR.gamma_multiply(opacity),
     );
     painter.text(
-        clicks_rect.center(),
+        columns.clicks.center(),
         Align2::CENTER_CENTER,
         format_integer(row.peer.clicks),
         FontId::monospace(13.0),
@@ -370,7 +424,7 @@ pub fn show(
         });
         let subtitle = if panel.network_available {
             format!(
-                "{} geek{} sur le réseau local - protocole V2",
+                "{} geek{} sur le réseau local",
                 rows.len(),
                 if rows.len() > 1 { "s" } else { "" }
             )
@@ -379,15 +433,21 @@ pub fn show(
         };
         ui.label(egui::RichText::new(subtitle).size(11.0).color(HAIR));
         ui.add_space(6.0);
-        ui.horizontal(|ui| {
-            ui.label(egui::RichText::new("PLACE | PSEUDO | CLICS/H | CLICS").size(10.0).color(LIPS));
-        });
-        ui.add_space(6.0);
 
-        egui::ScrollArea::vertical()
+        // L'en-tête est peint après la liste avec la largeur réelle de son
+        // contenu : il reste aligné même si la barre de défilement apparaît.
+        let header_width = ui.available_width();
+        let (header_rect, _) = ui.allocate_exact_size(
+            Vec2::new(header_width, 18.0),
+            Sense::hover(),
+        );
+        ui.add_space(6.0);
+        let scroll_output = egui::ScrollArea::vertical()
             .id_source(Id::new("iwd-v2-ranking-scroll"))
             .max_height(list_height)
+            .auto_shrink([false, false])
             .show(ui, |ui| {
+                ui.spacing_mut().item_spacing = Vec2::ZERO;
                 let animated = view.update(&rows, elapsed);
                 let width = ui.available_width();
                 let content_height = animated
@@ -416,6 +476,11 @@ pub fn show(
                     ui.ctx().request_repaint_after(Duration::from_millis(16));
                 }
             });
+        let aligned_header_rect = Rect::from_min_max(
+            Pos2::new(scroll_output.inner_rect.left(), header_rect.top()),
+            Pos2::new(scroll_output.inner_rect.right(), header_rect.bottom()),
+        );
+        paint_ranking_header(ui, aligned_header_rect);
 
         ui.add_space(8.0);
         if !panel.snapshot.incompatible.is_empty() && panel.network_available {
@@ -493,6 +558,28 @@ mod tests {
         assert_eq!(ranking_list_height(100), 360.0);
         assert_eq!(ranking_panel_height(1), 302.0);
         assert_eq!(ranking_panel_height(100), 530.0);
+    }
+
+    #[test]
+    fn header_and_rows_share_the_same_column_geometry() {
+        let row_rect = Rect::from_min_size(Pos2::new(10.0, 20.0), Vec2::new(328.0, 50.0));
+        let header_rect = Rect::from_min_size(Pos2::new(10.0, 0.0), Vec2::new(328.0, 18.0));
+        let row = ranking_columns(row_rect);
+        let header = ranking_columns(header_rect);
+
+        assert_eq!(header.rank.left(), row.rank.left());
+        assert_eq!(header.rank.right(), row.rank.right());
+        assert_eq!(header.pseudo.left(), row.pseudo.left());
+        assert_eq!(header.pseudo.right(), row.pseudo.right());
+        assert_eq!(header.rate.left(), row.rate.left());
+        assert_eq!(header.rate.right(), row.rate.right());
+        assert_eq!(header.clicks.left(), row.clicks.left());
+        assert_eq!(header.clicks.right(), row.clicks.right());
+        assert_eq!(row.rank.right() + COLUMN_GAP, row.pseudo.left());
+        assert_eq!(row.pseudo.right() + COLUMN_GAP, row.rate.left());
+        assert_eq!(row.rate.right() + COLUMN_GAP, row.clicks.left());
+        assert_eq!(row.clicks.right(), row_rect.right());
+        assert_eq!(row.rank.center().x, row_rect.left() + RANK_WIDTH * 0.5);
     }
 
     #[test]

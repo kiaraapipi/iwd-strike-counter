@@ -10,8 +10,8 @@ use crate::{
         InventorySection, InventorySnapshot, ItemCategory, ItemKind, ItemOrigin, ItemState,
     },
     panel::{
-        panel_frame, PanelState, EYES, HAIR, LIPS, MAX_PANEL_HEIGHT, PANEL_MARGIN, PANEL_WIDTH,
-        PINK, WHITE,
+        panel_frame, PanelState, EYES, HAIR, MAX_PANEL_HEIGHT, PANEL_MARGIN, PANEL_WIDTH, PINK,
+        WHITE,
     },
 };
 use eframe::egui::{self, Color32, Pos2, Rect, Rounding, Sense, Vec2};
@@ -131,7 +131,7 @@ pub fn inventory_panel_height(item_count: usize, detail_open: bool) -> f32 {
     }
 }
 
-pub const fn grid_row_width(item_count_in_row: usize) -> f32 {
+pub fn grid_row_width(item_count_in_row: usize) -> f32 {
     if item_count_in_row == 0 {
         0.0
     } else {
@@ -139,8 +139,14 @@ pub const fn grid_row_width(item_count_in_row: usize) -> f32 {
     }
 }
 
+/// Décalage horizontal de centrage, sans aucune contribution à la hauteur.
+fn grid_row_horizontal_offset(available_width: f32, item_count_in_row: usize) -> f32 {
+    ((available_width - grid_row_width(item_count_in_row)) * 0.5).max(0.0)
+}
+
 /// Offset dans une rangée complète de quatre colonnes.
-pub const fn grid_cell_offset(item_index: usize) -> Vec2 {
+#[allow(dead_code)] // Aide géométrique conservée pour les recettes de la grille.
+pub fn grid_cell_offset(item_index: usize) -> Vec2 {
     let column = item_index % GRID_COLUMNS;
     let row = item_index / GRID_COLUMNS;
     Vec2::new(
@@ -266,11 +272,16 @@ pub fn show(
         }
 
         ui.horizontal(|ui| {
-            ui.label(egui::RichText::new("INVENTAIRE").strong().size(14.0).color(PINK));
+            ui.label(
+                egui::RichText::new("INVENTAIRE")
+                    .strong()
+                    .size(14.0)
+                    .color(PINK),
+            );
         });
         ui.label(
             egui::RichText::new(format!(
-                "{} objet{} - badges uniquement en V2",
+                "{} badge{}",
                 entries.len(),
                 if entries.len() > 1 { "s" } else { "" }
             ))
@@ -284,13 +295,22 @@ pub fn show(
         egui::ScrollArea::vertical()
             .id_source(ui.id().with("iwd-v2-inventory-grid-scroll"))
             .max_height(scroll_height)
+            // La grille occupe toute la largeur du panneau. Sans cela, egui
+            // rétrécit la zone autour du badge et colle l'ascenseur à celui-ci.
+            .auto_shrink([false, false])
             .show(ui, |ui| {
+                // Les espacements de la grille sont déjà explicites (GRID_GAP).
+                // L'espacement automatique d'egui ajouterait une ligne fantôme
+                // et provoquerait un scroll même avec un seul badge.
+                ui.spacing_mut().item_spacing = Vec2::ZERO;
                 let rows = grid_row_count(entries.len());
                 for (row_index, chunk) in entries.chunks(GRID_COLUMNS).enumerate() {
-                    let available = ui.available_width();
-                    let row_width = grid_row_width(chunk.len());
-                    ui.add_space(((available - row_width) * 0.5).max(0.0));
                     ui.horizontal(|ui| {
+                        ui.spacing_mut().item_spacing = Vec2::ZERO;
+                        let available = ui.available_width();
+                        // Dans un layout horizontal, add_space centre bien la
+                        // rangée sans ajouter de hauteur parasite à la grille.
+                        ui.add_space(grid_row_horizontal_offset(available, chunk.len()));
                         for (column, entry) in chunk.iter().enumerate() {
                             let response = paint_texture(
                                 ui,
@@ -311,15 +331,6 @@ pub fn show(
                     }
                 }
             });
-
-        ui.add_space(9.0);
-        ui.label(
-            egui::RichText::new(
-                "4 colonnes, ordre d’obtention, défilement interne. Seuls les badges possédés sont visibles.",
-            )
-            .size(10.0)
-            .color(LIPS),
-        );
         if let Some(selected) = clicked {
             panel_state.set_badge_detail(Some(selected));
         }
@@ -387,6 +398,15 @@ mod tests {
         assert_eq!(grid_cell_offset(3), Vec2::new(228.0, 0.0));
         assert_eq!(grid_cell_offset(4), Vec2::new(0.0, 76.0));
         assert_eq!(DETAIL_BADGE_SIZE, 128.0);
+    }
+
+    #[test]
+    fn grid_centering_is_horizontal_and_preserves_the_content_height() {
+        assert_eq!(grid_row_horizontal_offset(328.0, 1), 132.0);
+        assert_eq!(grid_row_horizontal_offset(328.0, 4), 18.0);
+        assert_eq!(grid_row_horizontal_offset(40.0, 4), 0.0);
+        assert_eq!(grid_height(1), BADGE_CELL_SIZE);
+        assert_eq!(grid_height(5), 2.0 * BADGE_CELL_SIZE + GRID_GAP);
     }
 
     #[test]

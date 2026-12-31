@@ -72,6 +72,7 @@ def main() -> None:
 
     sources = [
         (binary, Path(binary_name)),
+        (root / "packaging" / "DEMARRAGE.txt", Path("DEMARRAGE.txt")),
         (root / "README.md", Path("README.md")),
         (root / "ROADMAP-V1.md", Path("ROADMAP-V1.md")),
         (notes_source, Path(notes_name)),
@@ -97,14 +98,25 @@ def main() -> None:
     if badge_acceptance.is_file():
         sources.append((badge_acceptance, Path("tests") / badge_acceptance.name))
     if args.platform == "linux":
+        import subprocess
+
+        import tempfile
+
+        helper_dir = tempfile.TemporaryDirectory(prefix="iwd-package-")
+        helper = Path(helper_dir.name) / "iwd-input-access"
+        subprocess.run(
+            ["rustc", "--edition=2021", "-O", str(root / "packaging/input-access.rs"), "-o", str(helper)],
+            check=True,
+        )
+        sources.append((helper, Path("iwd-input-access")))
         sources.extend(
             [
                 (root / "scripts" / "install-input-access.sh", Path("scripts/install-input-access.sh")),
                 (root / "scripts" / "uninstall-input-access.sh", Path("scripts/uninstall-input-access.sh")),
                 (root / "scripts" / "measure-process.sh", Path("scripts/measure-process.sh")),
                 (
-                    root / "packaging" / "99-iwd-clicker-counter.rules",
-                    Path("packaging/99-iwd-clicker-counter.rules"),
+                    root / "packaging" / "72-iwd-clicker-counter.rules",
+                    Path("packaging/72-iwd-clicker-counter.rules"),
                 ),
             ]
         )
@@ -175,6 +187,8 @@ def main() -> None:
             info.compress_type = zipfile.ZIP_DEFLATED
             archive.writestr(info, source.read_bytes(), compress_type=zipfile.ZIP_DEFLATED, compresslevel=9)
 
+    if args.platform == "linux":
+        helper_dir.cleanup()
     sums_path.unlink()
     with zipfile.ZipFile(zip_path) as archive:
         corrupt_entry = archive.testzip()

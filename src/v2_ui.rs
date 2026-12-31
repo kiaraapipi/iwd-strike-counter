@@ -1,7 +1,7 @@
-//! Coordination isolée des composants V2 natifs.
+//! Coordination des composants V2 natifs dans la viewport unique.
 //!
-//! Le lot 5 devra appeler ces vues depuis `ClickerApp` avec les instantanés du
-//! domaine et du registre. Ici, aucune donnée V1 n'est convertie en état V2.
+//! `ClickerApp` fournit les instantanés du domaine et du registre. Ici, aucune
+//! donnée V1 n'est convertie en état V2 et aucune horloge n'est avancée dans `show`.
 
 use crate::{
     badges::BadgeTextures,
@@ -49,6 +49,9 @@ impl V2UiState {
     }
 
     pub fn set_mode(&mut self, mode: WidgetMode) {
+        if self.mode == mode {
+            return;
+        }
         self.mode = mode;
         self.close_elapsed = Duration::ZERO;
         if mode == WidgetMode::Compact {
@@ -64,7 +67,9 @@ impl V2UiState {
             self.panels.enter_compact();
             return None;
         }
-        self.close_elapsed = Duration::ZERO;
+        if !self.panels.is_transitioning() {
+            self.close_elapsed = Duration::ZERO;
+        }
         Some(self.panels.request(requested))
     }
 
@@ -75,7 +80,7 @@ impl V2UiState {
         }
         self.close_elapsed = self.close_elapsed.saturating_add(elapsed);
         if self.close_elapsed >= PANEL_ANIMATION {
-            self.panels.finish_close();
+            let _ = self.panels.finish_close();
             self.close_elapsed = Duration::ZERO;
         }
     }
@@ -85,6 +90,7 @@ impl V2UiState {
         self.panels.escape()
     }
 
+    #[allow(dead_code)] // Commande globale conservée pour les recettes de transition.
     pub fn close_all(&mut self) -> bool {
         self.close_elapsed = Duration::ZERO;
         self.panels.close()
@@ -97,14 +103,14 @@ impl V2UiState {
             && self.panels.open() == Some(PanelKind::Ranking)
     }
 
+    #[allow(dead_code)] // Référence de rythme conservée pour les recettes réseau.
     pub fn polling_interval(&self) -> Duration {
         poll_interval(self.ranking_polling_open())
     }
 
-    /// Dessine uniquement les nouveaux panneaux. Paramètres reste à réutiliser
-    /// depuis l'IHM V1 lors du câblage du lot 5, sans duplication ici.
+    /// Dessine le panneau affiché. Paramètres reste dessiné par `ClickerApp`.
+    /// L'avancement des transitions est effectué une fois par frame dans `update`.
     pub fn show(&mut self, ui: &mut egui::Ui, frame: &V2Frame<'_>) {
-        self.advance(frame.elapsed);
         match self.panels.displayed() {
             Some(PanelKind::Ranking) if self.mode == WidgetMode::Normal => {
                 ranking_view::show(
@@ -129,7 +135,7 @@ impl V2UiState {
                 );
             }
             Some(PanelKind::Inventory) => {
-                self.panels.close();
+                let _ = self.panels.close();
             }
             _ => {}
         }
@@ -151,8 +157,8 @@ mod tests {
     #[test]
     fn opening_waits_for_the_full_close_animation() {
         let mut state = V2UiState::new();
-        state.request_panel(PanelKind::Settings);
-        state.request_panel(PanelKind::Ranking);
+        let _ = state.request_panel(PanelKind::Settings);
+        let _ = state.request_panel(PanelKind::Ranking);
         assert_eq!(state.panel_state().open(), None);
         assert_eq!(state.panel_state().displayed(), Some(PanelKind::Settings));
         assert!(!state.ranking_polling_open());
@@ -164,41 +170,54 @@ mod tests {
     }
 
     #[test]
+    fn closing_keeps_the_old_panel_until_the_animation_finishes() {
+        let mut state = V2UiState::new();
+        let _ = state.request_panel(PanelKind::Settings);
+        let _ = state.request_panel(PanelKind::Settings);
+        assert_eq!(state.panel_state().open(), None);
+        assert_eq!(state.panel_state().displayed(), Some(PanelKind::Settings));
+        state.advance(Duration::from_millis(179));
+        assert_eq!(state.panel_state().displayed(), Some(PanelKind::Settings));
+        state.advance(Duration::from_millis(1));
+        assert_eq!(state.panel_state().displayed(), None);
+    }
+
+    #[test]
     fn polling_uses_five_seconds_closed_and_one_second_for_ranking() {
         let mut state = V2UiState::new();
         assert_eq!(state.polling_interval(), Duration::from_secs(5));
-        state.request_panel(PanelKind::Settings);
+        let _ = state.request_panel(PanelKind::Settings);
         assert_eq!(state.polling_interval(), Duration::from_secs(5));
-        state.request_panel(PanelKind::Ranking);
+        let _ = state.request_panel(PanelKind::Ranking);
         assert_eq!(state.polling_interval(), Duration::from_secs(5));
         state.advance(PANEL_ANIMATION);
         assert_eq!(state.polling_interval(), Duration::from_secs(1));
-        state.request_panel(PanelKind::Ranking);
+        let _ = state.request_panel(PanelKind::Ranking);
         assert_eq!(state.polling_interval(), Duration::from_secs(5));
     }
 
     #[test]
     fn compact_rejects_ranking_and_inventory_and_closes_them() {
         let mut state = V2UiState::new();
-        state.request_panel(PanelKind::Ranking);
+        let _ = state.request_panel(PanelKind::Ranking);
         state.set_mode(WidgetMode::Compact);
         assert_eq!(state.panel_state().open(), None);
         assert_eq!(state.request_panel(PanelKind::Ranking), None);
         assert_eq!(state.request_panel(PanelKind::Inventory), None);
         assert!(!state.ranking_polling_open());
-        state.request_panel(PanelKind::Settings);
+        let _ = state.request_panel(PanelKind::Settings);
         assert_eq!(state.panel_state().open(), Some(PanelKind::Settings));
     }
 
     #[test]
     fn escape_and_close_all_clear_detail_and_transitions() {
         let mut state = V2UiState::new();
-        state.request_panel(PanelKind::Inventory);
+        let _ = state.request_panel(PanelKind::Inventory);
         state.panels.set_badge_detail(Some(2));
         assert!(state.escape());
         assert_eq!(state.panel_state().badge_detail(), None);
         assert_eq!(state.panel_state().open(), Some(PanelKind::Inventory));
-        state.request_panel(PanelKind::Settings);
+        let _ = state.request_panel(PanelKind::Settings);
         assert!(state.panel_state().is_transitioning());
         assert!(state.close_all());
         assert_eq!(state.panel_state().open(), None);

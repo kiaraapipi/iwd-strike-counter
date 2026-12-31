@@ -1,0 +1,25 @@
+iWD STRIKE COUNTER  •  PRISE EN MAIN
+
+1. Extrayez tout le ZIP dans un nouveau dossier. Fermez la version précédente.
+2. Ouvrez iwd-clicker-counter sous Linux ou iwd-clicker-counter.exe sous Windows.
+   Sous Linux, laissez iwd-input-access à côté du programme principal.
+3. Vérifiez que le compteur augmente une fois par appui gauche ou droit.
+   Si le diagnostic s’ouvre, suivez le message de capture. Sous Linux, la règle
+   proposée donne aux applications de la session active un accès persistant
+   aux événements des pointeurs concernés. Son installation reste facultative.
+4. Cliquez sur la roue dentée. Saisissez votre pseudo et appuyez sur Entrée
+   ou sur Appliquer. Ce nom et votre score sont visibles sur le réseau local.
+5. Ouvrez la coupe en mode Normal pour voir le classement. Si nécessaire,
+   consultez Diagnostic pour vérifier l’interface et la synchronisation HTTP.
+   Le coffre apparaît en mode Normal dès le premier badge.
+
+Vérifications de cette version de test
+
+- Ouvrez et fermez chaque panneau plusieurs fois en cliquant au même endroit.
+  Vérifiez la stabilité du compteur à l’écran et l’absence de flash.
+- Dans Diagnostic, faites défiler le contenu. Les champs masqués doivent rester
+  inactifs lorsque vous cliquez dans le compteur.
+- Après relance, vérifiez le pseudo et son affichage sur le second ordinateur.
+
+Pour signaler un problème, précisez le système, le niveau de zoom de l’écran
+et l’action qui précède le défaut. Évitez les captures contenant des données privées.

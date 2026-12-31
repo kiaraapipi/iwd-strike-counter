@@ -102,7 +102,8 @@ jobs:
       - name: Validate OpenGL 3.30 shaders
         run: |
           python3 scripts/check_render_shaders.py
-          python3 -m py_compile scripts/package_test_release.py scripts/check_render_shaders.py scripts/check_msrv_metadata.py
+          python3 scripts/check_input_access_packaging.py
+          python3 -m py_compile scripts/package_test_release.py scripts/check_render_shaders.py scripts/check_input_access_packaging.py scripts/check_msrv_metadata.py
           bash -n scripts/build-bazzite.sh scripts/build-feature-fedora.sh scripts/build-release-fedora.sh scripts/measure-process.sh scripts/install-input-access.sh scripts/uninstall-input-access.sh
       - name: Smoke-test Linux test packaging
         if: >-
@@ -132,6 +133,8 @@ jobs:
         run: |
           set -o pipefail
           {
+            rustc --edition=2021 --test packaging/input-access.rs -o "$RUNNER_TEMP/access-test" &&
+            "$RUNNER_TEMP/access-test" &&
             cargo test --all-targets --locked &&
             cargo clippy --all-targets --locked -- -D warnings
           } 2>&1 | tee "$RUNNER_TEMP/checks.log"
@@ -226,6 +229,27 @@ jobs:
             registry.fedoraproject.org/fedora-toolbox:45 \
             bash scripts/build-feature-fedora.sh \
             2>&1 | tee "$RUNNER_TEMP/package-dev.log"
+      - name: Verify development package and executable permissions
+        if: steps.package_dev.outcome == 'success'
+        shell: bash
+        env:
+          STEM: ${{ steps.dev_metadata.outputs.stem }}
+          EXPECTED_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          set -euo pipefail
+          cd feature-src/dist
+          sha256sum -c "$STEM.zip.sha256"
+          python3 - <<'PYTHON'
+          import os, zipfile
+          stem = os.environ["STEM"]
+          with zipfile.ZipFile(stem + ".zip") as z:
+              assert z.testzip() is None
+              for name in ("iwd-clicker-counter", "iwd-input-access"):
+                  info = z.getinfo(stem + "/" + name)
+                  assert info.external_attr >> 16 & 0o100
+                  assert z.read(info).startswith(bytes.fromhex("7f454c46"))
+              assert os.environ["EXPECTED_SHA"] in z.read(stem + "/DEV-BUILD.txt").decode()
+          PYTHON
       - name: Upload Fedora 45 development ZIP
         if: >-
           ((github.event_name == 'pull_request' && startsWith(github.event.pull_request.head.ref, 'feature/') && contains(github.event.pull_request.labels.*.name, 'build-dev')) || (github.event_name == 'workflow_dispatch' && inputs.package_dev && startsWith(github.ref_name, 'feature/'))) &&
@@ -497,6 +521,23 @@ jobs:
             fi
             grep -F 'réservé' "$RUNNER_TEMP/forbidden-admin-windows.log"
           fi
+      - name: Test Windows ZIP from an isolated directory
+        if: steps.release_build.outcome == 'success'
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 scripts/package_test_release.py --version "$(tr -d '\r\n' < PACKAGE_VERSION)" \
+            --platform windows --binary target/release/iwd-clicker-counter.exe --output-dir dist-p1
+          python3 - <<'PYTHON'
+          from pathlib import Path
+          import subprocess, tempfile, zipfile
+          with tempfile.TemporaryDirectory() as dest:
+              with zipfile.ZipFile(next(Path("dist-p1").glob("*.zip"))) as archive:
+                  archive.extractall(dest)
+              exe = next(Path(dest).rglob("iwd-clicker-counter.exe"))
+              assert (exe.parent / "DEMARRAGE.txt").is_file()
+              subprocess.run([str(exe), "--help"], cwd=dest, check=True, timeout=20)
+          PYTHON
       - name: Package Windows test release
         id: package
         if: >-

@@ -1,9 +1,9 @@
-//! Domaine V2 isolé de la V1.
+//! Domaine V2 autonome, sans conversion d'un état V1.
 //!
 //! Cette machine d'état ne fait aucune entrée/sortie. Le callback de capture
-//! pourra donc verrouiller l'état, appliquer un clic et libérer le verrou sans
-//! sérialisation, chiffrement ou attente disque. Le câblage du repository
-//! chiffré à `capture.rs`/`saver.rs` reste aux lots ultérieurs.
+//! verrouille l'état, applique un clic et libère le verrou sans sérialisation,
+//! chiffrement ou attente disque. `saver.rs` persiste les tickets hors de ce
+//! verrou et `runtime.rs` publie une projection réseau sans compteur réel.
 //!
 //! `sequence` est le numéro du snapshot persisté. `revision` ordonne les
 //! mutations visibles dans une époque/génération. Les tickets de sauvegarde et
@@ -48,6 +48,7 @@ pub struct DomainSnapshot {
 pub struct DomainMetadata {
     pub epoch: u128,
     pub generation: u64,
+    #[allow(dead_code)] // Séquence vérifiée par les tests de tickets et de restauration.
     pub sequence: u64,
     pub revision: u64,
 }
@@ -90,15 +91,15 @@ pub enum DomainError {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum DomainEvent {
-    Click {
-        real: u64,
-        virtual_clicks: u64,
-    },
+    #[allow(dead_code)] // Compteurs de l'événement vérifiés par les tests du domaine.
+    Click { real: u64, virtual_clicks: u64 },
+    #[allow(dead_code)] // Trace complète conservée pour les recettes d'administration.
     AdminAdjusted {
-        delta: i64,
+        delta: i128,
         previous_virtual: u64,
         virtual_clicks: u64,
     },
+    #[allow(dead_code)] // Identité complète conservée pour les recettes d'inventaire.
     BadgeAcquired {
         badge_index: usize,
         rank: u8,
@@ -109,29 +110,33 @@ pub enum DomainEvent {
     /// Seul le plus haut nouveau badge produit cet événement sonore.
     BadgeSound {
         badge_index: usize,
+        #[allow(dead_code)] // Rang conservé dans l'événement de diagnostic.
         rank: u8,
         rarity: BadgeRarity,
     },
+    #[allow(dead_code)] // Événement du socle générique sans commande IHM V3.
     ObjectAcquired {
         definition_id: String,
         instance_id: String,
         acquired_sequence: u64,
         quantity: u32,
     },
+    #[allow(dead_code)] // Événement du socle générique sans commande IHM V3.
     ObjectQuantityChanged {
         instance_id: String,
         definition_id: String,
         previous_quantity: u32,
         quantity: u32,
     },
+    #[allow(dead_code)] // Événement du socle générique sans commande IHM V3.
     ObjectRemoved {
         instance_id: String,
         definition_id: String,
         quantity: u32,
     },
-    RateExpired {
-        expired_buckets: usize,
-    },
+    #[allow(dead_code)] // Nombre de cases vérifié par les tests d'expiration.
+    RateExpired { expired_buckets: usize },
+    #[allow(dead_code)] // Ancienne époque conservée pour les recettes de Reset.
     Reset {
         previous_epoch: u128,
         previous_generation: u64,
@@ -150,8 +155,11 @@ pub struct EventEnvelope {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct DomainOutcome {
     pub events: Vec<EventEnvelope>,
+    #[allow(dead_code)] // Compteur réel vérifié par les tests de capture du domaine.
     pub real: u64,
+    #[allow(dead_code)] // Total virtuel vérifié par les tests de mutation.
     pub virtual_clicks: u64,
+    #[allow(dead_code)] // Taux complet conservé pour les tests des limites u64/i128.
     pub clicks_per_hour: u128,
 }
 
@@ -168,6 +176,7 @@ pub struct BadgeAcquisition {
 struct OperationMarker {
     epoch: u128,
     generation: u64,
+    #[allow(dead_code)] // Comparée via PartialEq, dont l'usage ne compte pas pour ce lint.
     sequence: u64,
     revision: u64,
 }
@@ -287,6 +296,36 @@ impl DomainState {
         }
 
         let inventory = Inventory::from_snapshot(inventory)?;
+        // Dans un snapshot produit par le domaine, le delta net d'une seconde et
+        // la somme d'un suffixe chronologique restent dans la plage des compteurs
+        // virtuels. Refuser toute autre charge évite une projection réseau
+        // impossible sans tronquer silencieusement les ajustements admin.
+        let max_delta = i128::from(u64::MAX);
+        if rate
+            .buckets
+            .iter()
+            .any(|bucket| bucket.1 < -max_delta || bucket.1 > max_delta)
+        {
+            return Err(DomainError::InvalidSnapshot(
+                "un delta du taux dépasse la plage du compteur virtuel",
+            ));
+        }
+        // Tous les suffixes chronologiques doivent rester dans la plage, pas
+        // seulement la somme finale : après expiration des cases plus anciennes,
+        // n'importe quel suffixe peut devenir la somme vivante du taux.
+        let mut suffix_sum = 0_i128;
+        for bucket in rate.buckets.iter().rev() {
+            suffix_sum = suffix_sum
+                .checked_add(bucket.1)
+                .ok_or(DomainError::InvalidSnapshot(
+                    "la somme d'un suffixe du taux déborde",
+                ))?;
+            if suffix_sum < -max_delta || suffix_sum > max_delta {
+                return Err(DomainError::InvalidSnapshot(
+                    "la somme d'un suffixe du taux dépasse la plage du compteur virtuel",
+                ));
+            }
+        }
         let restored_rate = Rate::from_snapshot(rate, at)?;
         let expired_buckets = restored_rate.expired_buckets;
         let (revision, dirty) = if expired_buckets > 0 {
@@ -375,8 +414,8 @@ impl DomainState {
 
     /// Accepte une notification différée de l'époque et de la génération
     /// courantes si sa révision n'est pas future. Les événements d'avant Reset
-    /// restent refusés. Cette validation ne réapplique aucun ancien état et ne
-    /// consomme pas l'événement : l'idempotence reste à spécifier avant câblage.
+    /// restent refusés. Cette validation ne réapplique aucun ancien état : les
+    /// événements sont des notifications, et l'IHM déduplique les sons par clé.
     pub fn validate_event(&self, envelope: &EventEnvelope) -> Result<(), DomainError> {
         if envelope.schema != DOMAIN_SCHEMA
             || envelope.epoch != self.epoch
@@ -434,7 +473,7 @@ impl DomainState {
     /// révoque aucun badge et ne modifie jamais le compteur réel.
     pub fn adjust_virtual(
         &mut self,
-        delta: i64,
+        delta: i128,
         at: RateTime,
     ) -> Result<DomainOutcome, DomainError> {
         if self.reset_in_flight.is_some() {
@@ -444,7 +483,9 @@ impl DomainState {
             return self.advance_time(at);
         }
         let previous_virtual = self.counters.virtual_clicks;
-        let adjusted = i128::from(previous_virtual) + i128::from(delta);
+        let adjusted = i128::from(previous_virtual)
+            .checked_add(delta)
+            .ok_or(DomainError::VirtualOverflow)?;
         if adjusted < 0 {
             return Err(DomainError::VirtualUnderflow);
         }
@@ -478,6 +519,7 @@ impl DomainState {
 
     /// Ajoute un objet générique au socle, sans logique d'achat ni effet V3.
     /// L'origine et la section sont imposées par le domaine.
+    #[allow(dead_code)] // Socle générique exercé par les tests, sans commande IHM V3.
     pub fn acquire_object(
         &mut self,
         definition: ItemDefinition,
@@ -512,6 +554,7 @@ impl DomainState {
 
     /// Modifie la quantité d'un objet générique. Une valeur identique ne
     /// change ni la révision, ni le drapeau de sauvegarde, ni les événements.
+    #[allow(dead_code)] // Socle générique exercé par les tests, sans commande IHM V3.
     pub fn set_object_quantity(
         &mut self,
         instance_id: &str,
@@ -547,6 +590,7 @@ impl DomainState {
 
     /// Retire un objet générique. Les badges restent refusés par l'inventaire
     /// jusqu'au Reset global, qui demeure la seule opération d'effacement.
+    #[allow(dead_code)] // Socle générique exercé par les tests, sans commande IHM V3.
     pub fn remove_object(&mut self, instance_id: &str) -> Result<DomainOutcome, DomainError> {
         self.ensure_object_operation_allowed()?;
         let mut next_inventory = self.inventory.clone();
@@ -706,8 +750,9 @@ impl DomainState {
     }
 
     /// Compare le total visible vivant et enchaîne le Reset dans la même
-    /// section critique. Le clic physique sur CONFIRMER doit être capturé avant
-    /// l'appel par l'intégration du lot 5, sans clic IHM supplémentaire.
+    /// section critique. Un clic entre la lecture IHM et cet appel provoque une
+    /// non-correspondance ; un clic après `begin_reset` appartient à la nouvelle
+    /// époque. L'ordre physique du clic CONFIRMER reste à valider sur machine.
     pub fn reset_if_total_matches(
         &mut self,
         expected_virtual: u64,
@@ -762,6 +807,7 @@ impl DomainState {
         Ok(ResetCompletion::RolledBack)
     }
 
+    #[allow(dead_code)] // Partagé par le socle générique ci-dessus.
     fn ensure_object_operation_allowed(&self) -> Result<(), DomainError> {
         if self.reset_in_flight.is_some() {
             return Err(DomainError::ResetInFlight);
@@ -912,6 +958,7 @@ fn badge_definition(badge: &Badge) -> ItemDefinition {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::rate::RateBucket;
     use std::sync::{Arc, Mutex};
 
     fn at(monotonic_seconds: u64) -> RateTime {
@@ -1035,6 +1082,75 @@ mod tests {
         );
         assert_eq!(overflow.counters().real, 12);
         assert_eq!(overflow.counters().virtual_clicks, u64::MAX);
+    }
+
+    #[test]
+    fn admin_full_u64_range_is_counted_and_survives_snapshot_restore() {
+        let mut state = DomainState::new(7);
+        let maximum = i128::from(u64::MAX);
+
+        let increased = state.adjust_virtual(maximum, at(0)).unwrap();
+        assert_eq!(increased.virtual_clicks, u64::MAX);
+        assert_eq!(increased.clicks_per_hour, u128::from(u64::MAX));
+        assert_eq!(increased.real, 0);
+        assert!(increased.events.iter().any(|envelope| matches!(
+            envelope.event,
+            DomainEvent::AdminAdjusted { delta, .. } if delta == maximum
+        )));
+
+        let decreased = state.adjust_virtual(-maximum, at(1)).unwrap();
+        assert_eq!(decreased.virtual_clicks, 0);
+        assert_eq!(decreased.clicks_per_hour, 0);
+        assert_eq!(decreased.real, 0);
+        assert_eq!(state.current_badge_index(), Some(BADGES.len() - 1));
+
+        let increased_again = state.adjust_virtual(maximum, at(2)).unwrap();
+        assert_eq!(increased_again.virtual_clicks, u64::MAX);
+        assert_eq!(increased_again.clicks_per_hour, u128::from(u64::MAX));
+        assert!(sound_indices(&increased_again).is_empty());
+
+        let save = state.begin_save(at(3)).unwrap().unwrap();
+        assert_eq!(save.ticket.snapshot.sequence, FIRST_SEQUENCE);
+        let encoded = serde_json::to_string(&save.ticket.snapshot).unwrap();
+        assert!(encoded.contains(&format!("[{},{maximum}]", at(2).unix_seconds)));
+        let snapshot = serde_json::from_str(&encoded).unwrap();
+        let restored = DomainState::from_snapshot(snapshot, at(3)).unwrap();
+        assert_eq!(restored.state.counters().virtual_clicks, u64::MAX);
+        assert_eq!(restored.state.counters().real, 0);
+        assert_eq!(restored.state.clicks_per_hour(), u128::from(u64::MAX));
+        assert_eq!(
+            u64::try_from(restored.state.clicks_per_hour()),
+            Ok(u64::MAX)
+        );
+    }
+
+    #[test]
+    fn same_second_admin_oscillations_keep_a_transportable_net_rate() {
+        let mut state = DomainState::new(7);
+        let maximum = i128::from(u64::MAX);
+        state.adjust_virtual(maximum, at(4)).unwrap();
+        let decreased = state.adjust_virtual(-maximum, at(4)).unwrap();
+        assert_eq!(decreased.virtual_clicks, 0);
+        assert_eq!(decreased.clicks_per_hour, 0);
+        assert_eq!(state.rate().snapshot().buckets.len(), 1);
+        assert_eq!(state.rate().snapshot().buckets[0].1, 0);
+
+        state.adjust_virtual(maximum, at(4)).unwrap();
+        assert_eq!(state.clicks_per_hour(), u128::from(u64::MAX));
+        assert_eq!(state.rate().snapshot().buckets[0].1, maximum);
+        assert_eq!(u64::try_from(state.clicks_per_hour()), Ok(u64::MAX));
+    }
+
+    #[test]
+    fn admin_i128_overflow_is_atomic() {
+        let mut state = state_with_counters(0, 1);
+        let before = state.snapshot();
+        assert_eq!(
+            state.adjust_virtual(i128::MAX, at(0)).unwrap_err(),
+            DomainError::VirtualOverflow
+        );
+        assert_eq!(state.snapshot(), before);
+        assert_eq!(state.clicks_per_hour(), 0);
     }
 
     #[test]
@@ -1492,6 +1608,61 @@ mod tests {
         assert_eq!(pruned.state.metadata().revision, 2);
         assert_eq!(pruned.state.clicks_per_hour(), 0);
         assert!(pruned.state.is_dirty());
+    }
+
+    #[test]
+    fn snapshot_restore_preserves_the_rate_suffix_after_a_unix_reversal() {
+        let maximum = i128::from(u64::MAX);
+        let mut state = state_with_counters(0, u64::MAX);
+        state.sequence = 1;
+        let mut snapshot = state.snapshot();
+        snapshot.rate.buckets = vec![
+            RateBucket(1_000, maximum),
+            RateBucket(0, -maximum),
+            RateBucket(1_000, maximum),
+        ];
+
+        let restored = DomainState::from_snapshot(snapshot, at(4_000)).unwrap();
+        assert_eq!(restored.expired_buckets, 2);
+        assert_eq!(restored.state.counters().virtual_clicks, u64::MAX);
+        assert_eq!(restored.state.clicks_per_hour(), u128::from(u64::MAX));
+        assert_eq!(restored.state.rate().snapshot().buckets.len(), 1);
+        assert_eq!(
+            u64::try_from(restored.state.clicks_per_hour()),
+            Ok(u64::MAX)
+        );
+    }
+
+    #[test]
+    fn snapshot_restore_rejects_a_rate_outside_the_domain_invariant() {
+        let maximum = i128::from(u64::MAX);
+        let mut state = state_with_counters(0, u64::MAX);
+        state.sequence = 1;
+        let mut snapshot = state.snapshot();
+        snapshot.rate.buckets = vec![RateBucket(1_000, maximum), RateBucket(1_000, maximum)];
+        assert!(matches!(
+            DomainState::from_snapshot(snapshot.clone(), at(1_000)),
+            Err(DomainError::InvalidSnapshot(_))
+        ));
+
+        snapshot.rate.buckets = vec![RateBucket(1_000, maximum * 2)];
+        assert!(matches!(
+            DomainState::from_snapshot(snapshot.clone(), at(1_000)),
+            Err(DomainError::InvalidSnapshot(_))
+        ));
+
+        // La somme totale vaut `maximum`, mais le suffixe des deux dernières
+        // cases vaut `2 * maximum` et deviendrait vivant après expiration de la
+        // première case. La restauration doit donc refuser ce snapshot aussi.
+        snapshot.rate.buckets = vec![
+            RateBucket(1_000, -maximum),
+            RateBucket(1_001, maximum),
+            RateBucket(1_002, maximum),
+        ];
+        assert!(matches!(
+            DomainState::from_snapshot(snapshot, at(1_002)),
+            Err(DomainError::InvalidSnapshot(_))
+        ));
     }
 
     #[test]

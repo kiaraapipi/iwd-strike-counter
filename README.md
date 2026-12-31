@@ -179,34 +179,27 @@ Sous Linux, `auto` privilégie X11/XWayland si `DISPLAY` est disponible, sinon W
 ./target/release/iwd-clicker-counter --window-backend wayland
 ```
 
-## 3. Autoriser la capture souris sous Linux
+## 3. Autoriser la capture des pointeurs sous Linux
 
-L’application ne demande pas à tourner en root. La règle fournie utilise `uaccess` pour la session active et exclut les périphériques marqués comme claviers.
+L’application ne demande pas à tourner en root. Elle classe les nœuds dynamiquement à partir des propriétés udev, avec repli sur les capacités exposées par sysfs : aucun nom matériel, port USB ou numéro `eventX` n’est écrit en dur. Le code prévoit les souris, Touchpads, pointingsticks, les périphériques multiples et leur réénumération à chaud ; la recette avec le matériel réel reste nécessaire.
+
+Le ZIP contient son installateur. Il demande confirmation avant toute action `sudo`, installe la règle `72-iwd-clicker-counter.rules`, recharge udev et déclenche une réévaluation :
 
 ```bash
 bash scripts/install-input-access.sh
 ```
 
-Le script demande confirmation, installe la règle avec `sudo`, recharge udev et déclenche une réévaluation. Ensuite :
+Si l’ancienne règle `99-iwd-clicker-counter.rules` est présente, sa suppression demande un second accord explicite. Après l’installation, relancer `./target/release/iwd-clicker-counter` sans `--no-capture`, ouvrir **Paramètres > Diagnostic**, puis utiliser **Réessayer la détection**. Si un accès reste refusé, reconnecter le pointeur et fermer puis rouvrir la session Plasma.
 
-1. Reconnecter la souris.
-2. Fermer puis rouvrir la session Plasma.
-3. Lancer `./target/release/iwd-clicker-counter` sans `--no-capture`.
-4. Lancer depuis un terminal et relever les lignes `capture passive active sur …`. Si aucun clic n’est compté, conserver le message exact affiché et dans le terminal : il distingue désormais les nœuds sans boutons des ouvertures refusées.
+Le Diagnostic distingue désormais **capture active**, **capture partielle** et **inactive**. Les nœuds explicitement non candidats ne sont plus ouverts et ne remplissent plus la liste d’erreurs. Un périphérique marqué à la fois comme pointeur et comme clavier demeure exclu par cette version simple, afin de ne pas exposer les frappes clavier.
 
-Pour inspecter un périphérique :
-
-```bash
-udevadm info --query=property --name=/dev/input/eventX
-```
-
-Un périphérique marqué à la fois `ID_INPUT_MOUSE=1` et `ID_INPUT_KEYBOARD=1` est volontairement exclu par cette règle. Pour retirer l’autorisation :
+Pour retirer l’autorisation, le désinstallateur liste les fichiers concernés et demande confirmation avant de les supprimer :
 
 ```bash
 bash scripts/uninstall-input-access.sh
 ```
 
-Références : [règles uaccess de systemd](https://cgit.freedesktop.org/systemd/systemd/tree/src/login/70-uaccess.rules), [manpages udev](https://www.freedesktop.org/software/systemd/man/latest/udev.html), [événements d’entrée du noyau](https://www.kernel.org/doc/html/latest/input/event-codes.html).
+Références : [règles systemd `73-seat-late`](https://github.com/systemd/systemd/blob/main/rules.d/73-seat-late.rules.in), [classification des entrées](https://github.com/systemd/systemd/blob/main/rules.d/60-input-id.rules), [manuel udev](https://www.freedesktop.org/software/systemd/man/latest/udev.html), [événements d’entrée du noyau](https://www.kernel.org/doc/html/latest/input/event-codes.html).
 
 ## 4. Tests et mesures
 

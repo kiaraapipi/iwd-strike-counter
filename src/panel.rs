@@ -1,7 +1,7 @@
 //! Éléments partagés par les panneaux V2 natifs.
 //!
-//! Ce module est isolé en attendant le lot 5. Il ne lit ni ne modifie le
-//! compteur V1 et ne crée aucune fenêtre de système d'exploitation supplémentaire.
+//! Ce module ne lit ni ne modifie le compteur V1 et ne crée aucune fenêtre de
+//! système d'exploitation supplémentaire. `V2UiState` coordonne ses transitions.
 
 use eframe::egui::{self, Color32, Rounding, Stroke, Vec2};
 use std::time::Duration;
@@ -32,6 +32,7 @@ pub enum PanelKind {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[allow(dead_code)] // Charge détaillée vérifiée par les tests de transition.
 pub enum PanelCommand {
     Open(PanelKind),
     Close,
@@ -66,10 +67,19 @@ impl PanelState {
         self.open.or(self.closing)
     }
 
+    /// Destination logique, y compris pendant le remplacement d'un panneau.
+    /// Contrairement à `open`, elle ne retourne pas brusquement à `None`
+    /// pendant un `CloseThenOpen`, ce qui évite de faire clignoter le widget.
+    pub fn destination(&self) -> Option<PanelKind> {
+        self.open.or(self.pending)
+    }
+
+    #[cfg(test)]
     pub fn pending(&self) -> Option<PanelKind> {
         self.pending
     }
 
+    #[cfg(test)]
     pub fn closing(&self) -> Option<PanelKind> {
         self.closing
     }
@@ -80,6 +90,17 @@ impl PanelState {
 
     pub fn is_transitioning(&self) -> bool {
         self.closing.is_some()
+    }
+
+    fn begin_close(&mut self) -> bool {
+        self.badge_detail = None;
+        self.pending = None;
+        if let Some(current) = self.open.take() {
+            self.closing = Some(current);
+            true
+        } else {
+            false
+        }
     }
 
     pub fn request(&mut self, requested: PanelKind) -> PanelCommand {
@@ -95,7 +116,7 @@ impl PanelState {
 
         match self.open {
             Some(current) if current == requested => {
-                self.open = None;
+                self.begin_close();
                 PanelCommand::Close
             }
             Some(current) => {
@@ -145,7 +166,10 @@ impl PanelState {
         if self.badge_detail.take().is_some() {
             return true;
         }
-        self.close()
+        if self.is_transitioning() {
+            return self.close();
+        }
+        self.begin_close()
     }
 
     /// Le passage en Compact ferme Classement et Inventaire, mais conserve
@@ -171,6 +195,22 @@ impl PanelState {
     }
 }
 
+/// Géométrie commune des panneaux attachés au-dessus du widget. Le rayon reste
+/// paramétrable pour préserver la maquette de Paramètres sans dupliquer la
+/// règle des coins inférieurs qui doivent rejoindre le compteur.
+pub fn attached_panel_rounding(radius: f32) -> Rounding {
+    Rounding {
+        nw: radius,
+        ne: radius,
+        sw: 0.0,
+        se: 0.0,
+    }
+}
+
+fn panel_rounding() -> Rounding {
+    attached_panel_rounding(PANEL_RADIUS)
+}
+
 pub fn panel_frame(detail_open: bool) -> egui::Frame {
     egui::Frame::none()
         .fill(if detail_open {
@@ -179,7 +219,7 @@ pub fn panel_frame(detail_open: bool) -> egui::Frame {
             NIGHT
         })
         .stroke(Stroke::new(1.0_f32, PINK.gamma_multiply(0.55)))
-        .rounding(Rounding::same(PANEL_RADIUS))
+        .rounding(panel_rounding())
         .inner_margin(egui::Margin {
             left: PANEL_MARGIN,
             right: PANEL_MARGIN,
@@ -190,6 +230,7 @@ pub fn panel_frame(detail_open: bool) -> egui::Frame {
 
 /// Taille de viewport native de départ, marges transparentes de 64 px incluses.
 /// Le panneau est attaché au-dessus du widget sans déplacer sa largeur.
+#[allow(dead_code)] // Référence géométrique conservée pour les recettes natives.
 pub fn native_viewport_size(widget_size: Vec2, panel_height: Option<f32>) -> Vec2 {
     let panel_height = panel_height.unwrap_or(0.0).clamp(0.0, MAX_PANEL_HEIGHT);
     let content_width = if panel_height > 0.0 {
@@ -236,8 +277,10 @@ mod tests {
         assert_eq!(state.displayed(), Some(PanelKind::Settings));
         assert_eq!(state.closing(), Some(PanelKind::Settings));
         assert_eq!(state.pending(), Some(PanelKind::Ranking));
+        assert_eq!(state.destination(), Some(PanelKind::Ranking));
         assert_eq!(state.finish_close(), Some(PanelKind::Ranking));
         assert_eq!(state.open(), Some(PanelKind::Ranking));
+        assert_eq!(state.destination(), Some(PanelKind::Ranking));
         assert_eq!(state.displayed(), Some(PanelKind::Ranking));
         assert!(!state.is_transitioning());
     }
@@ -249,6 +292,12 @@ mod tests {
         assert_eq!(state.request(PanelKind::Inventory), PanelCommand::Close);
         assert_eq!(state.open(), None);
         assert_eq!(state.pending(), None);
+        assert_eq!(state.destination(), None);
+        assert_eq!(state.displayed(), Some(PanelKind::Inventory));
+        assert!(state.is_transitioning());
+        assert_eq!(state.finish_close(), None);
+        assert_eq!(state.displayed(), None);
+        assert!(!state.is_transitioning());
     }
 
     #[test]
@@ -261,6 +310,9 @@ mod tests {
         assert_eq!(state.badge_detail(), None);
         assert!(state.escape());
         assert_eq!(state.open(), None);
+        assert_eq!(state.displayed(), Some(PanelKind::Inventory));
+        assert_eq!(state.finish_close(), None);
+        assert_eq!(state.displayed(), None);
     }
 
     #[test]
@@ -279,6 +331,21 @@ mod tests {
         assert!(state.enter_compact());
         assert_eq!(state.open(), Some(PanelKind::Settings));
         assert!(!state.is_transitioning());
+    }
+
+    #[test]
+    fn attached_panel_has_square_bottom_corners() {
+        let rounding = panel_rounding();
+        assert_eq!(rounding.nw, PANEL_RADIUS);
+        assert_eq!(rounding.ne, PANEL_RADIUS);
+        assert_eq!(rounding.sw, 0.0);
+        assert_eq!(rounding.se, 0.0);
+
+        let settings = attached_panel_rounding(20.0);
+        assert_eq!(settings.nw, 20.0);
+        assert_eq!(settings.ne, 20.0);
+        assert_eq!(settings.sw, 0.0);
+        assert_eq!(settings.se, 0.0);
     }
 
     #[test]
