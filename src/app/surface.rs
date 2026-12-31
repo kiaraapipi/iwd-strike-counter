@@ -36,7 +36,7 @@ fn regions(screen: Rect, layout: Layout, scale: f32) -> Vec<Pixels> {
 
 #[derive(Default)]
 pub(super) struct Surface {
-    last: Vec<Pixels>,
+    last: Option<(Rect, Layout, f32)>,
     disabled: bool,
     #[cfg(target_os = "linux")]
     connection: Option<x11rb::rust_connection::RustConnection>,
@@ -52,13 +52,16 @@ impl Surface {
         if self.disabled {
             return false;
         }
-        let bounds = regions(ctx.screen_rect(), layout, ctx.pixels_per_point());
-        if bounds == self.last {
+        let screen = ctx.screen_rect();
+        let scale = ctx.pixels_per_point();
+        let geometry = (screen, layout, scale);
+        if self.last == Some(geometry) {
             return true;
         }
+        let bounds = regions(screen, layout, scale);
         if let Ok(handle) = frame.window_handle() {
             if self.apply(handle.as_raw(), &bounds) {
-                self.last = bounds;
+                self.last = Some(geometry);
                 return true;
             }
         }

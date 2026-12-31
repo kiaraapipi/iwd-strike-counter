@@ -1300,7 +1300,7 @@ impl ClickerApp {
         let origin = pointer_frame::canvas_origin(ctx.screen_rect(), layout.viewport_size);
         let main_rect = main_rect_at(origin, layout);
         let panel_rect = panel_rect_at(origin, layout, panel_animation);
-        let status = self.status.clone().or_else(|| self.warning.clone());
+        let status = self.status.as_deref().or(self.warning.as_deref());
         let visible_rows =
             ranking_view::visible_rows(&self.registry, self.network.network_available());
         let rank = visible_rows
@@ -1310,7 +1310,7 @@ impl ClickerApp {
         let main_view = MainView {
             total: self.total,
             current_badge: self.current_badge,
-            status: status.as_deref(),
+            status,
             badge_textures: &self.badge_textures,
             compact: self.mode == DisplayMode::Compact,
             options_animation,
@@ -1341,11 +1341,10 @@ impl ClickerApp {
             allow_total_edit: self.allow_total_edit,
             total_edit_in_flight: self.total_edit_in_flight,
         };
-        let confirmation_value = self.confirmation_value.clone();
-        let confirmation_error = self.confirmation_error.clone();
+        let confirmation_error = self.confirmation_error.as_deref();
         let mut total_edit_value = self.total_edit_value.clone();
-        let total_edit_error = self.total_edit_error.clone();
-        let total_edit_notice = self.total_edit_notice.clone();
+        let total_edit_error = self.total_edit_error.as_deref();
+        let total_edit_notice = self.total_edit_notice.as_deref();
         let mut actions = InterfaceActions::default();
         let displayed_panel = self.v2_ui.panel_state().displayed();
         let switching_from_reset = matches!(
@@ -1353,11 +1352,11 @@ impl ClickerApp {
             Some(PanelKind::Ranking) | Some(PanelKind::Inventory)
         );
         let mut pseudo_edit_value = self.pseudo_edit_value.clone();
-        let pseudo_edit_error = self.pseudo_edit_error.clone();
-        let pseudo_edit_notice = self.pseudo_edit_notice.clone();
+        let pseudo_edit_error = self.pseudo_edit_error.as_deref();
+        let pseudo_edit_notice = self.pseudo_edit_notice.as_deref();
         let mut manual_peer_value = self.manual_peer_value.clone();
-        let diagnostic_error = self.diagnostic_error.clone();
-        let diagnostic_notice = self.diagnostic_notice.clone();
+        let diagnostic_error = self.diagnostic_error.as_deref();
+        let diagnostic_notice = self.diagnostic_notice.as_deref();
         let diagnostic_capture = if self.diagnostic_open {
             self.capture.as_ref().map(CaptureHandle::status)
         } else {
@@ -1385,8 +1384,8 @@ impl ClickerApp {
                             capture: diagnostic_capture,
                             network: diagnostic_network,
                             manual_peer_value: &mut manual_peer_value,
-                            diagnostic_error: diagnostic_error.as_deref(),
-                            diagnostic_notice: diagnostic_notice.as_deref(),
+                            diagnostic_error,
+                            diagnostic_notice,
                             native_wayland: self.native_wayland,
                         };
                         let diagnostic_actions = ui
@@ -1424,8 +1423,8 @@ impl ClickerApp {
                                     ui,
                                     panel_rect,
                                     &mut pseudo_edit_value,
-                                    pseudo_edit_error.as_deref(),
-                                    pseudo_edit_notice.as_deref(),
+                                    pseudo_edit_error,
+                                    pseudo_edit_notice,
                                     settings_view.interaction_locked(),
                                 );
                                 settings
@@ -1445,8 +1444,8 @@ impl ClickerApp {
                                         panel_rect,
                                         TotalEditView {
                                             value: &mut total_edit_value,
-                                            error: total_edit_error.as_deref(),
-                                            notice: total_edit_notice.as_deref(),
+                                            error: total_edit_error,
+                                            notice: total_edit_notice,
                                             in_flight: self.total_edit_in_flight,
                                         },
                                     )
@@ -1474,8 +1473,8 @@ impl ClickerApp {
                             show_reset_tray_ui(
                                 ui,
                                 panel_rect,
-                                &confirmation_value,
-                                confirmation_error.as_deref(),
+                                &self.confirmation_value,
+                                confirmation_error,
                                 self.reset_in_flight,
                                 self.confirming,
                                 reset_tray_animation,
@@ -1501,11 +1500,6 @@ impl ClickerApp {
             self.diagnostic_notice = None;
         }
         self.manual_peer_value = manual_peer_value;
-        let filtered_value = sanitize_confirmation_value(&confirmation_value);
-        if filtered_value != self.confirmation_value {
-            self.confirmation_error = None;
-        }
-        self.confirmation_value = filtered_value;
         self.apply_actions(ctx, actions);
     }
 }

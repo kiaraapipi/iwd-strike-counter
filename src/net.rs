@@ -2678,7 +2678,12 @@ impl NetworkHandle {
 
     /// À appeler par l'IHM lorsque le panneau Classement change de visibilité.
     pub fn set_panel_open(&self, open: bool) {
-        self.panel_open.store(open, Ordering::Release);
+        // Les animations peuvent redessiner le widget à 60 Hz. Seule
+        // l'ouverture demande un sondage immédiat, la fermeture reprend
+        // le rythme lent au prochain réveil déjà programmé.
+        if !ranking_just_opened(&self.panel_open, open) {
+            return;
+        }
         if let Some(handle) = self.polling.as_ref() {
             handle.thread().unpark();
         }
@@ -2946,6 +2951,13 @@ fn poll_targets(targets: Vec<PollingTarget>) -> Vec<(String, Result<StateReply, 
         results.append(&mut chunk_results);
     }
     results
+}
+
+fn ranking_just_opened(panel_open: &AtomicBool, open: bool) -> bool {
+    if panel_open.load(Ordering::Acquire) == open {
+        return false;
+    }
+    !panel_open.swap(open, Ordering::AcqRel) && open
 }
 
 fn spawn_polling(
@@ -3537,6 +3549,22 @@ mod tests {
         assert_eq!(registry.len(), 1);
         assert_eq!(registry.duplicate_discoveries(), 1);
         assert_eq!(registry.peer("peer-1").unwrap().info.port, 4001);
+    }
+
+    #[test]
+    fn redraws_only_wake_polling_when_ranking_opens() {
+        let open = AtomicBool::new(false);
+        for _ in 0..2 {
+            for _ in 0..600 {
+                assert!(!ranking_just_opened(&open, false));
+            }
+            assert!(ranking_just_opened(&open, true));
+            for _ in 0..600 {
+                assert!(!ranking_just_opened(&open, true));
+            }
+            assert!(!ranking_just_opened(&open, false));
+            assert!(!open.load(Ordering::Acquire));
+        }
     }
 
     #[test]
