@@ -12,7 +12,11 @@ pub(super) struct PointerFrame {
 impl PointerFrame {
     pub(super) fn reconcile(&mut self, input: &mut RawInput, repositioning: bool) {
         let origin = input.viewport().inner_rect.or(input.viewport().outer_rect);
-        self.adjust(origin.map(|rect| rect.min), repositioning, &mut input.events);
+        self.adjust(
+            origin.map(|rect| rect.min),
+            repositioning,
+            &mut input.events,
+        );
     }
 
     fn adjust(&mut self, origin: Option<Pos2>, repositioning: bool, events: &mut Vec<Event>) {
@@ -88,7 +92,10 @@ mod tests {
         for (origin, expected) in [(top, p + (bottom - top)), (bottom, p)] {
             let mut events = vec![button(p, true), button(p, false)];
             frame.adjust(Some(origin), true, &mut events);
-            assert_eq!(events[1..], [button(expected, true), button(expected, false)]);
+            assert_eq!(
+                events[1..],
+                [button(expected, true), button(expected, false)]
+            );
             let mut release = vec![button(p, false)];
             frame.adjust(Some(origin), false, &mut release);
             assert_eq!(release, [button(expected, false)]);
@@ -98,7 +105,11 @@ mod tests {
     #[test]
     fn fresh_native_position_wins_during_resize() {
         let mut frame = PointerFrame::default();
-        frame.adjust(Some(Pos2::ZERO), false, &mut vec![Event::PointerMoved(Pos2::ZERO)]);
+        frame.adjust(
+            Some(Pos2::ZERO),
+            false,
+            &mut vec![Event::PointerMoved(Pos2::ZERO)],
+        );
         let p = Pos2::new(44.0, 99.0);
         let mut events = vec![Event::PointerMoved(p), button(p, true)];
         frame.adjust(Some(Pos2::new(0.0, -200.0)), true, &mut events);

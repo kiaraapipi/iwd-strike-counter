@@ -15,7 +15,7 @@ use crate::{
         LocalIdentity, NetError, NetworkDiagnostic, NetworkHandle, PseudoPersistence,
         PseudoUpdateError, RegistrySnapshot,
     },
-    panel::{attached_panel_rounding, PanelKind, EYES},
+    panel::{attached_panel_rounding, PanelKind},
     ranking_view,
     rendering::{self, GlassRenderer},
     runtime::SharedV2,
@@ -1413,12 +1413,8 @@ impl ClickerApp {
                         let settings_actions = ui
                             .scope(|ui| {
                                 ui.set_opacity(panel_animation.clamp(0.0, 1.0));
-                                let mut settings = show_settings_ui(
-                                    ui,
-                                    panel_rect,
-                                    settings_view,
-                                    &self.renderer,
-                                );
+                                let mut settings =
+                                    show_settings_ui(ui, panel_rect, settings_view, &self.renderer);
                                 settings.apply_pseudo = show_pseudo_row(
                                     ui,
                                     panel_rect,
@@ -2720,6 +2716,20 @@ fn diagnostic_heading(ui: &mut egui::Ui, text: &str) {
     ui.add_space(4.0);
 }
 
+fn diagnostic_scroll(ui: &mut egui::Ui, body_rect: Rect, content: impl FnOnce(&mut egui::Ui)) {
+    let visible = ui.clip_rect().intersect(body_rect);
+    ui.set_clip_rect(visible);
+    ui.set_max_size(body_rect.size());
+    let scroll = egui::ScrollArea::vertical()
+        .id_source("diagnostic_body")
+        .max_height(body_rect.height())
+        .auto_shrink([false, false]);
+    scroll.show(ui, |ui| {
+        ui.set_clip_rect(ui.clip_rect().intersect(visible));
+        content(ui);
+    });
+}
+
 #[allow(clippy::too_many_lines)]
 fn show_diagnostic_ui(
     ui: &mut egui::Ui,
@@ -2807,15 +2817,7 @@ fn show_diagnostic_ui(
         Pos2::new(panel_rect.right() - 19.0, panel_rect.bottom() - 42.0),
     );
     ui.allocate_ui_at_rect(body_rect, |ui| {
-        let visible = ui.clip_rect().intersect(body_rect);
-        ui.set_clip_rect(visible);
-        ui.set_max_size(body_rect.size());
-        let scroll = egui::ScrollArea::vertical()
-            .id_source("diagnostic_body")
-            .max_height(body_rect.height())
-            .auto_shrink([false, false]);
-        scroll.show(ui, |ui| {
-            ui.set_clip_rect(ui.clip_rect().intersect(visible));
+        diagnostic_scroll(ui, body_rect, |ui| {
             diagnostic_heading(ui, "CAPTURE PHYSIQUE");
             match capture.as_ref() {
                 Some(status) => {
@@ -5285,7 +5287,11 @@ mod tests {
 
     #[test]
     fn header_controls_receive_second_click_without_native_motion() {
-        for kind in [PanelKind::Inventory, PanelKind::Ranking, PanelKind::Settings] {
+        for kind in [
+            PanelKind::Inventory,
+            PanelKind::Ranking,
+            PanelKind::Settings,
+        ] {
             let ctx = egui::Context::default();
             let mut tracker = pointer_frame::PointerFrame::default();
             let mut clicks = 0;
@@ -5304,8 +5310,11 @@ mod tests {
                     ..Default::default()
                 };
                 let pos = Pos2::new(0.0, 700.0 - layout.panel_size.y);
-                input.viewports.entry(input.viewport_id).or_default().inner_rect =
-                    Some(Rect::from_min_size(pos, layout.viewport_size));
+                input
+                    .viewports
+                    .entry(input.viewport_id)
+                    .or_default()
+                    .inner_rect = Some(Rect::from_min_size(pos, layout.viewport_size));
                 if step == 1 {
                     point = rect.center();
                     input.events.push(egui::Event::PointerMoved(point));
@@ -5325,7 +5334,8 @@ mod tests {
                         if kind == PanelKind::Settings {
                             show_gear(ui, rect, 0.0, opened, false, &mut clicked);
                         } else {
-                            clicked = widget_view::show_absolute_control(ui, rect, kind, opened, "");
+                            clicked =
+                                widget_view::show_absolute_control(ui, rect, kind, opened, "");
                         }
                         clicks += usize::from(clicked);
                     });
@@ -5333,6 +5343,42 @@ mod tests {
             }
             assert_eq!(clicks, 2, "{kind:?}");
         }
+    }
+
+    #[test]
+    fn hidden_diagnostic_control_cannot_intercept_the_widget() {
+        let ctx = egui::Context::default();
+        let body = Rect::from_min_size(Pos2::new(30.0, 30.0), Vec2::new(290.0, 80.0));
+        let hidden = body.translate(Vec2::new(0.0, 130.0));
+        let mut widget_clicks = 0;
+        for step in 0..4 {
+            let mut input = egui::RawInput::default();
+            input.events.push(egui::Event::PointerMoved(hidden.center()));
+            if step >= 2 {
+                input.events.push(egui::Event::PointerButton {
+                    pos: hidden.center(),
+                    button: egui::PointerButton::Primary,
+                    pressed: step == 2,
+                    modifiers: egui::Modifiers::NONE,
+                });
+            }
+            let _ = ctx.run(input, |ctx| {
+                egui::CentralPanel::default().show(ctx, |ui| {
+                    let response = ui.interact(hidden, Id::new("widget"), Sense::click());
+                    widget_clicks += usize::from(response.clicked());
+                    ui.allocate_ui_at_rect(body, |ui| {
+                        diagnostic_scroll(ui, body, |ui| {
+                            ui.set_min_height(360.0);
+                            assert!(!ui.clip_rect().intersects(hidden));
+                            let field = ui.put(hidden, egui::Button::new("Masqué"));
+                            assert!(!field.clicked());
+                            assert!(!field.hovered());
+                        });
+                    });
+                });
+            });
+        }
+        assert_eq!(widget_clicks, 1);
     }
 
     #[test]
