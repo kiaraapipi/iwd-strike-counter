@@ -1713,12 +1713,10 @@ impl eframe::App for ClickerApp {
         }
         #[cfg(target_os = "linux")]
         {
-            static FIRST_FRAME: std::sync::Once = std::sync::Once::new();
-            FIRST_FRAME.call_once(|| {
-                if std::env::var_os("IWD_MEASURE_IDLE").is_some() {
-                    eprintln!("IWD_FRAME_READY");
-                }
-            });
+            static MEASURE: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+            if *MEASURE.get_or_init(|| std::env::var_os("IWD_MEASURE_IDLE").is_some()) {
+                eprintln!("IWD_FRAME_READY");
+            }
         }
         ctx.request_repaint_after(repaint::delay(
             [cover_linear, toggle_linear, tier_sounds_linear],

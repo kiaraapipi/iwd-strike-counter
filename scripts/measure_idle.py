@@ -27,6 +27,7 @@ def measure(process, log):
         print(log.read_text(errors="replace")[-2000:])
         raise RuntimeError("No counter frame within 30 seconds")
     time.sleep(5)
+    initial = log.read_bytes().splitlines().count(b"IWD_FRAME_READY")
     start, baseline, _ = sample(process)
     memory = []
     for _ in range(30):
@@ -34,10 +35,17 @@ def measure(process, log):
         end, cpu, rss = sample(process)
         memory.append(rss)
     usage = 100 * (cpu - baseline) / (end - start)
+    frames = log.read_bytes().splitlines().count(b"IWD_FRAME_READY") - initial
+    rollup = (Path("/proc") / str(process.pid) / "smaps_rollup").read_text()
+    private = sum(int(line.split()[1]) for line in rollup.splitlines()
+                  if line.startswith(("Private_Clean:", "Private_Dirty:"))) * 1024 / 1e6
     result = (f"Linux Xvfb / Mesa software, no capture, {end-start:.1f} s | "
               f"CPU (one core) {usage:.3f}% | RSS mean {sum(memory)/len(memory):.2f} MB "
-              f"| RSS max {max(memory):.2f} MB")
+              f"| RSS max {max(memory):.2f} MB "
+              f"| private at end {private:.2f} MB | UI updates {frames}")
     print(result)
+    if not 0 < frames <= 150:
+        raise RuntimeError(f"Unexpected idle update count: {frames} in 30 seconds")
     if os.getenv("GITHUB_STEP_SUMMARY"):
         with open(os.environ["GITHUB_STEP_SUMMARY"], "a") as summary:
             print(result, file=summary)
