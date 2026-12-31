@@ -10,6 +10,8 @@
 #[cfg(target_os = "linux")]
 mod linux_socket;
 
+mod interfaces;
+
 use rand::Rng;
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, HashMap, HashSet};
@@ -778,6 +780,8 @@ impl DiscoverySocket {
         let primary = linux_socket::bind_mdns_socket(interface, MDNS_GROUP, MDNS_PORT);
         #[cfg(not(target_os = "linux"))]
         let primary = UdpSocket::bind((Ipv4Addr::UNSPECIFIED, MDNS_PORT)).and_then(|socket| {
+            #[cfg(windows)]
+            interfaces::outgoing(&socket, interface)?;
             socket.join_multicast_v4(&MDNS_GROUP, &interface)?;
             Ok(socket)
         });
@@ -790,6 +794,8 @@ impl DiscoverySocket {
                     "iWD Strike Counter : network event=mdns_bind_fallback interface={interface} port={MDNS_PORT} error={reason:?}"
                 );
                 let socket = UdpSocket::bind((interface, 0))?;
+                #[cfg(windows)]
+                interfaces::outgoing(&socket, interface)?;
                 let mut fallback_reason = reason;
                 #[cfg(target_os = "linux")]
                 if let Err(error) = linux_socket::configure_fallback_socket(&socket, interface) {
@@ -1613,6 +1619,7 @@ pub struct RegistrySnapshot {
 #[derive(Debug, Default)]
 pub struct PeerRegistry {
     peers: HashMap<String, Peer>, // clé : instance_id
+    last_sync: Option<Instant>,
     retired: BTreeMap<String, StateResponse>,
     #[allow(dead_code)] // Compteur de diagnostic lu par les tests de découverte.
     duplicate_discoveries: u64,
@@ -1621,6 +1628,19 @@ pub struct PeerRegistry {
 impl PeerRegistry {
     pub fn new() -> Self {
         Self::default()
+    }
+
+    fn reset_discovery(&mut self) {
+        let ids: Vec<_> = self
+            .peers
+            .iter()
+            .filter(|(_, peer)| !peer.manual)
+            .map(|(id, _)| id.clone())
+            .collect();
+        for id in ids {
+            self.remove_peer(&id);
+        }
+        self.last_sync = None;
     }
 
     fn retire(&mut self, instance_id: String, state: StateResponse) {
@@ -1801,6 +1821,7 @@ impl PeerRegistry {
                     peer.missed_polls = peer.missed_polls.saturating_add(1);
                     return PollOutcome::Failed;
                 }
+                self.last_sync = Some(Instant::now());
                 let ordering = compare_states(peer.state.as_ref(), &state);
                 match ordering {
                     StateOrdering::Stale => {
@@ -2396,6 +2417,16 @@ pub struct NetworkDiagnostic {
     pub available: bool,
     pub fallback_reason: Option<String>,
     pub manual_peers: usize,
+    pub interfaces: Vec<Ipv4Addr>,
+    pub preferred: Option<Ipv4Addr>,
+    pub sync_age: Option<u64>,
+}
+
+struct Link {
+    socket: Option<DiscoverySocket>,
+    interfaces: Vec<Ipv4Addr>,
+    preferred: Option<Ipv4Addr>,
+    changed: bool,
 }
 
 /// Possède les threads et les sockets. Sa fermeture envoie le goodbye mDNS puis
@@ -2407,7 +2438,7 @@ pub struct NetworkHandle {
     health: Arc<RuntimeHealth>,
     discovery: Option<JoinHandle<()>>,
     polling: Option<JoinHandle<()>>,
-    socket: Option<DiscoverySocket>,
+    link: Arc<Mutex<Link>>,
     service: Arc<Mutex<LocalService>>,
     server: Option<StateServer>,
     registry: Arc<Mutex<PeerRegistry>>,
@@ -2417,7 +2448,8 @@ pub struct NetworkHandle {
 
 impl NetworkHandle {
     pub fn spawn(data_dir: &Path, local: Arc<Mutex<LocalState>>) -> Result<Self, NetError> {
-        let interface = local_ipv4();
+        let interfaces = interfaces::candidates();
+        let interface = interfaces::choose(&interfaces, None, None);
         let socket = DiscoverySocket::bind(interface)?;
         let config = match load_config(data_dir)? {
             Some(config) => config,
@@ -2449,8 +2481,15 @@ impl NetworkHandle {
         let shutdown = Arc::new(AtomicBool::new(false));
         let panel_open = Arc::new(AtomicBool::new(false));
 
+        let link = Arc::new(Mutex::new(Link {
+            socket: Some(socket.try_clone()?),
+            interfaces,
+            preferred: None,
+            changed: false,
+        }));
         let discovery = spawn_discovery(
-            socket.try_clone()?,
+            socket,
+            Arc::clone(&link),
             Arc::clone(&service),
             config.instance_id.clone(),
             Arc::clone(&registry),
@@ -2466,7 +2505,6 @@ impl NetworkHandle {
             Err(error) => {
                 shutdown.store(true, Ordering::Release);
                 let _ = discovery.join();
-                let _ = announce_shared(&socket, &service, 0);
                 return Err(NetError::Io(error));
             }
         };
@@ -2478,7 +2516,7 @@ impl NetworkHandle {
             health,
             discovery: Some(discovery),
             polling: Some(polling),
-            socket: Some(socket),
+            link,
             service,
             server: Some(server),
             registry,
@@ -2492,7 +2530,9 @@ impl NetworkHandle {
     /// une erreur fatale de `accept` arrête le serveur HTTP : le mode local prend
     /// alors le relais, sans tentative de recréation du socket dans ce runtime.
     pub fn is_available(&self) -> bool {
-        !self.shutdown.load(Ordering::Acquire) && self.health.available()
+        !self.shutdown.load(Ordering::Acquire)
+            && self.health.available()
+            && !lock_unpoison(&self.service).addr.is_loopback()
     }
 
     /// Instantané pour l'IHM, joueur local inclus. Si la découverte est
@@ -2508,7 +2548,7 @@ impl NetworkHandle {
             StateResponse::from_local(&identity, &local)?
         };
         let registry = lock_unpoison(&self.registry);
-        if self.health.available() {
+        if self.is_available() {
             registry.snapshot(&self_state)
         } else {
             registry.manual_snapshot(&self_state)
@@ -2523,10 +2563,21 @@ impl NetworkHandle {
         lock_unpoison(&self.identity).clone()
     }
 
+    pub fn select_interface(&self, preferred: Option<Ipv4Addr>) {
+        let mut link = lock_unpoison(&self.link);
+        link.preferred = preferred;
+        link.changed = true;
+    }
+
     pub fn diagnostic(&self) -> NetworkDiagnostic {
         let service = lock_unpoison(&self.service).clone();
         let manual_peers = lock_unpoison(&self.registry).manual_len();
-        let (mode, mdns_local, fallback_reason) = match self.socket.as_ref() {
+        let sync_age = lock_unpoison(&self.registry)
+            .last_sync
+            .map(|time| time.elapsed().as_secs());
+        let link = lock_unpoison(&self.link);
+        let (mode, mdns_local, fallback_reason) = match link.socket.as_ref() {
+            _ if service.addr.is_loopback() => (DiscoveryMode::Offline, None, None),
             Some(socket) if socket.multicast => {
                 (DiscoveryMode::Multicast, Some(socket.local_addr), None)
             }
@@ -2545,6 +2596,9 @@ impl NetworkHandle {
             available: self.is_available(),
             fallback_reason,
             manual_peers,
+            interfaces: link.interfaces.clone(),
+            preferred: link.preferred,
+            sync_age,
         }
     }
 
@@ -2601,7 +2655,8 @@ impl NetworkHandle {
         // Même si le pseudo est déjà persisté, une nouvelle tentative doit
         // pouvoir vérifier le fichier et renvoyer l'annonce après un échec réseau.
         let identity = persist_pseudo(&self.data_dir, &self.identity, &self.service, pseudo)?;
-        let Some(socket) = self.socket.as_ref() else {
+        let link = lock_unpoison(&self.link);
+        let Some(socket) = link.socket.as_ref() else {
             return Err(PseudoUpdateError {
                 source: NetError::InvalidConfig("runtime réseau arrêté".to_string()),
                 identity,
@@ -2640,7 +2695,7 @@ impl NetworkHandle {
         if let Some(handle) = self.polling.take() {
             let _ = handle.join();
         }
-        if let Some(socket) = self.socket.take() {
+        if let Some(socket) = lock_unpoison(&self.link).socket.take() {
             if let Err(error) = announce_shared(&socket, &self.service, 0) {
                 eprintln!("iWD Strike Counter : goodbye mDNS impossible : {error}");
             }
@@ -2656,7 +2711,8 @@ impl Drop for NetworkHandle {
 }
 
 fn spawn_discovery(
-    socket: DiscoverySocket,
+    mut socket: DiscoverySocket,
+    link: Arc<Mutex<Link>>,
     service: Arc<Mutex<LocalService>>,
     self_id: String,
     registry: Arc<Mutex<PeerRegistry>>,
@@ -2685,13 +2741,81 @@ fn spawn_discovery(
 
             let mut last_announce = Instant::now();
             let mut last_query = last_announce;
-            let query_interval = if socket.multicast {
+            let mut query_interval = if socket.multicast {
                 MULTICAST_QUERY_INTERVAL
             } else {
                 FALLBACK_QUERY_INTERVAL
             };
 
+            let mut last_scan = None;
+            let mut last_probe = None;
+            let mut confirmed = None;
             while !shutdown.load(Ordering::Acquire) {
+                let forced = std::mem::take(&mut lock_unpoison(&link).changed);
+                if forced || last_scan.map_or(true, |t: Instant| t.elapsed().as_secs() >= 3) {
+                    last_scan = Some(Instant::now());
+                    let items = interfaces::candidates();
+                    let current = lock_unpoison(&service).addr;
+                    let (preferred, changed) = {
+                        let mut state = lock_unpoison(&link);
+                        let changed = state.interfaces != items;
+                        state.interfaces.clone_from(&items);
+                        (state.preferred, changed)
+                    };
+                    let connected = lock_unpoison(&registry).peers.values().any(|peer| {
+                        !peer.manual
+                            && peer.status == PeerStatus::Compatible
+                            && peer.missed_polls == 0
+                    });
+                    if connected && items.contains(&current) {
+                        confirmed = Some(current);
+                    } else if items.len() > 1
+                        && !preferred.is_some_and(|ip| items.contains(&ip))
+                        && (forced
+                            || changed
+                            || last_probe.map_or(true, |t: Instant| t.elapsed().as_secs() >= 12))
+                    {
+                        last_probe = Some(Instant::now());
+                        confirmed = interfaces::probe(&items, &self_id);
+                    } else if items.len() < 2 {
+                        confirmed = None;
+                    }
+                    let next = interfaces::choose(&items, preferred, confirmed);
+                    if next != current {
+                        let replacement = DiscoverySocket::bind(next)
+                            .and_then(|new| new.try_clone().map(|copy| (new, copy)));
+                        match replacement {
+                            Ok((new, copy)) => {
+                                {
+                                    let mut state = lock_unpoison(&link);
+                                    let _ = announce_shared(&socket, &service, 0);
+                                    state.socket = Some(copy);
+                                    lock_unpoison(&service).addr = next;
+                                }
+                                socket = new;
+                                cache = DiscoveryCache::default();
+                                lock_unpoison(&registry).reset_discovery();
+                                query_interval = if socket.multicast {
+                                    MULTICAST_QUERY_INTERVAL
+                                } else {
+                                    FALLBACK_QUERY_INTERVAL
+                                };
+                                record_success(socket.query().is_ok());
+                                record_success(
+                                    announce_shared(&socket, &service, ANNOUNCE_TTL).is_ok(),
+                                );
+                                last_query = Instant::now();
+                                last_announce = last_query;
+                            }
+                            Err(error) => {
+                                eprintln!(
+                                    "iWD Strike Counter : interface {next} indisponible : {error}"
+                                );
+                                record_success(false);
+                            }
+                        }
+                    }
+                }
                 let now = Instant::now();
                 if now.duration_since(last_announce) >= ANNOUNCE_INTERVAL {
                     let result = announce_shared(&socket, &service, ANNOUNCE_TTL);
@@ -4023,6 +4147,33 @@ mod tests {
             .rows
             .iter()
             .all(|row| row.instance_id != "automatic"));
+    }
+
+    #[test]
+    fn probe_requires_direct_v2_response_from_another_machine() {
+        let mut info = service_info(&fake_service("peer", "Alice", 4001));
+        let source = info.addr;
+        let local = Ipv4Addr::new(192, 168, 1, 3);
+        assert!(interfaces::responds(&info, source, &[local], "me"));
+        assert!(!interfaces::responds(&info, local, &[local], "me"));
+        assert!(!interfaces::responds(&info, source, &[source], "me"));
+        assert!(!interfaces::responds(&info, source, &[local], "peer"));
+        info.protocol_version += 1;
+        assert!(!interfaces::responds(&info, source, &[local], "me"));
+    }
+
+    #[test]
+    fn switching_lan_retires_automatic_peers_and_preserves_manual_entries() {
+        let mut registry = PeerRegistry::new();
+        discover(&mut registry, &fake_service("auto", "Alice", 4001));
+        registry.record_poll("auto", reply(state("auto", "Alice", 20)));
+        registry.insert_manual(service_info(&fake_service("manual", "Bob", 4002)));
+        assert!(registry.last_sync.is_some());
+        registry.reset_discovery();
+        assert_eq!(registry.manual_len(), 1);
+        assert!(registry.retired.contains_key("auto"));
+        assert!(!registry.peers.contains_key("auto"));
+        assert!(registry.last_sync.is_none());
     }
 
     #[test]

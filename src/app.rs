@@ -230,6 +230,7 @@ struct InterfaceActions {
     close_diagnostic: bool,
     retry_capture: bool,
     add_manual_peer: bool,
+    interface: Option<Option<std::net::Ipv4Addr>>,
 }
 
 impl InterfaceActions {
@@ -264,6 +265,7 @@ impl InterfaceActions {
         self.close_diagnostic |= other.close_diagnostic;
         self.retry_capture |= other.retry_capture;
         self.add_manual_peer |= other.add_manual_peer;
+        self.interface = other.interface.or(self.interface);
     }
 }
 
@@ -1227,6 +1229,9 @@ impl ClickerApp {
         }
         if actions.retry_capture {
             self.retry_capture();
+        }
+        if let (Some(choice), Some(handle)) = (actions.interface, &self.network.handle) {
+            handle.select_interface(choice);
         }
         if actions.add_manual_peer {
             self.add_manual_peer();
@@ -2938,6 +2943,28 @@ fn show_diagnostic_ui(
             diagnostic_heading(ui, "RÉSEAU LOCAL");
             match network.as_ref() {
                 Some(diagnostic) => {
+                    let mut choice = diagnostic.preferred;
+                    egui::ComboBox::from_id_source("lan_interface")
+                        .selected_text(
+                            choice.map_or_else(|| "Automatique".into(), |ip| ip.to_string()),
+                        )
+                        .show_ui(ui, |ui| {
+                            ui.selectable_value(&mut choice, None, "Automatique");
+                            for ip in &diagnostic.interfaces {
+                                ui.selectable_value(&mut choice, Some(*ip), ip.to_string());
+                            }
+                        });
+                    if choice != diagnostic.preferred {
+                        actions.interface = Some(choice);
+                    }
+                    if choice.is_some_and(|ip| !diagnostic.interfaces.contains(&ip)) {
+                        ui.label("Interface absente. Repli automatique temporaire.");
+                    }
+                    if let Some(age) = diagnostic.sync_age {
+                        ui.label(format!("Dernière synchronisation HTTP il y a {age} s"));
+                    } else {
+                        ui.label("Aucun échange HTTP validé sur ce réseau.");
+                    }
                     diagnostic_text(
                         ui,
                         &format!(
