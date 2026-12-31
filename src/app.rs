@@ -23,7 +23,7 @@ use crate::{
         LocalIdentity, NetError, NetworkDiagnostic, NetworkHandle, PseudoPersistence,
         PseudoUpdateError, RegistrySnapshot,
     },
-    panel::{attached_panel_rounding, PanelKind},
+    panel::{PanelKind, PanelSide},
     ranking_view,
     rendering::{self, GlassRenderer},
     runtime::SharedV2,
@@ -280,6 +280,7 @@ fn badge_animation_key_for_index(index: Option<usize>) -> usize {
 
 #[derive(Clone, Copy)]
 struct MainView<'a> {
+    side: PanelSide,
     total: u64,
     current_badge: Option<usize>,
     status: Option<&'a str>,
@@ -1320,7 +1321,13 @@ impl ClickerApp {
             .iter()
             .find(|row| row.is_self)
             .map(|row| (row.rank, visible_rows.len()));
+        let side = if layout.panel_offset.y > layout.main_offset.y {
+            PanelSide::Below
+        } else {
+            PanelSide::Above
+        };
         let main_view = MainView {
+            side,
             total: self.total,
             current_badge: self.current_badge,
             status,
@@ -1390,7 +1397,7 @@ impl ClickerApp {
                 if layout.panel_present {
                     let screen = ui.clip_rect();
                     let mut clip = screen;
-                    if panel_rect.top() >= main_rect.bottom() {
+                    if side == PanelSide::Below {
                         clip.min.y = clip.min.y.max(main_rect.bottom());
                     } else {
                         clip.max.y = clip.max.y.min(main_rect.top());
@@ -1408,7 +1415,7 @@ impl ClickerApp {
                         let diagnostic_actions = ui
                             .scope(|ui| {
                                 ui.set_opacity(panel_animation.clamp(0.0, 1.0));
-                                diagnostic::show_diagnostic_ui(ui, panel_rect, view)
+                                diagnostic::show_diagnostic_ui(ui, panel_rect, view, side)
                             })
                             .inner;
                         actions.merge(diagnostic_actions);
@@ -1417,6 +1424,7 @@ impl ClickerApp {
                         Some(PanelKind::Ranking) | Some(PanelKind::Inventory)
                     ) {
                         let frame = V2Frame {
+                            side,
                             snapshot: &self.registry,
                             owned_badges: &self.owned_badges,
                             textures: &self.badge_textures,
@@ -1434,8 +1442,13 @@ impl ClickerApp {
                         let settings_actions = ui
                             .scope(|ui| {
                                 ui.set_opacity(panel_animation.clamp(0.0, 1.0));
-                                let mut settings =
-                                    show_settings_ui(ui, panel_rect, settings_view, &self.renderer);
+                                let mut settings = show_settings_ui(
+                                    ui,
+                                    panel_rect,
+                                    settings_view,
+                                    &self.renderer,
+                                    side,
+                                );
                                 settings.apply_pseudo = show_pseudo_row(
                                     ui,
                                     panel_rect,
@@ -1761,13 +1774,7 @@ impl Drop for ClickerApp {
 fn show_main_ui(ui: &mut egui::Ui, main_rect: Rect, view: MainView<'_>) -> InterfaceActions {
     let mut actions = InterfaceActions::default();
     let compact = view.compact;
-    let corner_top = 20.0 * (1.0 - view.options_animation);
-    let rounding = Rounding {
-        nw: corner_top,
-        ne: corner_top,
-        sw: 20.0,
-        se: 20.0,
-    };
+    let rounding = view.side.counter(20.0, view.options_animation);
     let border = if view.options_animation > 0.001 {
         alpha(PINK, 136)
     } else {
@@ -2363,9 +2370,10 @@ fn show_settings_ui(
     panel_rect: Rect,
     view: SettingsView,
     renderer: &Arc<Mutex<GlassRenderer>>,
+    side: PanelSide,
 ) -> InterfaceActions {
     let mut actions = InterfaceActions::default();
-    let rounding = attached_panel_rounding(20.0);
+    let rounding = side.panel(20.0);
     let border = if view.cover_open { RED_BRIGHT } else { PINK };
 
     // Ombres du panneau dans la viewport partagée. Les ombres natives externes
@@ -2424,12 +2432,7 @@ fn show_settings_ui(
         paint_gradient_rect(
             ui,
             panel_rect.shrink(1.0),
-            Rounding {
-                nw: 18.0,
-                ne: 18.0,
-                sw: 0.0,
-                se: 0.0,
-            },
+            side.panel(18.0),
             0.0,
             &[
                 GradientStop {

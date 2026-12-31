@@ -412,11 +412,12 @@ pub fn show(
     view: &mut RankingView,
     panel: &RankingPanel<'_>,
     elapsed: Duration,
+    side: crate::panel::PanelSide,
 ) {
     let rows = visible_rows(panel.snapshot, panel.network_available);
     let list_height = ranking_list_height(rows.len());
     let panel_height = ranking_panel_height(rows.len());
-    panel_frame(false).show(ui, |ui| {
+    panel_frame(false, side).show(ui, |ui| {
         ui.set_width(PANEL_WIDTH - 2.0 * PANEL_MARGIN);
         ui.set_min_height(panel_height - 2.0 * PANEL_MARGIN);
         ui.horizontal(|ui| {

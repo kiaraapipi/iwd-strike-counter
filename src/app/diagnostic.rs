@@ -33,6 +33,7 @@ pub(super) fn show_diagnostic_ui(
     ui: &mut egui::Ui,
     panel_rect: Rect,
     view: DiagnosticView<'_>,
+    side: PanelSide,
 ) -> InterfaceActions {
     let DiagnosticView {
         capture,
@@ -43,7 +44,7 @@ pub(super) fn show_diagnostic_ui(
         native_wayland,
     } = view;
     let mut actions = InterfaceActions::default();
-    let rounding = attached_panel_rounding(20.0);
+    let rounding = side.panel(20.0);
     ui.set_clip_rect(ui.clip_rect().intersect(panel_rect));
     paint_gradient_rect(
         ui,
