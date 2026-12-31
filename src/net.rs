@@ -3889,8 +3889,13 @@ mod tests {
         let health = Arc::new(RuntimeHealth::new());
         let server = StateServer::spawn(identity, Arc::clone(&local), health).unwrap();
         discover(&mut registry, &fake_service(id, "Alice", server.port()));
-        for revision in 1..=12 {
-            let total = revision - 1;
+        // Un reset réel incrémente aussi la révision. Refuser une époque
+        // nouvelle avec une révision inchangée avant de recevoir le reset.
+        let invalid = registry.record_poll(id, read(server.port()));
+        assert_eq!(invalid, PollOutcome::Disordered);
+        assert_eq!(snapshot(&registry, 0).rows.len(), 1);
+        for total in 0..12 {
+            let revision = delayed.revision + 1 + total;
             *local.lock().unwrap() = LocalState::new(2, epoch(2), revision, total, 0);
             let fresh = read(server.port()).unwrap();
             assert!(matches!(
