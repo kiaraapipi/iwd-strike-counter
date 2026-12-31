@@ -111,19 +111,44 @@ fn event_name(path: &Path) -> io::Result<&str> {
     Ok(name)
 }
 
+fn udev_character_id(dev: &str) -> Option<String> {
+    let (major, minor) = dev.trim().split_once(':')?;
+    let major = major.parse::<u32>().ok()?;
+    let minor = minor.parse::<u32>().ok()?;
+    Some(format!("c{major}:{minor}"))
+}
+
 fn read_udev_properties(path: &Path) -> io::Result<HashMap<String, String>> {
-    let relative = format!("+input:{}", event_name(path)?);
-    for root in ["/run/udev/data", "/var/run/udev/data"] {
-        match fs::read_to_string(Path::new(root).join(&relative)) {
+    let name = event_name(path)?;
+    let dev = Path::new("/sys/class/input").join(name).join("dev");
+    let primary = fs::read_to_string(dev)
+        .ok()
+        .and_then(|value| udev_character_id(&value));
+    let legacy = format!("+input:{name}");
+    read_udev_record(primary.as_deref(), &legacy, |id| {
+        fs::read_to_string(Path::new("/run/udev/data").join(id)).or_else(|error| {
+            if error.kind() == io::ErrorKind::NotFound {
+                fs::read_to_string(Path::new("/var/run/udev/data").join(id))
+            } else {
+                Err(error)
+            }
+        })
+    })
+}
+
+fn read_udev_record(
+    primary: Option<&str>,
+    legacy: &str,
+    mut read: impl FnMut(&str) -> io::Result<String>,
+) -> io::Result<HashMap<String, String>> {
+    if let Some(id) = primary {
+        match read(id) {
             Ok(content) => return Ok(parse_udev_properties(&content)),
             Err(error) if error.kind() == io::ErrorKind::NotFound => {}
             Err(error) => return Err(error),
         }
     }
-    Err(io::Error::new(
-        io::ErrorKind::NotFound,
-        "entrée udev introuvable",
-    ))
+    read(legacy).map(|content| parse_udev_properties(&content))
 }
 
 fn parse_udev_properties(content: &str) -> HashMap<String, String> {
@@ -488,6 +513,17 @@ fn run_manager(
     update_capture_status(&status, |current| current.active = false);
 }
 
+fn describe_open_error(source: ClickSourceClassification, error: &io::Error) -> String {
+    if error.kind() != io::ErrorKind::PermissionDenied {
+        return error.to_string();
+    }
+    if source == ClickSourceClassification::Candidate {
+        "Pointeur détecté, accès refusé par Linux. Les clics de ce périphérique ne sont pas comptés.".into()
+    } else {
+        "Accès refusé par Linux. Type de périphérique indéterminé.".into()
+    }
+}
+
 fn scan_devices(
     directory: &Path,
     devices: &mut HashMap<PathBuf, ActiveDevice>,
@@ -530,7 +566,8 @@ fn scan_devices(
         // erreurs non pertinentes et ne change pas son ACL ou ses propriétés.
         // L'absence de cache négatif permet de détecter une réutilisation du même
         // numéro event après débranchement/rebranchement.
-        if classify_click_source(&path) == ClickSourceClassification::Excluded {
+        let source = classify_click_source(&path);
+        if source == ClickSourceClassification::Excluded {
             failures.remove(&path);
             continue;
         }
@@ -541,7 +578,7 @@ fn scan_devices(
             Err(error) => {
                 // Un nœud refusé est réessayé au scan suivant et sur commande,
                 // car une ACL de session peut changer sans changer son nom.
-                remember_failure(failures, &path, error.to_string());
+                remember_failure(failures, &path, describe_open_error(source, &error));
                 continue;
             }
         };
@@ -761,6 +798,57 @@ mod tests {
             Candidate
         );
         assert_eq!(merge_click_source_classifications(None, None), Unknown);
+    }
+
+    #[test]
+    fn denied_access_is_distinct_from_missing_device_and_unknown_source() {
+        use ClickSourceClassification::{Candidate, Unknown};
+
+        let denied = io::Error::from(io::ErrorKind::PermissionDenied);
+        let missing = io::Error::from(io::ErrorKind::NotFound);
+        assert!(describe_open_error(Candidate, &denied).contains("Pointeur détecté"));
+        assert!(describe_open_error(Unknown, &denied).contains("indéterminé"));
+        assert_eq!(describe_open_error(Candidate, &missing), missing.to_string());
+    }
+
+    #[test]
+    fn character_ids_are_dynamic_and_validate_sysfs_input() {
+        assert_eq!(udev_character_id("13:87\n").as_deref(), Some("c13:87"));
+        assert_eq!(udev_character_id("240:513").as_deref(), Some("c240:513"));
+        for invalid in ["", "13", "13:", "-1:2", "1:2:3", "1:../2"] {
+            assert_eq!(udev_character_id(invalid), None);
+        }
+    }
+
+    #[test]
+    fn native_udev_record_takes_priority_over_legacy_pointer() {
+        let props = read_udev_record(Some("c13:87"), "+input:event1", |id| {
+            assert_eq!(id, "c13:87");
+            Ok("E:ID_INPUT_MOUSE=1\nE:ID_INPUT_KEYBOARD=1".into())
+        })
+        .unwrap();
+        assert_eq!(
+            classification_from_udev(&props),
+            Some(ClickSourceClassification::Excluded)
+        );
+    }
+
+    #[test]
+    fn missing_native_record_preserves_legacy_lookup() {
+        for primary in [None, Some("c13:87")] {
+            let props = read_udev_record(primary, "+input:event1", |id| {
+                if id == "+input:event1" {
+                    Ok("E:ID_INPUT_TOUCHPAD=1".into())
+                } else {
+                    Err(io::ErrorKind::NotFound.into())
+                }
+            })
+            .unwrap();
+            assert_eq!(
+                classification_from_udev(&props),
+                Some(ClickSourceClassification::Candidate)
+            );
+        }
     }
 
     #[test]

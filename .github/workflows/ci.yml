@@ -5,6 +5,7 @@ on:
     branches:
       - main
       - develop
+      - feature/p01-linux-access
       - 'release/*'
   pull_request:
     types: [opened, synchronize, reopened, ready_for_review, labeled]
@@ -133,6 +134,8 @@ jobs:
         run: |
           set -o pipefail
           {
+            rustc --edition=2021 --test packaging/input-access.rs -o "$RUNNER_TEMP/access-test" &&
+            "$RUNNER_TEMP/access-test" &&
             cargo test --all-targets --locked &&
             cargo clippy --all-targets --locked -- -D warnings
           } 2>&1 | tee "$RUNNER_TEMP/checks.log"

@@ -1,3 +1,6 @@
+#[cfg(target_os = "linux")]
+mod input_access;
+
 use crate::{
     audio::SoundBoard,
     badges::BadgeTextures,
@@ -2845,6 +2848,14 @@ fn show_diagnostic_ui(
                         ("État : inactive. Aucun pointeur candidat accessible.", ERROR)
                     };
                     diagnostic_text(ui, state, state_color);
+                    #[cfg(target_os = "linux")]
+                    {
+                        let denied = status
+                            .errors
+                            .iter()
+                            .any(|error| error.contains("Pointeur détecté, accès refusé"));
+                        actions.retry_capture |= input_access::show(ui, denied);
+                    }
                     diagnostic_text(
                         ui,
                         "Règle du domaine : 1 clic physique = +1 réel et +1 virtuel, sans clic d’IHM ajouté.",

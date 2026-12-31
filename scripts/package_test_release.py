@@ -97,6 +97,14 @@ def main() -> None:
     if badge_acceptance.is_file():
         sources.append((badge_acceptance, Path("tests") / badge_acceptance.name))
     if args.platform == "linux":
+        import subprocess
+
+        helper = binary.with_name("iwd-input-access")
+        subprocess.run(
+            ["rustc", "--edition=2021", "-O", str(root / "packaging/input-access.rs"), "-o", str(helper)],
+            check=True,
+        )
+        sources.append((helper, Path("iwd-input-access")))
         sources.extend(
             [
                 (root / "scripts" / "install-input-access.sh", Path("scripts/install-input-access.sh")),
