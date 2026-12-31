@@ -321,6 +321,7 @@ fn publish_status(
 
     update_capture_status(status, |current| {
         current.backend = "evdev (Linux)".into();
+        current.scanning = false;
         current.active = !device_names.is_empty();
         current.devices = device_names;
         current.errors = errors;
@@ -336,6 +337,7 @@ pub fn spawn_capture(
 ) -> CaptureHandle {
     let status = shared_capture_status(CaptureStatus {
         backend: "evdev (Linux)".into(),
+        scanning: true,
         can_retry: true,
         ..CaptureStatus::default()
     });
@@ -347,6 +349,7 @@ pub fn spawn_capture(
                 current
                     .errors
                     .push(format!("Signal d'arrêt impossible : {error}"));
+                current.scanning = false;
                 current.can_retry = false;
             });
             return CaptureHandle::with_shared_status(status, None, || {});
@@ -385,6 +388,7 @@ pub fn spawn_capture(
                 current
                     .errors
                     .push(format!("Démarrage evdev impossible : {error}"));
+                current.scanning = false;
                 current.can_retry = false;
             });
             CaptureHandle::with_shared_status(status, None, || {})

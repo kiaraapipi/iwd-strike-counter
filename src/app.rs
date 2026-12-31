@@ -488,6 +488,7 @@ pub struct ClickerApp {
     pseudo_edit_error: Option<String>,
     pseudo_edit_notice: Option<String>,
     diagnostic_open: bool,
+    startup_capture_checked: bool,
     manual_peer_value: String,
     diagnostic_error: Option<String>,
     diagnostic_notice: Option<String>,
@@ -583,6 +584,7 @@ impl ClickerApp {
             pseudo_edit_error: None,
             pseudo_edit_notice: None,
             diagnostic_open: false,
+            startup_capture_checked: false,
             manual_peer_value: String::new(),
             diagnostic_error: None,
             diagnostic_notice: None,
@@ -732,13 +734,30 @@ impl ClickerApp {
         self.diagnostic_notice = None;
     }
 
+    fn check_startup_capture(&mut self, ctx: &egui::Context) {
+        if self.startup_capture_checked {
+            return;
+        }
+        let status = self.capture.as_ref().map(CaptureHandle::status);
+        let Some(prompt) = startup_capture_prompt(status.as_ref()) else {
+            ctx.request_repaint_after(Duration::from_millis(100));
+            return;
+        };
+        self.startup_capture_checked = true;
+        if prompt && self.v2_ui.panel_state().open().is_none() {
+            self.toggle_v2_panel(PanelKind::Settings);
+            self.set_diagnostic_open(true);
+            ctx.request_repaint();
+        }
+    }
+
     fn retry_capture(&mut self) {
         if !self.diagnostic_open {
             return;
         }
         self.diagnostic_error = None;
         self.diagnostic_notice = None;
-        let result = match self.capture.as_ref() {
+        let result = match self.capture.as_mut() {
             Some(capture) => capture.retry(),
             None => Err("Capture désactivée ou indisponible.".into()),
         };
@@ -1521,6 +1540,7 @@ impl eframe::App for ClickerApp {
         self.last_update_time = Some(frame_now);
         let had_events = self.drain_events();
         self.v2_ui.advance(elapsed);
+        self.check_startup_capture(ctx);
 
         if interval_elapsed(self.last_domain_sync, frame_now, DOMAIN_SYNC_INTERVAL) {
             self.advance_domain_time();
@@ -2729,6 +2749,15 @@ fn show_settings_ui(
     actions
 }
 
+// None indique que le premier inventaire evdev est encore en cours.
+fn startup_capture_prompt(status: Option<&CaptureStatus>) -> Option<bool> {
+    match status {
+        None => Some(false),
+        Some(status) if status.scanning => None,
+        Some(status) => Some(!status.active),
+    }
+}
+
 fn diagnostic_text(ui: &mut egui::Ui, text: &str, color: Color32) {
     ui.add(egui::Label::new(egui::RichText::new(text).size(12.0).color(color)).wrap(true));
 }
@@ -2848,13 +2877,21 @@ fn show_diagnostic_ui(
                         ("État : inactive. Aucun pointeur candidat accessible.", ERROR)
                     };
                     diagnostic_text(ui, state, state_color);
+                    if !status.active && status.errors.is_empty() {
+                        ui.label("Branchez une souris. La détection reste automatique.");
+                    }
+                    #[cfg(windows)]
+                    if !status.active && status.can_retry {
+                        ui.label("Autoriser Strike Counter à relancer la capture des clics ?");
+                    }
                     #[cfg(target_os = "linux")]
                     {
                         let denied = status
                             .errors
                             .iter()
                             .any(|error| error.contains("Pointeur détecté, accès refusé"));
-                        actions.retry_capture |= input_access::show(ui, denied);
+                        let offer = denied || (!status.active && !status.scanning);
+                        actions.retry_capture |= input_access::show(ui, offer);
                     }
                     diagnostic_text(
                         ui,
@@ -2876,7 +2913,11 @@ fn show_diagnostic_ui(
                     if ui
                         .add_enabled(
                             status.can_retry,
-                            egui::Button::new("Réessayer la détection"),
+                            egui::Button::new(if cfg!(windows) {
+                                "Autoriser et réessayer"
+                            } else {
+                                "Réessayer la détection"
+                            }),
                         )
                         .clicked()
                     {
@@ -5240,6 +5281,22 @@ mod tests {
         assert!(!interval_elapsed(Some(10.0), 10.249, DOMAIN_SYNC_INTERVAL));
         assert!(interval_elapsed(Some(10.0), 10.250, DOMAIN_SYNC_INTERVAL));
         assert!(interval_elapsed(Some(10.0), 11.0, REGISTRY_SYNC_CLOSED));
+    }
+
+    #[test]
+    fn startup_waits_for_scan_and_skips_active_or_disabled_capture() {
+        assert_eq!(startup_capture_prompt(None), Some(false));
+        let mut status = CaptureStatus {
+            scanning: true,
+            ..CaptureStatus::default()
+        };
+        assert_eq!(startup_capture_prompt(Some(&status)), None);
+        status.scanning = false;
+        assert_eq!(startup_capture_prompt(Some(&status)), Some(true));
+        status.errors.push("Permission denied".into());
+        assert_eq!(startup_capture_prompt(Some(&status)), Some(true));
+        status.active = true;
+        assert_eq!(startup_capture_prompt(Some(&status)), Some(false));
     }
 
     #[test]

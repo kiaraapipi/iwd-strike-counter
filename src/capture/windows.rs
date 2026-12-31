@@ -38,7 +38,41 @@ struct HookContext {
 static HOOK_CONTEXT: RwLock<Option<Arc<HookContext>>> = RwLock::new(None);
 const HC_ACTION_CODE: i32 = HC_ACTION as i32;
 
+pub(super) fn with_pointer_presence(mut status: CaptureStatus) -> CaptureStatus {
+    use windows_sys::Win32::UI::WindowsAndMessaging::{GetSystemMetrics, SM_MOUSEPRESENT};
+
+    // SAFETY: SM_MOUSEPRESENT ne prend aucun pointeur et ne modifie pas le hook.
+    if status.active && unsafe { GetSystemMetrics(SM_MOUSEPRESENT) } == 0 {
+        status.active = false;
+        status.devices.clear();
+    }
+    status
+}
+
 pub fn spawn_capture(
+    ctx: Context,
+    events: Sender<AppEvent>,
+    shared: SharedV2,
+    ignore_clicks: Arc<AtomicBool>,
+) -> CaptureHandle {
+    let mut handle = start_hook(
+        ctx.clone(),
+        events.clone(),
+        shared.clone(),
+        ignore_clicks.clone(),
+    );
+    // Seul un échec initial sans thread vivant autorise un nouveau hook.
+    let active = handle.status.read().unwrap_or_else(|e| e.into_inner()).active;
+    if !active {
+        update_capture_status(&handle.status, |status| status.can_retry = true);
+        handle.restart = Some(Box::new(move || {
+            spawn_capture(ctx, events, shared, ignore_clicks)
+        }));
+    }
+    handle
+}
+
+fn start_hook(
     ctx: Context,
     events: Sender<AppEvent>,
     shared: SharedV2,

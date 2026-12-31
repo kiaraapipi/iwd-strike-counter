@@ -82,6 +82,7 @@ pub struct CaptureStatus {
     /// Nom du seul backend autorisé à produire des clics physiques.
     pub backend: String,
     pub active: bool,
+    pub scanning: bool,
     pub devices: Vec<String>,
     pub errors: Vec<String>,
     pub can_retry: bool,
@@ -113,6 +114,8 @@ pub(crate) fn update_capture_status(
 pub struct CaptureHandle {
     status: SharedCaptureStatus,
     commands: Option<Sender<CaptureCommand>>,
+    #[cfg(windows)]
+    restart: Option<Box<dyn FnOnce() -> CaptureHandle + Send>>,
     shutdown: Option<Box<dyn FnOnce() + Send + 'static>>,
 }
 
@@ -128,6 +131,8 @@ impl CaptureHandle {
         Self {
             status,
             commands,
+            #[cfg(windows)]
+            restart: None,
             shutdown: Some(Box::new(shutdown)),
         }
     }
@@ -142,13 +147,22 @@ impl CaptureHandle {
     }
 
     pub fn status(&self) -> CaptureStatus {
-        self.status
+        let status = self
+            .status
             .read()
             .unwrap_or_else(|poisoned| poisoned.into_inner())
-            .clone()
+            .clone();
+        #[cfg(windows)]
+        let status = windows::with_pointer_presence(status);
+        status
     }
 
-    pub fn retry(&self) -> Result<(), String> {
+    pub fn retry(&mut self) -> Result<(), String> {
+        #[cfg(windows)]
+        if let Some(restart) = self.restart.take() {
+            *self = restart();
+            return Ok(());
+        }
         let commands = self
             .commands
             .as_ref()
