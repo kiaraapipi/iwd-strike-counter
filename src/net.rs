@@ -3864,6 +3864,47 @@ mod tests {
         assert_eq!(response.protocol_version, PROTOCOL_VERSION);
     }
 
+    #[test]
+    fn qualification_http_reconnect_after_reset_rejects_delayed_score() {
+        let mut registry = PeerRegistry::new();
+        let server = test_server("peer-1", "Alice", 900);
+        let id = "peer-1";
+        discover(&mut registry, &fake_service(id, "Alice", server.port()));
+        let read = |port| fetch_state(Ipv4Addr::LOCALHOST, port, Duration::from_secs(2));
+        let delayed = compatible(read(server.port()).unwrap());
+        registry.record_poll(id, reply(delayed.clone()));
+        assert_eq!(snapshot(&registry, 0).rows.len(), 2);
+        drop(server);
+        for _ in 0..MAX_MISSED_POLLS {
+            registry.record_poll(id, Err(NetError::InvalidHttp("offline".into())));
+            registry.evict_unreachable();
+        }
+        assert_eq!(snapshot(&registry, 0).rows.len(), 1);
+
+        let identity = Arc::new(Mutex::new(LocalIdentity {
+            instance_id: id.into(),
+            pseudo: "Alice".into(),
+        }));
+        let local = Arc::new(Mutex::new(LocalState::new(2, epoch(2), 1, 0, 0)));
+        let health = Arc::new(RuntimeHealth::new());
+        let server = StateServer::spawn(identity, Arc::clone(&local), health).unwrap();
+        discover(&mut registry, &fake_service(id, "Alice", server.port()));
+        for revision in 1..=12 {
+            let total = revision - 1;
+            *local.lock().unwrap() = LocalState::new(2, epoch(2), revision, total, 0);
+            let fresh = read(server.port()).unwrap();
+            assert!(matches!(
+                registry.record_poll(id, Ok(fresh)),
+                PollOutcome::Accepted { .. }
+            ));
+            let outcome = registry.record_poll(id, reply(delayed.clone()));
+            assert_eq!(outcome, PollOutcome::Stale);
+            let view = snapshot(&registry, 0);
+            assert_eq!(view.rows.len(), 2);
+            assert_eq!(view.rows[0].clicks, total);
+        }
+    }
+
     fn test_server(instance_id: &str, pseudo: &str, total: u64) -> StateServer {
         let identity = Arc::new(Mutex::new(LocalIdentity {
             instance_id: instance_id.to_string(),

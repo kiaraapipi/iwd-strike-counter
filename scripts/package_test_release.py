@@ -97,6 +97,10 @@ def main() -> None:
             Path("docs") / "v0.3-rendering-spike.md",
         ),
     ]
+    if notes_name == "DEV-BUILD.txt":
+        launcher = "Test-P21.cmd" if args.platform == "windows" else "Test-P21.sh"
+        sources.append((root / "packaging" / launcher, Path(launcher)))
+        sources.append((root / "tests/QUALIFICATION-P21.txt", Path("QUALIFICATION-P21.txt")))
     badge_acceptance = root / "tests" / "ACCEPTATION-V1-BADGES.md"
     if badge_acceptance.is_file():
         sources.append((badge_acceptance, Path("tests") / badge_acceptance.name))
@@ -190,6 +194,8 @@ def main() -> None:
             info = zipfile.ZipInfo(entry["archive"].as_posix(), FIXED_ZIP_TIMESTAMP)
             info.create_system = 3
             mode = stat.S_IMODE(source.stat().st_mode)
+            if source.name == "Test-P21.sh":
+                mode = 0o755
             info.external_attr = (stat.S_IFREG | mode) << 16
             info.compress_type = zipfile.ZIP_DEFLATED
             archive.writestr(info, source.read_bytes(), compress_type=zipfile.ZIP_DEFLATED, compresslevel=9)

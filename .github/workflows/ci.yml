@@ -438,6 +438,8 @@ jobs:
     steps:
       - name: Check out the repository
         uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event_name == 'pull_request' && startsWith(github.event.pull_request.head.ref, 'feature/') && contains(github.event.pull_request.labels.*.name, 'build-dev') && github.event.pull_request.head.sha || github.sha }}
       - name: Install Rust components
         shell: bash
         run: |
@@ -556,6 +558,30 @@ jobs:
               subprocess.run([str(exe), "--help"], cwd=dest, check=True, timeout=20)
           PYTHON
           python3 scripts/check_manager.py dist-p1
+      - name: Package exact Windows development revision
+        if: >-
+          (github.event_name == 'pull_request' && startsWith(github.event.pull_request.head.ref, 'feature/') && contains(github.event.pull_request.labels.*.name, 'build-dev')) && steps.release_build.outcome == 'success'
+        shell: bash
+        env:
+          DEV_COMMIT: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$DEV_COMMIT"
+          printf 'Build de qualification Windows, sans publication.\nCommit exact : %s\n' "$DEV_COMMIT" > "$RUNNER_TEMP/DEV-BUILD.txt"
+          python3 scripts/package_test_release.py --version "$(tr -d '\r\n' < PACKAGE_VERSION)" \
+            --platform windows --binary target/release/iwd-clicker-counter.exe --output-dir dist-win-dev \
+            --package-stem "iwd-strike-counter-dev-${DEV_COMMIT:0:12}-windows-x86_64" \
+            --notes "$RUNNER_TEMP/DEV-BUILD.txt"
+          python3 scripts/check_manager.py dist-win-dev
+      - name: Upload Windows development ZIP
+        if: >-
+          (github.event_name == 'pull_request' && startsWith(github.event.pull_request.head.ref, 'feature/') && contains(github.event.pull_request.labels.*.name, 'build-dev')) && steps.release_build.outcome == 'success'
+        uses: actions/upload-artifact@v4
+        with:
+          name: windows-dev-${{ github.event.pull_request.head.sha }}
+          path: dist-win-dev/*.zip*
+          if-no-files-found: error
+          retention-days: 7
       - name: Package Windows test release
         id: package
         if: >-
