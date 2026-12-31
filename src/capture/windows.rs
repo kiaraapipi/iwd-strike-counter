@@ -62,7 +62,11 @@ pub fn spawn_capture(
         ignore_clicks.clone(),
     );
     // Seul un échec initial sans thread vivant autorise un nouveau hook.
-    let active = handle.status.read().unwrap_or_else(|e| e.into_inner()).active;
+    let active = handle
+        .status
+        .read()
+        .unwrap_or_else(|e| e.into_inner())
+        .active;
     if !active {
         update_capture_status(&handle.status, |status| status.can_retry = true);
         handle.restart = Some(Box::new(move || {
