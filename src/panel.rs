@@ -195,23 +195,36 @@ impl PanelState {
     }
 }
 
-/// Géométrie commune des panneaux attachés au-dessus du widget. Le rayon reste
-/// paramétrable pour préserver la maquette de Paramètres sans dupliquer la
-/// règle des coins inférieurs qui doivent rejoindre le compteur.
-pub fn attached_panel_rounding(radius: f32) -> Rounding {
-    Rounding {
-        nw: radius,
-        ne: radius,
-        sw: 0.0,
-        se: 0.0,
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PanelSide {
+    Above,
+    Below,
+}
+
+impl PanelSide {
+    fn corners(self, outer: f32, joint: f32) -> Rounding {
+        let (top, bottom) = match self {
+            Self::Above => (outer, joint),
+            Self::Below => (joint, outer),
+        };
+        Rounding {
+            nw: top,
+            ne: top,
+            sw: bottom,
+            se: bottom,
+        }
+    }
+
+    pub fn panel(self, radius: f32) -> Rounding {
+        self.corners(radius, 0.0)
+    }
+
+    pub fn counter(self, radius: f32, opening: f32) -> Rounding {
+        self.corners(radius * (1.0 - opening.clamp(0.0, 1.0)), radius)
     }
 }
 
-fn panel_rounding() -> Rounding {
-    attached_panel_rounding(PANEL_RADIUS)
-}
-
-pub fn panel_frame(detail_open: bool) -> egui::Frame {
+pub fn panel_frame(detail_open: bool, side: PanelSide) -> egui::Frame {
     egui::Frame::none()
         .fill(if detail_open {
             Color32::from_rgb(3, 7, 18)
@@ -219,7 +232,7 @@ pub fn panel_frame(detail_open: bool) -> egui::Frame {
             NIGHT
         })
         .stroke(Stroke::new(1.0_f32, PINK.gamma_multiply(0.55)))
-        .rounding(panel_rounding())
+        .rounding(side.panel(PANEL_RADIUS))
         .inner_margin(egui::Margin {
             left: PANEL_MARGIN,
             right: PANEL_MARGIN,
@@ -334,18 +347,34 @@ mod tests {
     }
 
     #[test]
-    fn attached_panel_has_square_bottom_corners() {
-        let rounding = panel_rounding();
-        assert_eq!(rounding.nw, PANEL_RADIUS);
-        assert_eq!(rounding.ne, PANEL_RADIUS);
-        assert_eq!(rounding.sw, 0.0);
-        assert_eq!(rounding.se, 0.0);
-
-        let settings = attached_panel_rounding(20.0);
-        assert_eq!(settings.nw, 20.0);
-        assert_eq!(settings.ne, 20.0);
-        assert_eq!(settings.sw, 0.0);
-        assert_eq!(settings.se, 0.0);
+    fn only_the_shared_edge_is_square_in_both_directions() {
+        for side in [PanelSide::Above, PanelSide::Below] {
+            assert_eq!(side.counter(20.0, 0.0), Rounding::same(20.0));
+            let main = side.counter(20.0, 1.0);
+            let half = side.counter(20.0, 0.5);
+            for panel in [
+                side.panel(20.0),
+                panel_frame(false, side).rounding,
+                panel_frame(true, side).rounding,
+            ] {
+                assert_eq!(panel.nw, panel.ne);
+                assert_eq!(panel.sw, panel.se);
+                assert_eq!(main.nw, main.ne);
+                assert_eq!(main.sw, main.se);
+                match side {
+                    PanelSide::Above => {
+                        assert_eq!((main.nw, panel.sw), (0.0, 0.0));
+                        assert_eq!((half.nw, half.sw), (10.0, 20.0));
+                        assert!(panel.nw > 0.0 && main.sw == 20.0);
+                    }
+                    PanelSide::Below => {
+                        assert_eq!((main.sw, panel.nw), (0.0, 0.0));
+                        assert_eq!((half.nw, half.sw), (20.0, 10.0));
+                        assert!(panel.sw > 0.0 && main.nw == 20.0);
+                    }
+                }
+            }
+        }
     }
 
     #[test]

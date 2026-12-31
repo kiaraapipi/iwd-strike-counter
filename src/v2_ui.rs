@@ -121,6 +121,7 @@ impl V2UiState {
                         network_available: frame.network_available,
                     },
                     frame.elapsed,
+                    frame.side,
                 );
             }
             Some(PanelKind::Inventory)
@@ -132,6 +133,7 @@ impl V2UiState {
                     &mut self.panels,
                     frame.textures,
                     frame.owned_badges,
+                    frame.side,
                 );
             }
             Some(PanelKind::Inventory) => {
@@ -143,6 +145,7 @@ impl V2UiState {
 }
 
 pub struct V2Frame<'a> {
+    pub side: crate::panel::PanelSide,
     pub snapshot: &'a RegistrySnapshot,
     pub owned_badges: &'a [OwnedBadge],
     pub textures: &'a BadgeTextures,

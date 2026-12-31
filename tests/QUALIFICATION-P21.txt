@@ -1,0 +1,28 @@
+Strike Counter — Essais P2.1
+Fermez la version habituelle. Extrayez le ZIP dans un nouveau dossier accessible
+en écriture. Utilisez Test-P21.sh (Linux) ou Test-P21.cmd (Windows) pour TOUS
+les essais de reset. L’exécutable seul et le menu ouvrent le profil habituel.
+Sous KDE, choisissez Exécuter. Si nécessaire, ouvrez un terminal dans le dossier
+et lancez bash Test-P21.sh. Le profil de test est dans profil-p21. Le trousseau
+système reste commun. Ne copiez aucune sauvegarde réelle dans ce dossier.
+
+1. Donnez au profil un pseudo reconnaissable, par exemple EssaiLinux. Vérifiez
+   le pseudo de test avant tout reset. Au moindre doute, fermez la fenêtre.
+2. Faites dix clics hors du compteur. Contrôlez le delta. Ouvrez et refermez
+   classement et paramètres sans déplacer la souris. Vérifiez le défilement du
+   diagnostic. Fermez puis relancez avec le même lanceur et contrôlez le total
+   et le pseudo. Vérifiez le refus d'une confirmation de reset incorrecte.
+3. Sur ce seul profil de test, confirmez un reset avec le total affiché.
+   Faites quelques clics après le reset, relancez et vérifiez leur conservation.
+4. Sous Linux, relancez et laissez le compteur au repos 2 minutes, puis fermez.
+   Recommencez sur une séquence de jeu reproductible. Chaque fermeture laisse
+   un nouveau Mesure-*.csv. Comparez aussi les FPS avec et sans compteur.
+   Conservez les fichiers localement, sans partager les données de profil.
+5. Plus tard, sur le même LAN avec deux profils distincts et les mêmes builds,
+   contrôlez la découverte, les scores, la fermeture puis le retour du pair,
+   et un reset hors ligne suivi d'une reconnexion. Vérifiez l'absence de doublon
+   et de retour de l'ancien score. En VM, noter le mode réseau et le rendu GPU.
+   Une VM ne valide pas les performances en jeu d'un PC Windows physique.
+
+Retour utile : commit indiqué dans DEV-BUILD.txt, OS, étapes en échec, résultat
+observé, dernière ligne chiffrée des mesures Linux et contexte de chaque essai.

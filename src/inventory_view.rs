@@ -255,6 +255,7 @@ pub fn show(
     panel_state: &mut PanelState,
     textures: &BadgeTextures,
     entries: &[OwnedBadge],
+    side: crate::panel::PanelSide,
 ) {
     if let Some(selected) = panel_state.badge_detail() {
         if !entries.iter().any(|entry| entry.badge_index == selected) {
@@ -263,7 +264,7 @@ pub fn show(
     }
     let detail_open = panel_state.badge_detail().is_some();
     let panel_height = inventory_panel_height(entries.len(), detail_open);
-    panel_frame(detail_open).show(ui, |ui| {
+    panel_frame(detail_open, side).show(ui, |ui| {
         ui.set_width(PANEL_WIDTH - 2.0 * PANEL_MARGIN);
         ui.set_min_height(panel_height - 2.0 * PANEL_MARGIN);
         if detail_open {

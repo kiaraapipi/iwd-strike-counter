@@ -1308,6 +1308,35 @@ mod tests {
     }
 
     #[test]
+    fn qualification_save_restart_reset_and_click_cycles() {
+        let dir = TestDir::new();
+        let repo = repository(&dir);
+        let mut state = repo.load_or_create(at(0)).unwrap().state;
+        for cycle in 1..=8 {
+            let now = at(cycle);
+            for _ in 0..32 {
+                state.click(now).unwrap();
+            }
+            save_next(&repo, &mut state, now);
+            let total = state.counters().real;
+            state = repo.load_or_create(now).unwrap().state;
+            assert_eq!(state.counters().real, total);
+            let old = state.metadata().epoch;
+            let next = different_epoch(old);
+            let ticket = state.begin_reset(next, now).unwrap();
+            state.click(now).unwrap();
+            repo.reset(&ticket.snapshot, old).unwrap();
+            let done = state.complete_reset(&ticket, true).unwrap();
+            assert_eq!(done, ResetCompletion::Persisted);
+            save_next(&repo, &mut state, now);
+            state = repo.load_or_create(now).unwrap().state;
+            assert_eq!(state.metadata().epoch, next);
+            assert_eq!(state.counters().real, 1);
+            assert!(!repo.key_store().contains(old));
+        }
+    }
+
+    #[test]
     fn reset_persists_a_new_epoch_and_cleans_the_old_key() {
         let dir = TestDir::new();
         let repository = repository(&dir);
