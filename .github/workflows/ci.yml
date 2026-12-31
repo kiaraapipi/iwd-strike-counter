@@ -145,6 +145,13 @@ jobs:
           steps.checks.outcome == 'success'
         shell: bash
         run: cargo build --release --locked
+      - name: Verify Linux installation and removal
+        if: steps.release_build.outcome == 'success'
+        shell: bash
+        run: |
+          python3 scripts/package_test_release.py --version "$(tr -d '\r\n' < PACKAGE_VERSION)" \
+            --platform linux --binary target/release/iwd-clicker-counter --output-dir dist-p14
+          python3 scripts/check_manager.py dist-p14
       - name: Measure idle Linux release under Xvfb
         if: steps.release_build.outcome == 'success'
         timeout-minutes: 3
@@ -254,7 +261,7 @@ jobs:
           stem = os.environ["STEM"]
           with zipfile.ZipFile(stem + ".zip") as z:
               assert z.testzip() is None
-              for name in ("iwd-clicker-counter", "iwd-input-access"):
+              for name in ("iwd-clicker-counter", "iwd-input-access", "Gestion-iWD"):
                   info = z.getinfo(stem + "/" + name)
                   assert info.external_attr >> 16 & 0o100
                   assert z.read(info).startswith(bytes.fromhex("7f454c46"))
@@ -492,7 +499,7 @@ jobs:
       - name: Build Windows release
         id: release_build
         if: >-
-          (github.event_name != 'pull_request' || github.event.pull_request.draft == false) && (github.event_name != 'pull_request' || github.base_ref == 'main' || startsWith(github.event.pull_request.head.ref, 'release/')) &&
+          (github.event_name != 'pull_request' || (github.event.pull_request.draft == false && (github.base_ref == 'main' || startsWith(github.event.pull_request.head.ref, 'release/') || startsWith(github.event.pull_request.head.ref, 'feature/')))) &&
           steps.checks.outcome == 'success'
         shell: bash
         run: cargo build --release --locked
@@ -548,6 +555,7 @@ jobs:
               assert (exe.parent / "DEMARRAGE.txt").is_file()
               subprocess.run([str(exe), "--help"], cwd=dest, check=True, timeout=20)
           PYTHON
+          python3 scripts/check_manager.py dist-p1
       - name: Package Windows test release
         id: package
         if: >-

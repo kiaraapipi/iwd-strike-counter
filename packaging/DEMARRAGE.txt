@@ -1,7 +1,20 @@
 iWD STRIKE COUNTER  •  PRISE EN MAIN
 
 1. Extrayez tout le ZIP dans un nouveau dossier. Fermez la version précédente.
-2. Ouvrez iwd-clicker-counter sous Linux ou iwd-clicker-counter.exe sous Windows.
+2. Pour installer ou mettre à jour, ouvrez Gestion-iWD sous Linux ou
+   Gestion-iWD.exe sous Windows et choisissez 1. Lancez ensuite iWD Strike
+   Counter depuis le menu des applications. Aucun droit administrateur requis.
+   Sous Linux, si nécessaire, autorisez l’exécution dans Propriétés > Droits.
+   Sans KDialog ni Zenity, lancez ./Gestion-iWD dans un terminal du dossier.
+   Conservez le ZIP pour pouvoir relancer le gestionnaire.
+
+   Pour désinstaller, fermez le compteur, ouvrez Gestion-iWD et choisissez 2.
+   La progression et le pseudo restent dans le profil utilisateur. La règle
+   Linux facultative se retire séparément avec scripts/uninstall-input-access.sh
+   depuis le dossier extrait. Sous Windows, consultez Diagnostic si la capture
+   échoue. Le gestionnaire ne modifie ni le pare-feu ni les autorisations.
+
+   Pour une utilisation portable, ouvrez iwd-clicker-counter sous Linux ou iwd-clicker-counter.exe sous Windows.
    Sous Linux, laissez iwd-input-access à côté du programme principal.
 3. Vérifiez que le compteur augmente une fois par appui gauche ou droit.
    Si le diagnostic s’ouvre, suivez le message de capture. Sous Linux, la règle
